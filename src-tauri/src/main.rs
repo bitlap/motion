@@ -1,0 +1,266 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod cos;
+
+use serde::{Deserialize, Serialize};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+use tauri::{AppHandle, Manager};
+
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
+
+fn app_data(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|error| error.to_string())
+}
+
+fn workspace_path(root: &Path, space_id: Option<&str>) -> Result<PathBuf, String> {
+    match space_id {
+        None | Some("default") => Ok(root.join("workspace.json")),
+        Some(id)
+            if !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') =>
+        {
+            Ok(root.join("spaces").join(format!("{id}.json")))
+        }
+        _ => Err("Invalid project space ID".into()),
+    }
+}
+
+fn load_document(path: PathBuf) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(contents) => Ok(Some(contents)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn save_document(destination: PathBuf, contents: String) -> Result<(), String> {
+    let directory = destination
+        .parent()
+        .ok_or_else(|| "Workspace path has no parent".to_owned())?;
+    let pending = destination.with_extension(format!("{}.pending", std::process::id()));
+    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    fs::write(&pending, contents).map_err(|error| error.to_string())?;
+    fs::rename(pending, destination).map_err(|error| error.to_string())
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceWrite {
+    space_id: String,
+    previous: String,
+    contents: String,
+}
+
+fn workspace_journal(root: &Path) -> PathBuf {
+    root.join("workspace-move.json")
+}
+
+// Each rename replaces one workspace. Replay the journal before serving the next load or save.
+fn recover_workspace_move(root: &Path) -> Result<(), String> {
+    let journal = workspace_journal(root);
+    if let Some(contents) = load_document(journal.clone())? {
+        let updates: [WorkspaceWrite; 2] =
+            serde_json::from_str(&contents).map_err(|error| error.to_string())?;
+        for update in updates {
+            save_document(
+                workspace_path(root, Some(&update.space_id))?,
+                update.contents,
+            )?;
+        }
+        fs::remove_file(journal).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn save_workspace_pair(app: AppHandle, updates: [WorkspaceWrite; 2]) -> Result<(), String> {
+    let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
+    save_workspace_pair_to_disk(&app_data(&app)?, updates)
+}
+
+fn save_workspace_pair_to_disk(root: &Path, updates: [WorkspaceWrite; 2]) -> Result<(), String> {
+    recover_workspace_move(root)?;
+    if updates[0].space_id == updates[1].space_id {
+        return Err("请选择不同的项目空间".into());
+    }
+    for update in &updates {
+        let path = workspace_path(root, Some(&update.space_id))?;
+        let current = load_document(path)?.ok_or("找不到项目空间")?;
+        let current: serde_json::Value =
+            serde_json::from_str(&current).map_err(|error| error.to_string())?;
+        let expected: serde_json::Value =
+            serde_json::from_str(&update.previous).map_err(|error| error.to_string())?;
+        if current != expected {
+            return Err("项目空间已被其他窗口修改，请重新打开后再移动".into());
+        }
+        serde_json::from_str::<serde_json::Value>(&update.contents)
+            .map_err(|error| error.to_string())?;
+    }
+    save_document(
+        workspace_journal(root),
+        serde_json::to_string(&updates).map_err(|error| error.to_string())?,
+    )?;
+    recover_workspace_move(root)
+}
+
+#[tauri::command]
+fn load_workspace(app: AppHandle, space_id: Option<String>) -> Result<Option<String>, String> {
+    let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
+    let root = app_data(&app)?;
+    recover_workspace_move(&root)?;
+    load_document(workspace_path(&root, space_id.as_deref())?)
+}
+
+#[tauri::command]
+fn save_workspace(
+    app: AppHandle,
+    space_id: Option<String>,
+    contents: String,
+) -> Result<(), String> {
+    let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
+    let root = app_data(&app)?;
+    recover_workspace_move(&root)?;
+    save_document(workspace_path(&root, space_id.as_deref())?, contents)
+}
+
+#[tauri::command]
+fn load_spaces(app: AppHandle) -> Result<Option<String>, String> {
+    load_document(app_data(&app)?.join("spaces.json"))
+}
+
+#[tauri::command]
+fn save_spaces(app: AppHandle, previous: Option<String>, contents: String) -> Result<bool, String> {
+    let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
+    let path = app_data(&app)?.join("spaces.json");
+    if load_document(path.clone())? != previous {
+        return Ok(false);
+    }
+    save_document(path, contents)?;
+    Ok(true)
+}
+
+fn main() {
+    let builder = tauri::Builder::default();
+    // Route the system Quit shortcut through the same save guard as closing the window.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(|app| {
+            use tauri::menu::{Menu, MenuItem, MenuItemKind};
+            let menu = Menu::default(app)?;
+            if let Some(MenuItemKind::Submenu(application)) = menu.items()?.first() {
+                let items = application.items()?;
+                if let Some(MenuItemKind::Predefined(quit)) = items.last() {
+                    let guarded =
+                        MenuItem::with_id(app, "motion-quit", quit.text()?, true, Some("Cmd+Q"))?;
+                    application.remove(quit)?;
+                    application.append(&guarded)?;
+                }
+            }
+            Ok(menu)
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "motion-quit" {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+            }
+        });
+
+    builder
+        .manage(cos::CosState::new())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            load_workspace,
+            save_workspace,
+            save_workspace_pair,
+            load_spaces,
+            save_spaces,
+            cos::cos_config,
+            cos::cos_reveal_secrets,
+            cos::cos_save_config,
+            cos::cos_disconnect,
+            cos::cos_sync_list,
+            cos::cos_sync_has_asset,
+            cos::cos_sync_get,
+            cos::cos_sync_put
+        ])
+        .run(tauri::generate_context!())
+        .expect("Motion failed to launch");
+}
+
+#[cfg(test)]
+mod workspace_move_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn saves_both_workspaces_and_recovers_an_interrupted_move() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "motion-workspace-move-{}-{stamp}",
+            std::process::id()
+        ));
+        let source = workspace_path(&root, Some("default")).unwrap();
+        let target = workspace_path(&root, Some("target")).unwrap();
+        save_document(source.clone(), r#"["page"]"#.into()).unwrap();
+        save_document(target.clone(), "[]".into()).unwrap();
+
+        let updates = || {
+            [
+                WorkspaceWrite {
+                    space_id: "target".into(),
+                    previous: "[]".into(),
+                    contents: r#"["page"]"#.into(),
+                },
+                WorkspaceWrite {
+                    space_id: "default".into(),
+                    previous: r#"["page"]"#.into(),
+                    contents: "[]".into(),
+                },
+            ]
+        };
+
+        save_document(target.clone(), r#"["concurrent edit"]"#.into()).unwrap();
+        assert!(save_workspace_pair_to_disk(&root, updates()).is_err());
+        assert_eq!(
+            load_document(source.clone()).unwrap().unwrap(),
+            r#"["page"]"#
+        );
+        assert_eq!(
+            load_document(target.clone()).unwrap().unwrap(),
+            r#"["concurrent edit"]"#
+        );
+        assert!(!workspace_journal(&root).exists());
+
+        save_document(target.clone(), "[]".into()).unwrap();
+        save_workspace_pair_to_disk(&root, updates()).unwrap();
+        assert_eq!(load_document(source.clone()).unwrap().unwrap(), "[]");
+        assert_eq!(
+            load_document(target.clone()).unwrap().unwrap(),
+            r#"["page"]"#
+        );
+
+        save_document(source.clone(), r#"["page"]"#.into()).unwrap();
+        save_document(
+            workspace_journal(&root),
+            serde_json::to_string(&updates()).unwrap(),
+        )
+        .unwrap();
+        recover_workspace_move(&root).unwrap();
+        assert_eq!(load_document(source).unwrap().unwrap(), "[]");
+        assert_eq!(load_document(target).unwrap().unwrap(), r#"["page"]"#);
+        assert!(!workspace_journal(&root).exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -1,0 +1,260 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, Copy, Search } from 'lucide-react'
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { defaultKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands'
+import { HighlightStyle, LanguageDescription, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { languages } from '@codemirror/language-data'
+import { Compartment, EditorState, StateEffect, StateField, Transaction, type Range } from '@codemirror/state'
+import { Decoration, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
+import { codeLanguages, findCodeLanguage, highlightCode, type CodeLanguage } from './code-languages'
+
+function LanguagePicker({ language, change }: { language?: string; change: (value: string) => void }) {
+  const chosen = findCodeLanguage(language)
+  const label = chosen?.label ?? (language?.trim() || '纯文本')
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const root = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const listId = useId()
+  const needle = query.trim().toLowerCase()
+  const options = codeLanguages.filter(option =>
+    [option.id, option.label, ...option.aliases].some(name => name.toLowerCase().includes(needle)),
+  )
+
+  useLayoutEffect(() => {
+    if (open) input.current?.focus()
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+
+  useLayoutEffect(() => {
+    const container = list.current
+    const option = container?.children[active] as HTMLElement | undefined
+    if (container && option) {
+      if (option.offsetTop < container.scrollTop) container.scrollTop = option.offsetTop
+      const bottom = option.offsetTop + option.offsetHeight
+      if (bottom > container.scrollTop + container.clientHeight) container.scrollTop = bottom - container.clientHeight
+    }
+  }, [active, open, query])
+
+  function dismiss() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+
+  function pick(option: CodeLanguage) {
+    change(option.id)
+    dismiss()
+  }
+
+  return <div className="code-language" ref={root} onBlur={event => {
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+  }}>
+    <button className="code-language-trigger" ref={trigger} aria-label={'代码语言：' + label} title="选择代码语言"
+      aria-expanded={open} aria-haspopup="listbox" aria-controls={open ? listId : undefined} onClick={() => {
+        if (open) dismiss()
+        else {
+          setQuery('')
+          setActive(Math.max(0, codeLanguages.findIndex(option => option.id === chosen?.id)))
+          setOpen(true)
+        }
+      }}>
+      <span>{label}</span><ChevronDown size={13} />
+    </button>
+    {open && <div className="popover code-language-menu">
+      <div className="code-language-search">
+        <Search size={14} aria-hidden="true" />
+        <input ref={input} value={query} placeholder="筛选语言" aria-label="筛选语言" role="combobox"
+          aria-autocomplete="list" aria-expanded="true" aria-controls={listId}
+          aria-activedescendant={options[active] ? listId + '-' + active : undefined}
+          onChange={event => { setQuery(event.target.value); setActive(0) }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              dismiss()
+            } else if (options.length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+              event.preventDefault()
+              if (event.key === 'Enter') pick(options[active])
+              else setActive(previous => (previous + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length)
+            }
+          }} />
+      </div>
+      <div id={listId} ref={list} className="code-language-list" role="listbox" aria-label="代码语言">
+        {options.map((option, index) =>
+          <button key={option.id} id={listId + '-' + index} type="button" role="option" tabIndex={-1}
+            aria-selected={index === active} onMouseDown={event => event.preventDefault()} onClick={() => pick(option)}>
+            <span>{option.label}</span>{option.id === chosen?.id && <Check size={14} aria-hidden="true" />}
+          </button>
+        )}
+        {!options.length && <span className="quiet-empty">没有匹配的语言</span>}
+      </div>
+    </div>}
+  </div>
+}
+
+const codeHighlight = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.keyword, tags.modifier, tags.operatorKeyword, tags.bool, tags.null], color: 'var(--syntax-keyword)' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--syntax-string)' },
+  { tag: [tags.number, tags.atom, tags.unit], color: 'var(--syntax-number)' },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName), tags.typeName, tags.propertyName, tags.tagName], color: 'var(--syntax-name)' },
+  { tag: [tags.comment, tags.meta], color: 'var(--syntax-comment)' },
+  { tag: tags.invalid, color: 'var(--syntax-invalid)' },
+]))
+
+const codeTheme = EditorView.theme({
+  '&': { font: 'inherit', fontSize: '13px', color: 'inherit' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': { font: 'inherit', lineHeight: '1.65', maxHeight: '420px', overflow: 'auto' },
+  '.cm-content': { padding: '6px 0', minHeight: '48px', caretColor: 'var(--ink)' },
+  '.cm-line': { padding: '0 12px 0 10px' },
+  '.cm-gutters': { background: 'transparent', color: 'var(--muted)', border: 'none', borderRight: '1px solid var(--line)' },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 7px 0 6px', minWidth: '28px' },
+  '.cm-activeLine, .cm-activeLineGutter': { background: 'transparent' },
+  '&.cm-focused .cm-activeLine, &.cm-focused .cm-activeLineGutter': { background: 'var(--code-line)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { background: 'var(--code-selection)' },
+  '.cm-placeholder': { color: 'var(--muted)' },
+  '& .cm-matchingBracket': { color: 'inherit', backgroundColor: 'var(--code-selection)', outline: '1px solid var(--line)' },
+})
+
+const fallbackEffect = StateEffect.define<readonly Range<Decoration>[]>()
+const fallbackColors = StateField.define({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    for (const effect of transaction.effects) if (effect.is(fallbackEffect)) return Decoration.set(effect.value, true)
+    return transaction.docChanged ? marks.map(transaction.changes) : marks
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+
+function tokenRanges(html: string) {
+  const body = new DOMParser().parseFromString(html, 'text/html').body
+  const ranges: Range<Decoration>[] = []
+  let offset = 0
+  function visit(node: Node, classNames: string[]) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const next = offset + (node.textContent?.length ?? 0)
+      if (classNames.length && next > offset) ranges.push(Decoration.mark({ class: classNames.join(' ') }).range(offset, next))
+      offset = next
+    } else {
+      const classes = node instanceof Element ? [...node.classList].filter(name => name.startsWith('hljs-')) : []
+      for (const child of node.childNodes) visit(child, [...classNames, ...classes])
+    }
+  }
+  visit(body, [])
+  return ranges
+}
+
+async function writeCode(source: string) {
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText(source); return } }
+  catch { /* WebKit may require the legacy clipboard command for a desktop app. */ }
+  const area = document.createElement('textarea')
+  const focused = document.activeElement
+  area.className = 'visually-hidden'
+  area.value = source
+  document.body.append(area)
+  area.select()
+  try { if (!document.execCommand('copy')) throw new Error('无法复制代码') }
+  finally { area.remove(); if (focused instanceof HTMLElement) focused.focus({ preventScroll: true }) }
+}
+
+export function CodeBlock({ source, language, focus, changeSource, changeLanguage, finishFence, report }: {
+  source: string; language?: string; focus: boolean; changeSource: (value: string) => void; changeLanguage: (value: string) => void
+  finishFence: (value: string) => boolean; report: (message: string) => void
+}) {
+  const mount = useRef<HTMLDivElement>(null)
+  const view = useRef<EditorView | null>(null)
+  const languageConfig = useRef(new Compartment())
+  const current = useRef({ source, changeSource, finishFence })
+  current.current = { source, changeSource, finishFence }
+  const [copied, setCopied] = useState(false)
+  const [fallback, setFallback] = useState<string>()
+  const copyTimer = useRef(0)
+
+  useLayoutEffect(() => {
+    if (!mount.current) return
+    const editor = new EditorView({ parent: mount.current, state: EditorState.create({ doc: current.current.source, extensions: [
+      languageConfig.current.of([]), codeTheme, lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
+      drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), codeHighlight, fallbackColors,
+      EditorState.tabSize.of(4), indentUnit.of('  '), placeholder('输入代码'),
+      EditorView.contentAttributes.of({ class: 'highlighted-code', 'aria-label': '编辑代码', spellcheck: 'false' }),
+      keymap.of([
+        { key: 'Enter', run(editor) {
+          const { state } = editor
+          if (state.selection.main.empty && state.selection.main.head === state.doc.length && current.current.finishFence(state.doc.toString())) return true
+          return insertNewlineAndIndent(editor)
+        } },
+        indentWithTab, ...closeBracketsKeymap, ...defaultKeymap,
+      ]),
+      EditorView.updateListener.of(update => {
+        if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(Transaction.addToHistory) === false)) {
+          current.current.changeSource(update.state.doc.toString())
+        }
+      }),
+    ] }) })
+    view.current = editor
+    return () => { view.current = null; editor.destroy(); window.clearTimeout(copyTimer.current) }
+  }, [])
+
+  useLayoutEffect(() => {
+    const editor = view.current
+    if (editor && source !== editor.state.doc.toString()) editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: source }, annotations: Transaction.addToHistory.of(false),
+    })
+  }, [source])
+
+  useLayoutEffect(() => { if (focus) view.current?.focus() }, [focus])
+
+  useEffect(() => {
+    let active = true
+    const grammar = findCodeLanguage(language)
+    const mode = language && [language, grammar?.id, grammar?.label].filter((name): name is string => !!name)
+      .map(name => LanguageDescription.matchLanguageName(languages, name, false)).find(Boolean)
+    view.current?.dispatch({ effects: [languageConfig.current.reconfigure([]), fallbackEffect.of([])] })
+    setFallback(mode ? undefined : grammar?.id)
+    if (mode) void mode.load().then(support => {
+      if (active) view.current?.dispatch({ effects: languageConfig.current.reconfigure(support) })
+    }, () => { if (active) setFallback(grammar?.id) })
+    return () => { active = false }
+  }, [language])
+
+  useEffect(() => {
+    if (!fallback) return
+    let active = true
+    const timeout = window.setTimeout(() => {
+      void highlightCode(source, findCodeLanguage(fallback)).then(html => {
+        const editor = view.current
+        if (active && editor && editor.state.doc.toString() === source) {
+          editor.dispatch({ effects: fallbackEffect.of(html ? tokenRanges(html) : []) })
+        }
+      }).catch(() => undefined)
+    }, 80)
+    return () => { active = false; window.clearTimeout(timeout) }
+  }, [source, fallback])
+
+  return <div className="code-block">
+    <div className="code-toolbar">
+      <LanguagePicker language={language} change={changeLanguage} />
+      <button type="button" className="code-copy" aria-label={copied ? '代码已复制' : '复制代码'} disabled={!source}
+        onClick={() => void writeCode(view.current?.state.doc.toString() ?? source).then(() => {
+          setCopied(true)
+          window.clearTimeout(copyTimer.current)
+          copyTimer.current = window.setTimeout(() => setCopied(false), 1700)
+        }, () => report('无法复制代码'))}>
+        {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? '已复制' : '复制'}
+      </button>
+    </div>
+    <div ref={mount} className="code-editor" />
+  </div>
+}

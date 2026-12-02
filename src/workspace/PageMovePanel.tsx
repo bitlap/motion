@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState } from 'react'
+import { House } from 'lucide-react'
+import { accessiblePages, ancestry, titleOf, type Page, type ProjectSpace, type Workspace } from '../data/model'
+import { Modal, PageGlyph } from '../ui/primitives'
+
+export function PageMovePanel({ page, spaces, current, workspace, load, move, close }: {
+  page: Page; spaces: ProjectSpace[]; current: string; workspace: Workspace
+  load: (id: string) => Promise<Workspace>; move: (spaceId: string, parentId: string | null) => Promise<void>; close: () => void
+}) {
+  const [spaceId, setSpaceId] = useState(current)
+  const [selection, setSelection] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState<{ id: string; workspace?: Workspace; error?: string }>()
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const select = useRef<HTMLSelectElement>(null)
+
+  useEffect(() => {
+    if (spaceId === current) return
+    let live = true
+    void load(spaceId).then(workspace => { if (live) setLoaded({ id: spaceId, workspace }) }, failure => {
+      if (live) setLoaded({ id: spaceId, error: failure instanceof Error ? failure.message : '无法打开目标空间' })
+    })
+    return () => { live = false }
+  }, [current, load, spaceId])
+
+  const target = spaceId === current ? workspace : loaded?.id === spaceId ? loaded.workspace : undefined
+  const loadError = loaded?.id === spaceId ? loaded.error : undefined
+  const pages = target ? accessiblePages(target.pages) : []
+  const filter = query.trim().toLocaleLowerCase()
+  const destinations = pages.filter(item => !item.row).map(item => ({ item, chain: ancestry(item.id, pages) }))
+    .filter(({ chain }) => spaceId !== current || !chain.some(item => item.id === page.id))
+    .map(({ item, chain }) => ({ item, label: chain.map(titleOf).join(' / ') }))
+  const canMove = !!target && (selection === null || destinations.some(({ item }) => item.id === selection))
+    && (spaceId !== current || selection !== page.parentId)
+
+  async function confirmMove() {
+    if (busy || !canMove) return
+    setBusy(true)
+    setError('')
+    try { await move(spaceId, selection); close() }
+    catch (failure) { setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : '移动失败') }
+    finally { setBusy(false) }
+  }
+
+  return <Modal title={`移动「${titleOf(page)}」`} close={() => { if (!busy) close() }} initialFocus={select}>
+    <form className="form-stack" onSubmit={event => { event.preventDefault(); void confirmMove() }}>
+      <label>项目空间<select ref={select} value={spaceId} disabled={busy} onChange={event => {
+        setSpaceId(event.target.value); setSelection(null); setQuery(''); setError('')
+      }}>{spaces.map(space => <option key={space.id} value={space.id}>{space.name}{space.id === current ? '（当前）' : ''}</option>)}</select></label>
+      {target && <>
+        <label>目标位置<input value={query} disabled={busy} onChange={event => setQuery(event.target.value)} placeholder="搜索目标页面" /></label>
+        <div className="destination-list move-destinations" role="group" aria-label="选择目标位置">
+          <button type="button" disabled={busy} aria-pressed={selection === null} onClick={() => setSelection(null)}><House size={16} />项目空间根目录</button>
+          {destinations.filter(({ label }) => !filter || label.toLocaleLowerCase().includes(filter)).map(({ item, label }) =>
+            <button type="button" disabled={busy} aria-pressed={selection === item.id} key={item.id} title={label} onClick={() => setSelection(item.id)}>
+              <PageGlyph icon={item.icon} /><span>{label}</span>
+            </button>)}
+        </div>
+      </>}
+      {!target && !loadError && <p className="quiet-empty" role="status">正在加载目标空间…</p>}
+      {(error || loadError) && <p className="form-error" role="alert">{error || loadError}</p>}
+      <div className="modal-actions"><button type="button" className="soft-button" disabled={busy} onClick={close}>取消</button>
+        <button type="submit" className="primary" disabled={busy || !canMove}>{busy ? '正在移动…' : '移动到此处'}</button>
+      </div>
+    </form>
+  </Modal>
+}

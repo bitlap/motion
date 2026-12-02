@@ -1,0 +1,75 @@
+import { accessiblePages, ancestry, revisePage, type Page, type Workspace } from '../data/model'
+
+export type Placement = { parentId: string | null; siblingId?: string; after?: boolean }
+
+export function canPlace(pageId: string, placement: Placement, pages: Page[], homeId: string) {
+  if (pageId === placement.siblingId || (pageId === homeId && placement.parentId !== null)) return false
+  if (placement.parentId === null) return true
+  const parent = pages.find(page => page.id === placement.parentId && !page.row)
+  return !!parent && !ancestry(parent.id, pages).some(page => page.id === pageId)
+}
+
+function insertPage(pages: Page[], page: Page, placement: Placement) {
+  const position = placement.siblingId === undefined ? -1
+    : pages.findIndex(item => item.id === placement.siblingId && item.parentId === placement.parentId && !item.row)
+  if (placement.siblingId && position === -1) throw new Error('目标位置已发生变化，请重试')
+  const next = [...pages]
+  next.splice(position === -1 ? next.length : position + Number(!!placement.after), 0, page)
+  return next
+}
+
+export function placePage(workspace: Workspace, pageId: string, placement: Placement): Workspace {
+  const usable = accessiblePages(workspace.pages)
+  const page = usable.find(item => item.id === pageId && !item.row)
+  if (!page || !canPlace(pageId, placement, usable, workspace.homeId)) throw new Error('无法移动到这个位置')
+  const moved = page.parentId === placement.parentId ? page : revisePage(page, { ...page, parentId: placement.parentId })
+  const pages = insertPage(workspace.pages.filter(item => item.id !== pageId), moved, placement)
+  return { ...workspace, pages }
+}
+
+function attachmentIds(pages: Page[]) {
+  const ids = new Set<string>()
+  for (const page of pages) {
+    for (const block of page.blocks) {
+      if (block.asset) ids.add(block.asset)
+      for (const match of `${block.text}\n${block.extra ?? ''}`.matchAll(/motion-asset:([\da-f]{64})/gi)) ids.add(match[1])
+    }
+  }
+  return ids
+}
+
+export function transferPages(source: Workspace, destination: Workspace, pageId: string, parentId: string | null) {
+  const root = accessiblePages(source.pages).find(page => page.id === pageId && !page.row)
+  if (!root || root.id === source.homeId) throw new Error('无法移动这个页面')
+  if (parentId !== null && !accessiblePages(destination.pages).some(page => page.id === parentId && !page.row)) {
+    throw new Error('目标页面已不存在')
+  }
+
+  const children = new Map<string, string[]>()
+  for (const page of source.pages) {
+    if (!page.parentId) continue
+    const siblings = children.get(page.parentId) ?? []
+    siblings.push(page.id)
+    children.set(page.parentId, siblings)
+  }
+  const movedIds = new Set([pageId])
+  for (const id of movedIds) for (const child of children.get(id) ?? []) movedIds.add(child)
+  if (destination.pages.some(page => movedIds.has(page.id))) throw new Error('目标空间已包含同一页面，无法合并移动')
+
+  const subtree = source.pages.filter(page => movedIds.has(page.id))
+  const remaining = source.pages.filter(page => !movedIds.has(page.id))
+  const sourceAssets = { ...source.assets }
+  const destinationAssets = { ...destination.assets }
+  const remainingAssets = attachmentIds(remaining)
+  for (const id of attachmentIds(subtree)) {
+    const asset = sourceAssets[id]
+    if (asset) destinationAssets[id] ??= asset
+    if (!remainingAssets.has(id)) delete sourceAssets[id]
+  }
+
+  return {
+    source: { ...source, starter: undefined, pages: remaining, assets: sourceAssets },
+    destination: { ...destination, starter: undefined, assets: destinationAssets,
+      pages: [...destination.pages, ...subtree.map(page => page.id === pageId ? revisePage(page, { ...page, parentId }) : page)] },
+  }
+}

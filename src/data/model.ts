@@ -1,0 +1,122 @@
+import type { PageIcon } from '../ui/icons'
+
+export type { PageIcon } from '../ui/icons'
+export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'divider' | 'toggle' | 'image' | 'file' | 'page' | 'markdown'
+export type FieldKind = 'text' | 'select' | 'number' | 'date' | 'checkbox' | 'url'
+export type View = 'table' | 'board' | 'calendar'
+export type Cell = string | number | boolean
+const textColorIds = ['gray', 'red', 'orange', 'green', 'blue', 'purple'] as const
+export type TextColor = typeof textColorIds[number]
+export const isTextColor = (value: unknown): value is TextColor => textColorIds.some(color => color === value)
+export type PageFont = 'sans' | 'serif' | 'mono'
+export type ColorRange = { from: number; to: number; color: TextColor }
+export type BlockColumn = { group: string; index: 0 | 1 }
+export type Block = {
+  id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; asset?: string; extra?: string; fence?: string
+  color?: TextColor; colors?: ColorRange[]; column?: BlockColumn
+}
+export type Field = { id: string; name: string; kind: FieldKind; options?: string[] }
+export type Row = { pageId: string; values: Record<string, Cell> }
+export type Database = { fields: Field[]; rows: Row[]; view: View; groupField?: string; dateField?: string }
+export type Page = {
+  id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
+  favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; fullWidth?: boolean
+  font?: PageFont; showOutline?: boolean; revision?: number
+  database?: Database; row?: boolean
+}
+export type Asset = { name: string; type: string; size: number }
+export type Workspace = { version: 1; pages: Page[]; assets: Record<string, Asset>; homeId: string; starter?: boolean }
+export type ProjectSpace = { id: string; name: string; icon?: PageIcon; syncId?: string }
+export type SpaceCatalog = { activeId: string; spaces: ProjectSpace[] }
+export const defaultSpaceId = 'default'
+
+export const key = () => typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID()
+  : Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+export const now = () => new Date().toISOString()
+export const titleOf = (page?: Page) => page?.title.trim() || '未命名页面'
+export function pageRevision(page: Page) {
+  const revision = page.revision ?? 1
+  return Number.isSafeInteger(revision) && revision > 0 ? revision : 1
+}
+export const revisePage = (previous: Page, next: Page): Page => ({ ...next, revision: pageRevision(previous) + 1, updatedAt: now() })
+export const block = (kind: BlockKind = 'text', text = ''): Block => ({ id: key(), kind, text })
+export const newPage = (parentId: string | null, title = '', icon: PageIcon = 'file'): Page =>
+  ({ id: key(), title, parentId, icon, blocks: [block()], updatedAt: now(), favorite: false })
+
+export function createEmptyWorkspace(): Workspace {
+  const home = newPage(null, '工作台', 'home')
+  return { version: 1, pages: [home], assets: {}, homeId: home.id }
+}
+
+export function accessiblePages(pages: Page[]): Page[] {
+  const byId = new Map(pages.map(page => [page.id, page]))
+  const availability = new Map<string, boolean>()
+  function available(page: Page, visiting: Set<string>): boolean {
+    if (availability.has(page.id)) return availability.get(page.id)!
+    if (page.deleted || visiting.has(page.id)) return false
+    visiting.add(page.id)
+    const parent = page.parentId ? byId.get(page.parentId) : undefined
+    const result = !parent || available(parent, visiting)
+    availability.set(page.id, result)
+    return result
+  }
+  return pages.filter(page => available(page, new Set()))
+}
+
+export function ancestry(pageId: string, pages: Page[]): Page[] {
+  const chain: Page[] = []
+  const seen = new Set<string>()
+  const byId = new Map(pages.map(page => [page.id, page]))
+  let current = byId.get(pageId)
+  while (current && !seen.has(current.id)) {
+    chain.unshift(current)
+    seen.add(current.id)
+    current = current.parentId ? byId.get(current.parentId) : undefined
+  }
+  return chain
+}
+
+export function defaultDatabase(): Database {
+  const status: Field = { id: key(), name: '状态', kind: 'select', options: ['待处理', '进行中', '已完成'] }
+  const due: Field = { id: key(), name: '日期', kind: 'date' }
+  return { fields: [status, due], rows: [], view: 'table', groupField: status.id, dateField: due.id }
+}
+
+export function dateKey(date: Date) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
+}
+
+export function createWorkspace(): Workspace {
+  // The starter workspace is editable sample content. Import guidance lives in the import dialog.
+  const home = { ...newPage(null, '工作台', 'home'), favorite: true }
+  const notes = newPage(null, '笔记', 'book')
+  const inbox = newPage(null, '收件箱', 'inbox')
+  const projects = { ...newPage(null, '项目库', 'database'), favorite: true, database: defaultDatabase(), blocks: [] }
+  const [status, date] = projects.database.fields
+  const examples = [
+    { title: '整理 Notion 里的旧笔记', text: '先导出一个包含子页面和附件的目录，检查内链和图片。', state: '进行中' },
+    { title: '建立阅读清单', text: '把接下来想读的文章放进收件箱。', state: '待处理' },
+    { title: '创建个人工作台', text: '把常用页面收藏，点击星标可以取消收藏。', state: '已完成' },
+  ]
+  const records = examples.map((item, index) => {
+    const page = { ...newPage(projects.id, item.title), row: true, blocks: [block('text', item.text)] }
+    const day = new Date()
+    day.setDate(day.getDate() + index)
+    projects.database.rows.push({ pageId: page.id, values: { [status.id]: item.state, [date.id]: dateKey(day) } })
+    return page
+  })
+  const firstNote = newPage(notes.id, '阅读笔记')
+  firstNote.blocks = [
+    block('h2', '这周读什么'),
+    block('todo', '读完《设计心理学》第二章'),
+    block('todo', '把值得回看的段落摘录下来'),
+  ]
+  notes.blocks = [{ ...block('page'), target: firstNote.id }]
+  home.blocks = [
+    { ...block('page'), target: notes.id },
+    { ...block('page'), target: projects.id },
+    { ...block('page'), target: inbox.id },
+  ]
+  return { version: 1, pages: [home, notes, projects, inbox, firstNote, ...records], assets: {}, homeId: home.id }
+}

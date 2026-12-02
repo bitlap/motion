@@ -1,0 +1,135 @@
+import { createWorkspace, defaultSpaceId, type Workspace } from '../data/model'
+import { transferPages } from './page-tree'
+import { loadWorkspace, saveWorkspace, saveWorkspacePair } from '../data/storage'
+import type { TabsState } from './tabs'
+import type { BlockHistory } from '../editor/block-history'
+
+type WorkspaceState = { workspace: Workspace; saveStatus: 'saved' | 'pending' | 'error' }
+type SaveBatch = {
+  since: number
+  workspace: Workspace
+  waiters: { resolve: () => void; reject: (error: unknown) => void }[]
+}
+
+export function projectSession(spaceId: string, workspace: Workspace, onLocalChange?: () => void) {
+  let state: WorkspaceState = { workspace, saveStatus: 'saved' }
+  let reserved: Promise<void> | undefined
+  let queued: SaveBatch | undefined
+  let writing: Promise<void> | undefined
+  let lastWrite = Promise.resolve()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const listeners = new Set<() => void>()
+  const editHistory = new Map<string, BlockHistory>()
+
+  function publish(next: WorkspaceState) {
+    state = next
+    listeners.forEach(listener => listener())
+  }
+
+  function schedule() {
+    clearTimeout(timer)
+    if (queued && !writing) timer = setTimeout(startWrite, Math.max(0, Math.min(160, queued.since + 650 - performance.now())))
+  }
+
+  function startWrite() {
+    clearTimeout(timer)
+    if (!queued || writing) return
+    const batch = queued
+    queued = undefined
+    const write = saveWorkspace(spaceId, batch.workspace)
+    writing = lastWrite = write
+    function finish(error?: { cause: unknown }) {
+      writing = undefined
+      if (!queued) publish({ workspace: batch.workspace, saveStatus: error ? 'error' : 'saved' })
+      for (const waiter of batch.waiters) {
+        if (error) waiter.reject(error.cause)
+        else waiter.resolve()
+      }
+      schedule()
+    }
+    void write.then(() => finish(), cause => finish({ cause }))
+  }
+
+  function commit(change: (latest: Workspace) => Workspace, remote = false): Promise<void> {
+    if (reserved) return reserved.then(() => commit(change, remote))
+    const previous = state.workspace
+    const next = change(previous)
+    if (next === previous && state.saveStatus !== 'error') return queued || writing ? flush() : lastWrite
+    const { starter: _, ...updated } = next
+    const batch: SaveBatch = queued ??= { since: performance.now(), workspace: updated, waiters: [] }
+    batch.workspace = updated
+    const complete = new Promise<void>((resolve, reject) => batch.waiters.push({ resolve, reject }))
+    void complete.catch(() => undefined)
+    publish({ workspace: updated, saveStatus: 'pending' })
+    if (!remote && next !== previous) onLocalChange?.()
+    schedule()
+    return complete
+  }
+
+  async function flush() {
+    while (writing || queued) {
+      startWrite()
+      await writing?.catch(() => undefined)
+    }
+    await lastWrite
+  }
+
+  return {
+    spaceId,
+    tabs: undefined as TabsState | undefined,
+    editHistory,
+    snapshot: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    commit,
+    flush,
+    async settle() {
+      while (reserved) await reserved
+      await flush()
+    },
+    reserve() {
+      if (reserved) throw new Error('项目空间正在移动页面，请稍后重试')
+      let unlock!: () => void
+      reserved = new Promise<void>(resolve => { unlock = resolve })
+      return {
+        install: (workspace: Workspace) => {
+          publish({ workspace, saveStatus: 'saved' })
+          onLocalChange?.()
+        },
+        release: () => { reserved = undefined; unlock() },
+      }
+    },
+  }
+}
+
+export type ProjectSession = ReturnType<typeof projectSession>
+
+export async function moveBetweenProjects(source: ProjectSession, destination: ProjectSession, pageId: string, parentId: string | null) {
+  const from = source.reserve()
+  try {
+    const to = destination.reserve()
+    try {
+      await Promise.all([source.flush(), destination.flush()])
+      const previousSource = source.snapshot().workspace
+      const previousDestination = destination.snapshot().workspace
+      const moved = transferPages(previousSource, previousDestination, pageId, parentId)
+      await saveWorkspacePair([
+        { spaceId: destination.spaceId, previous: previousDestination, workspace: moved.destination },
+        { spaceId: source.spaceId, previous: previousSource, workspace: moved.source },
+      ])
+      to.install(moved.destination)
+      from.install(moved.source)
+    } finally { to.release() }
+  } finally { from.release() }
+}
+
+export async function openProject(spaceId: string, onLocalChange?: () => void) {
+  const saved = await loadWorkspace(spaceId)
+  if (saved) return projectSession(spaceId, saved, onLocalChange)
+  if (spaceId !== defaultSpaceId) throw new Error('找不到这个项目空间的资料库')
+  const workspace = { ...createWorkspace(), starter: true }
+  await saveWorkspace(spaceId, workspace)
+  return projectSession(spaceId, workspace, onLocalChange)
+}
