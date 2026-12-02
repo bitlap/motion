@@ -28,16 +28,23 @@ jobs:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
+    env:
+      RUST_TARGET: ${{ matrix.target || '' }}
+      BUNDLE_DIR: ${{ matrix.target && format('src-tauri/target/{0}/release/bundle', matrix.target) || 'src-tauri/target/release/bundle' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-arm64
-            runner: macos-15
+            # Use the Intel pool so releases do not depend on native arm64 runner availability.
+            runner: macos-15-intel
+            target: aarch64-apple-darwin
+            arch: arm64
             bundle: dmg
             extension: dmg
           - platform: macos-x64
             runner: macos-15-intel
+            arch: x86_64
             bundle: dmg
             extension: dmg
           - platform: windows-x64
@@ -57,13 +64,20 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+          if [[ -n "$RUST_TARGET" ]]; then
+            rustup target add "$RUST_TARGET"
+          fi
       - run: npm ci
       - name: Build the frontend and test the desktop backend
         if: env.RELEASE_TAG == ''
         shell: bash
         run: |
           npm run build
-          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          if [[ -n "$RUST_TARGET" ]]; then
+            cargo check --locked --target "$RUST_TARGET" --manifest-path src-tauri/Cargo.toml
+          else
+            cargo test --locked --manifest-path src-tauri/Cargo.toml
+          fi
       - name: Check the release version
         if: env.RELEASE_TAG != ''
         shell: bash
@@ -87,12 +101,18 @@ jobs:
         shell: bash
         env:
           BUNDLE: ${{ matrix.bundle }}
+          APP_ARCH: ${{ matrix.arch || '' }}
         run: |
+          args=()
+          if [[ -n "$RUST_TARGET" ]]; then
+            args+=(--target "$RUST_TARGET")
+          fi
           if [[ "$RUNNER_OS" == macOS ]]; then
-            APPLE_SIGNING_IDENTITY=- npm run desktop -- build --bundles app,dmg
-            codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Motion.app
+            APPLE_SIGNING_IDENTITY=- npm run desktop -- build --bundles app,dmg "${args[@]}"
+            codesign --verify --deep --strict "$BUNDLE_DIR/macos/Motion.app"
+            lipo -verify_arch "$APP_ARCH" "$BUNDLE_DIR/macos/Motion.app/Contents/MacOS/motion"
           else
-            npm run desktop -- build --bundles "$BUNDLE"
+            npm run desktop -- build --bundles "$BUNDLE" "${args[@]}"
           fi
       - name: Collect installer
         if: env.RELEASE_TAG != ''
@@ -103,7 +123,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           shopt -s nullglob
-          installers=(src-tauri/target/release/bundle/"$BUNDLE"/*."$EXTENSION")
+          installers=("$BUNDLE_DIR/$BUNDLE"/*."$EXTENSION")
           if [[ "${#installers[@]}" -ne 1 ]]; then
             echo "Expected exactly one $BUNDLE installer, found ${#installers[@]}."
             exit 1
