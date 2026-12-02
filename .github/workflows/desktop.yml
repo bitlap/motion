@@ -53,12 +53,14 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Set up Rust
+        shell: bash
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
       - run: npm ci
       - name: Build the frontend and test the desktop backend
         if: env.RELEASE_TAG == ''
+        shell: bash
         run: |
           npm run build
           cargo test --locked --manifest-path src-tauri/Cargo.toml
@@ -87,11 +89,10 @@ jobs:
           BUNDLE: ${{ matrix.bundle }}
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            export APPLE_SIGNING_IDENTITY=-
-          fi
-          npm run desktop -- build --bundles "$BUNDLE"
-          if [[ "$RUNNER_OS" == macOS ]]; then
+            APPLE_SIGNING_IDENTITY=- npm run desktop -- build --bundles app,dmg
             codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Motion.app
+          else
+            npm run desktop -- build --bundles "$BUNDLE"
           fi
       - name: Collect installer
         if: env.RELEASE_TAG != ''
@@ -106,6 +107,9 @@ jobs:
           if [[ "${#installers[@]}" -ne 1 ]]; then
             echo "Expected exactly one $BUNDLE installer, found ${#installers[@]}."
             exit 1
+          fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            hdiutil verify "${installers[0]}"
           fi
           mkdir release
           cp "${installers[0]}" "release/motion-${RELEASE_TAG#v}-$PLATFORM.$EXTENSION"
