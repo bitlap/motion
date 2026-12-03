@@ -16,7 +16,7 @@ import { NewSpacePanel, SpaceSwitcher } from './ProjectSpaces'
 import { SettingsPanel, type SettingsSection } from './Settings'
 import { Sidebar } from './Sidebar'
 import { moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces'
-import { chooseExportPath, hashAsset, isDesktop, loadSpaces, saveSpaceIcon, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, writeExport } from '../data/storage'
+import { changeDesktopDirectory, chooseExportPath, hashAsset, isDesktop, loadDesktopStorage, loadSpaces, saveDesktopTheme, saveSpaceIcon, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, writeExport, type DesktopStorageSettings } from '../data/storage'
 import { Modal, PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
@@ -163,13 +163,15 @@ function ImportPanel({ close, apply }: { close: () => void; apply: (result: Impo
 type OpenProject = { catalog: SpaceCatalog; session: ProjectSession; entry?: TabAction }
 
 function WorkspaceView({ catalog, session, entry, switching, selectSpace, createSpace, changeSpaceIcon, cloud,
-  loadSpace, moveToSpace, followPage }: OpenProject & {
+  loadSpace, moveToSpace, followPage, display, persistDisplay, storage, moveStorage }: OpenProject & {
   switching: boolean; selectSpace: (id: string) => Promise<void>; createSpace: (name: string) => Promise<void>
   changeSpaceIcon: (icon?: PageIcon) => Promise<void>
   cloud: CloudSync
   loadSpace: (id: string) => Promise<Workspace>
   moveToSpace: (id: string, parentId: string | null, targetSpaceId: string) => Promise<void>
   followPage: (id: string, newTab: boolean, foreground: boolean) => Promise<string | undefined>
+  display: Preferences; persistDisplay: (value: Preferences) => Promise<void>
+  storage?: DesktopStorageSettings; moveStorage: (directory: string) => Promise<void>
 }) {
   const spaceId = catalog.activeId
   const space = catalog.spaces.find(item => item.id === spaceId)!
@@ -184,7 +186,6 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const active = tabPage(selectedTab)
   const [overlay, setOverlay] = useState<Overlay>()
   const [notice, setNotice] = useState<Notice>()
-  const [display, setDisplay] = useState(loadPreferences)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(defaultSidebarWidth)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -198,10 +199,9 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const inform = (message: string, error = false) => setNotice({ id: key(), message, error })
   const close = () => setOverlay(undefined)
   const openSpaceSettings = () => setOverlay({ kind: 'settings', section: 'space' })
-  function changeDisplay(next: Preferences) {
+  async function changeDisplay(next: Preferences) {
     try {
-      savePreferences(next)
-      setDisplay(next)
+      await persistDisplay(next)
     } catch {
       inform('无法保存显示设置，请重试', true)
     }
@@ -562,7 +562,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       space={space} display={display} changeDisplay={changeDisplay} close={close} changeIcon={() => setOverlay({ kind: 'space-icon' })}
       createSpace={() => setOverlay({ kind: 'new-space', fromSpaceSettings: true })}
       importArchive={() => setOverlay({ kind: 'import', fromSpaceSettings: true })} exportArchive={() => void makeBackup()} exporting={exporting}
-      cloud={cloud} configureCos={() => setOverlay({ kind: 'cos-config' })} />}
+      cloud={cloud} configureCos={() => setOverlay({ kind: 'cos-config' })} storage={storage} moveStorage={moveStorage} />}
     {notice && <div className={`toast ${notice.error ? 'toast-error' : ''}`} role="status">
       {!notice.error && <CircleCheck size={17} />}<span>{notice.message}</span><button className="icon-button" title="关闭通知" onClick={() => setNotice(undefined)}><X size={15} /></button>
     </div>}
@@ -574,9 +574,12 @@ function App() {
   const [loadError, setLoadError] = useState('')
   const [switching, setSwitching] = useState(false)
   const [closeError, setCloseError] = useState(false)
+  const [display, setDisplay] = useState(loadPreferences)
+  const [storage, setStorage] = useState<DesktopStorageSettings>()
   const sessions = useRef(new Map<string, ProjectSession>())
   const loadingSessions = useRef(new Map<string, Promise<ProjectSession>>())
   const changing = useRef(false)
+  const relocation = useRef<Promise<void>>(undefined)
   const activeSpace = useRef<string>(undefined)
   const localVersion = useRef(0)
   const [, renderLocalVersion] = useReducer((version: number) => version + 1, 0)
@@ -611,6 +614,7 @@ function App() {
       if (closing) { event.preventDefault(); return }
       closing = true
       try {
+        await relocation.current?.catch(() => undefined)
         await Promise.all([...sessions.current.values()].map(session => session.settle()))
       } catch {
         event.preventDefault()
@@ -664,6 +668,13 @@ function App() {
   useEffect(() => {
     let live = true
     async function start() {
+      if (isDesktop) {
+        const settings = await loadDesktopStorage(loadPreferences().theme)
+        if (!live) return
+        setStorage(settings)
+        setDisplay({ theme: settings.theme })
+        applyTheme(settings.theme)
+      }
       const catalog = await loadSpaces()
       if (!live) return
       const route = projectRoute()
@@ -730,7 +741,26 @@ function App() {
   </div>
 
   return <><WorkspaceView key={opened.catalog.activeId} {...opened} switching={switching} cloud={cloud}
-    loadSpace={loadSpace}
+    loadSpace={loadSpace} display={display} storage={storage}
+    persistDisplay={async value => {
+      if (isDesktop) {
+        await saveDesktopTheme(value.theme)
+        try { savePreferences(value) } catch { /* Only the startup theme cache lives in WebView storage. */ }
+      } else savePreferences(value)
+      setDisplay(value)
+    }}
+    moveStorage={async directory => {
+      if (changing.current) throw new Error('正在更新项目空间，请稍后重试')
+      changing.current = true
+      const operation = cloud.changeLocalSpaces(async () => {
+        await Promise.all(loadingSessions.current.values())
+        await Promise.all([...sessions.current.values()].map(session => session.settle()))
+        setStorage(await changeDesktopDirectory(directory))
+      })
+      relocation.current = operation
+      try { await operation }
+      finally { changing.current = false; relocation.current = undefined }
+    }}
     moveToSpace={async (pageId, parentId, targetSpaceId) => {
       if (changing.current || !opened.catalog.spaces.some(space => space.id === targetSpaceId && space.id !== opened.catalog.activeId)) {
         throw new Error('目标空间不可用，请重试')

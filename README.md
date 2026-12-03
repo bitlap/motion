@@ -97,7 +97,9 @@ npm run desktop -- build --debug --bundles app
 
 ## 云同步与备份
 
-macOS 版默认将资料存放在 `~/Library/Application Support/app.motionworkspace.local/`。在 **设置 → 项目空间 → 导出当前空间** 可以生成备份 ZIP。
+桌面版把数据目录和主题记录在用户主目录的 `.motion/settings.json`。文档、项目空间目录和附件位于所选数据目录的 `library` 文件夹。macOS 默认使用 `~/Documents/motion`，Windows 使用系统设置的「文档」目录下的 `motion`，Linux 使用 XDG 文档目录下的 `motion`。
+
+在 **设置 → 全局 → 数据目录** 可以更改位置。Motion 复制完整资料库后切换到新目录，原目录保留一份副本。已有旧版资料的桌面环境会在首次启动时复制到新位置。在 **设置 → 项目空间 → 导出备份** 可以为当前空间生成备份 ZIP。
 
 要连接 COS，打开 **设置 → 全局 → 云同步**，填写存储桶全名、地域、目录前缀和访问凭据。各设备使用相同的存储桶、地域和前缀。凭据仅在当前应用进程中有效，退出后需重新填写。
 

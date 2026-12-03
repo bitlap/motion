@@ -1,12 +1,12 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { save } from '@tauri-apps/plugin-dialog'
-import { BaseDirectory, mkdir, readFile, writeFile } from '@tauri-apps/plugin-fs'
+import { open, save } from '@tauri-apps/plugin-dialog'
+import { writeFile } from '@tauri-apps/plugin-fs'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { openDB } from 'idb'
 import { defaultSpaceId, key, type PageIcon, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
+import type { Theme } from '../ui/preferences'
 
 const desktop = isTauri()
-const options = { baseDir: BaseDirectory.AppData }
 let database: ReturnType<typeof openDB> | undefined
 
 function browserDatabase() {
@@ -20,10 +20,6 @@ function browserDatabase() {
 }
 
 export const safeAssetId = (id: string) => /^[\da-f]{64}$/i.test(id)
-const assetPath = (id: string) => {
-  if (!safeAssetId(id)) throw new Error('附件 ID 无效')
-  return `assets/${id}`
-}
 
 const workspaceKey = (spaceId: string) => spaceId === defaultSpaceId ? 'workspace' : `workspace:${spaceId}`
 
@@ -139,15 +135,18 @@ export function saveSyncedSpace(space: ProjectSpace, expected?: ProjectSpace) {
 export async function writeAsset(id: string, bytes: Uint8Array) {
   if (!safeAssetId(id)) throw new Error('附件 ID 无效')
   if (desktop) {
-    await mkdir('assets', { ...options, recursive: true })
-    await writeFile(assetPath(id), bytes, options)
+    await invoke('write_asset', blobBuffer(bytes), { headers: { 'x-motion-asset': id } })
   } else {
     await (await browserDatabase()).put('assets', bytes, id)
   }
 }
 
 export async function readAsset(id: string): Promise<Uint8Array> {
-  if (desktop) return readFile(assetPath(id), options)
+  if (!safeAssetId(id)) throw new Error('附件 ID 无效')
+  if (desktop) {
+    const data = await invoke<ArrayBuffer | number[]>('read_asset', { id })
+    return data instanceof ArrayBuffer ? new Uint8Array(data) : Uint8Array.from(data)
+  }
   const value = await (await browserDatabase()).get('assets', id)
   if (!value) throw new Error('找不到该附件')
   return value
@@ -161,6 +160,15 @@ export async function hashAsset(bytes: Uint8Array) {
 }
 
 export const isDesktop = desktop
+
+export type DesktopStorageSettings = { dataDirectory: string; theme: Theme }
+export const loadDesktopStorage = (initialTheme: Theme) =>
+  invoke<DesktopStorageSettings>('load_storage_settings', { initialTheme })
+export const saveDesktopTheme = (theme: Theme) => invoke<void>('save_theme', { theme })
+export const changeDesktopDirectory = (directory: string) =>
+  invoke<DesktopStorageSettings>('change_data_directory', { directory })
+export const chooseDataDirectory = (current: string) =>
+  open({ title: '选择 Motion 数据目录', directory: true, multiple: false, defaultPath: current })
 
 export function chooseExportPath(filename: string) {
   return save({ title: '导出 Motion 资料库', defaultPath: filename, filters: [{ name: 'ZIP', extensions: ['zip'] }] })

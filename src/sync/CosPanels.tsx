@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CircleCheck, Cloud, CloudAlert, Eye, EyeOff, RefreshCw } from 'lucide-react'
 import { checkCosAccess, cosError, revealCosSecrets, type CosConfig, type CosProfile } from './cos'
 import { Modal } from '../ui/primitives'
+import { SettingRow } from '../ui/SettingRow'
 import type { CloudSync } from './useCloudSync'
 
 export function CloudSyncStatus({ cloud, open }: { cloud: CloudSync; open: () => void }) {
@@ -66,24 +67,29 @@ export function CosSettingsPanel({ config, loadError, close, save, disconnect }:
     }
   }
 
-  return <Modal title="腾讯云 COS" close={() => { if (!pending) close() }}>
-    <form className="form-stack" autoComplete="off" onSubmit={event => {
+  return <Modal title="腾讯云 COS" close={() => { if (!pending) close() }} className="cos-config-dialog">
+    <form className="form-stack cos-config-form" autoComplete="off" onSubmit={event => {
       event.preventDefault()
       if (!pending) void run(async () => { await save(profile); close() })
     }}>
-      <div className="cos-config-fields">
-        <label>存储桶<input required spellCheck={false} value={profile.bucket} placeholder="my-bucket-1250000000"
-          onChange={event => field('bucket', event.target.value)} /></label>
-        <label>地域<input required spellCheck={false} value={profile.region} placeholder="ap-guangzhou"
-          onChange={event => field('region', event.target.value)} /></label>
-      </div>
-      <label>目录前缀<input spellCheck={false} value={profile.prefix} placeholder="motion"
-        onChange={event => field('prefix', event.target.value)} /></label>
-      <label>SecretId<input required={!config || hasCredentialInput} autoComplete="off" spellCheck={false}
-        placeholder={masked} value={stored && showSecrets ? revealed?.secretId ?? '' : profile.secretId}
-        onChange={event => field('secretId', event.target.value)} /></label>
-      <div className="cos-secret-field">
-        <label htmlFor="cos-secret-key">SecretKey</label>
+      <SettingRow label="存储桶" htmlFor="cos-bucket">
+        <input id="cos-bucket" required spellCheck={false} value={profile.bucket} placeholder="my-bucket-1250000000"
+          onChange={event => field('bucket', event.target.value)} />
+      </SettingRow>
+      <SettingRow label="地域" htmlFor="cos-region">
+        <input id="cos-region" required spellCheck={false} value={profile.region} placeholder="ap-guangzhou"
+          onChange={event => field('region', event.target.value)} />
+      </SettingRow>
+      <SettingRow label="目录前缀" htmlFor="cos-prefix">
+        <input id="cos-prefix" spellCheck={false} value={profile.prefix} placeholder="motion"
+          onChange={event => field('prefix', event.target.value)} />
+      </SettingRow>
+      <SettingRow label="SecretId" htmlFor="cos-secret-id">
+        <input id="cos-secret-id" required={!config || hasCredentialInput} autoComplete="off" spellCheck={false}
+          placeholder={masked} value={stored && showSecrets ? revealed?.secretId ?? '' : profile.secretId}
+          onChange={event => field('secretId', event.target.value)} />
+      </SettingRow>
+      <SettingRow label="SecretKey" htmlFor="cos-secret-key">
         <div className="cos-secret-input">
           <input id="cos-secret-key" required={!config || hasCredentialInput} type={showSecrets ? 'text' : 'password'}
             autoComplete="new-password" spellCheck={false} placeholder={masked}
@@ -94,9 +100,11 @@ export function CosSettingsPanel({ config, loadError, close, save, disconnect }:
             {showSecrets ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
           </button>
         </div>
-      </div>
-      <label>临时令牌（可选）<input type="password" autoComplete="new-password" value={profile.token}
-        onChange={event => field('token', event.target.value)} /></label>
+      </SettingRow>
+      <SettingRow label="临时令牌（可选）" htmlFor="cos-token">
+        <input id="cos-token" type="password" autoComplete="new-password" value={profile.token}
+          onChange={event => field('token', event.target.value)} />
+      </SettingRow>
       <p className="cos-feedback">访问密钥仅在本次运行期间有效。</p>
       {feedback ? <p className={feedback.error ? 'form-error' : 'cos-feedback'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>
         : loadError && <p className="form-error" role="alert">{loadError}</p>}
@@ -114,42 +122,37 @@ export function CosSettingsPanel({ config, loadError, close, save, disconnect }:
   </Modal>
 }
 
-export function CloudSyncSettings({ cloud, configure }: { cloud: CloudSync; configure: () => void }) {
-  const conflicts = cloud.result?.conflicts ?? []
-  const errors = cloud.result?.errors ?? []
-  const hasResult = !!cloud.result && !conflicts.length && !errors.length && !cloud.error
+export function CloudSyncSettings({ cloud, configure, disabled }: { cloud: CloudSync; configure: () => void; disabled?: boolean }) {
+  const { conflicts = [], errors = [], uploaded = 0, downloaded = 0 } = cloud.result ?? {}
+  const time = cloud.lastSync ? new Date(cloud.lastSync).toLocaleTimeString() : ''
+  const latest = uploaded || downloaded ? `上传 ${uploaded} 个版本，更新 ${downloaded} 个空间` : '已是最新版本'
+  let state = time ? `${latest} · ${time}` : latest
+  if (cloud.busy) state = '正在同步…'
+  else if (conflicts.length) state = '有同步冲突'
+  else if (cloud.error || errors.length) state = '同步失败'
+  else if (cloud.pending) state = time ? `待同步 · 上次同步 ${time}` : '待同步'
 
   return <section className="settings-section">
     <h3>云同步</h3>
-    <div className="settings-row">
-      <Cloud size={18} aria-hidden="true" />
-      <div className="cos-target"><strong>腾讯云 COS</strong><small>{cloud.config?.bucket ?? '未配置'}</small></div>
-      <button type="button" className="soft-button" disabled={cloud.busy} onClick={configure}>{cloud.config ? '编辑配置' : '配置 COS'}</button>
-    </div>
+    <SettingRow label="腾讯云 COS" description={<span className="settings-value" title={cloud.config?.bucket}>{cloud.config?.bucket ?? '未配置'}</span>}>
+      <button type="button" className="soft-button" disabled={cloud.busy || disabled} onClick={configure}>{cloud.config ? '编辑配置' : '配置 COS'}</button>
+    </SettingRow>
     {cloud.config && <>
-      <label className="settings-row settings-toggle">
-        <span>自动同步项目空间</span>
-        <input type="checkbox" checked={cloud.automatic} onChange={event => cloud.setAutomatic(event.target.checked)} />
-      </label>
-      <div className="settings-actions">
-        <button type="button" className="soft-button" disabled={cloud.busy} onClick={() => void cloud.run()}>
+      <SettingRow label="自动同步" htmlFor="settings-auto-sync">
+        <input id="settings-auto-sync" className="settings-switch" type="checkbox" role="switch" disabled={disabled}
+          checked={cloud.automatic} onChange={event => cloud.setAutomatic(event.target.checked)} />
+      </SettingRow>
+      <SettingRow label="手动同步" description={<span role="status">{state}</span>}>
+        <button type="button" className="soft-button" disabled={cloud.busy || disabled} onClick={() => void cloud.run()}>
           <RefreshCw size={15} />{cloud.busy ? '正在同步…' : '立即同步'}
         </button>
-        {conflicts.length > 0 && <button type="button" className="primary" disabled={cloud.busy}
-          onClick={() => void cloud.run('resolve')}>保留两份并继续</button>}
-      </div>
-      {conflicts.length > 0 && <p role="status">本机与云端都有改动，已暂停这些空间的同步：{conflicts.join('、')}。</p>}
-      {cloud.error && <p className="form-error" role="alert">{cloud.error}</p>}
-      {errors.length > 0 && <p className="form-error" role="alert">{errors.join('；')}</p>}
-      {cloud.pending && !cloud.busy && !conflicts.length && !errors.length && !cloud.error && <p role="status">
-        等待同步{cloud.lastSync && ` · 上次同步 ${new Date(cloud.lastSync).toLocaleTimeString()}`}
-      </p>}
-      {!cloud.pending && hasResult && !cloud.busy && <p role="status">
-        {cloud.result!.uploaded || cloud.result!.downloaded
-          ? `同步完成 · 上传 ${cloud.result!.uploaded} 个版本，更新 ${cloud.result!.downloaded} 个本地空间`
-          : '已是最新版本'}
-        {cloud.lastSync && ` · ${new Date(cloud.lastSync).toLocaleTimeString()}`}
-      </p>}
+      </SettingRow>
+      {conflicts.length > 0 && <SettingRow label="同步冲突" description={<span role="status">本机与云端都有改动，已暂停同步 {conflicts.join('、')}。</span>}>
+        <button type="button" className="primary" disabled={cloud.busy || disabled}
+          onClick={() => void cloud.run('resolve')}>保留两份并继续</button>
+      </SettingRow>}
+      {cloud.error && <p className="settings-feedback form-error" role="alert">{cloud.error}</p>}
+      {errors.length > 0 && <p className="settings-feedback form-error" role="alert">{errors.join('；')}</p>}
     </>}
   </section>
 }

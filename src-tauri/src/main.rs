@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cos;
+mod local_storage;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -11,10 +12,6 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
-
-fn app_data(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_data_dir().map_err(|error| error.to_string())
-}
 
 fn workspace_path(root: &Path, space_id: Option<&str>) -> Result<PathBuf, String> {
     match space_id {
@@ -41,6 +38,10 @@ fn load_document(path: PathBuf) -> Result<Option<String>, String> {
 }
 
 fn save_document(destination: PathBuf, contents: String) -> Result<(), String> {
+    save_file(destination, contents.as_bytes())
+}
+
+fn save_file(destination: PathBuf, contents: &[u8]) -> Result<(), String> {
     let directory = destination
         .parent()
         .ok_or_else(|| "Workspace path has no parent".to_owned())?;
@@ -82,7 +83,7 @@ fn recover_workspace_move(root: &Path) -> Result<(), String> {
 #[tauri::command]
 fn save_workspace_pair(app: AppHandle, updates: [WorkspaceWrite; 2]) -> Result<(), String> {
     let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
-    save_workspace_pair_to_disk(&app_data(&app)?, updates)
+    save_workspace_pair_to_disk(&local_storage::library(&app)?, updates)
 }
 
 fn save_workspace_pair_to_disk(root: &Path, updates: [WorkspaceWrite; 2]) -> Result<(), String> {
@@ -113,7 +114,7 @@ fn save_workspace_pair_to_disk(root: &Path, updates: [WorkspaceWrite; 2]) -> Res
 #[tauri::command]
 fn load_workspace(app: AppHandle, space_id: Option<String>) -> Result<Option<String>, String> {
     let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
-    let root = app_data(&app)?;
+    let root = local_storage::library(&app)?;
     recover_workspace_move(&root)?;
     load_document(workspace_path(&root, space_id.as_deref())?)
 }
@@ -125,20 +126,21 @@ fn save_workspace(
     contents: String,
 ) -> Result<(), String> {
     let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
-    let root = app_data(&app)?;
+    let root = local_storage::library(&app)?;
     recover_workspace_move(&root)?;
     save_document(workspace_path(&root, space_id.as_deref())?, contents)
 }
 
 #[tauri::command]
 fn load_spaces(app: AppHandle) -> Result<Option<String>, String> {
-    load_document(app_data(&app)?.join("spaces.json"))
+    let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
+    load_document(local_storage::library(&app)?.join("spaces.json"))
 }
 
 #[tauri::command]
 fn save_spaces(app: AppHandle, previous: Option<String>, contents: String) -> Result<bool, String> {
     let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
-    let path = app_data(&app)?.join("spaces.json");
+    let path = local_storage::library(&app)?.join("spaces.json");
     if load_document(path.clone())? != previous {
         return Ok(false);
     }
@@ -183,6 +185,11 @@ fn main() {
             save_workspace_pair,
             load_spaces,
             save_spaces,
+            local_storage::load_storage_settings,
+            local_storage::save_theme,
+            local_storage::change_data_directory,
+            local_storage::read_asset,
+            local_storage::write_asset,
             cos::cos_config,
             cos::cos_reveal_secrets,
             cos::cos_save_config,
