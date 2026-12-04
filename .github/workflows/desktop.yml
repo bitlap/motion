@@ -110,7 +110,11 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             APPLE_SIGNING_IDENTITY=- npm run desktop -- build --bundles app,dmg "${args[@]}"
             codesign --verify --deep --strict "$BUNDLE_DIR/macos/Motion.app"
-            lipo -verify_arch "$APP_ARCH" "$BUNDLE_DIR/macos/Motion.app/Contents/MacOS/motion"
+            actual_arch=$(lipo -archs "$BUNDLE_DIR/macos/Motion.app/Contents/MacOS/motion")
+            if [[ "$actual_arch" != "$APP_ARCH" ]]; then
+              echo "Expected macOS architecture $APP_ARCH, found $actual_arch."
+              exit 1
+            fi
           else
             npm run desktop -- build --bundles "$BUNDLE" "${args[@]}"
           fi
