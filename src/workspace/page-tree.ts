@@ -38,6 +38,34 @@ function attachmentIds(pages: Page[]) {
   return ids
 }
 
+function subtreeIds(pages: Page[], roots: string[], protectedId?: string) {
+  const children = new Map<string, string[]>()
+  for (const page of pages) {
+    if (!page.parentId || page.id === protectedId) continue
+    const siblings = children.get(page.parentId) ?? []
+    siblings.push(page.id)
+    children.set(page.parentId, siblings)
+  }
+  const included = new Set(roots)
+  for (const id of included) for (const child of children.get(id) ?? []) included.add(child)
+  return included
+}
+
+export function purgeTrashedPages(workspace: Workspace, ids: string[]): Workspace {
+  const selected = new Set(ids)
+  const roots = workspace.pages.filter(page => page.deleted && selected.has(page.id) && page.id !== workspace.homeId)
+  if (!roots.length) return workspace
+  const removed = subtreeIds(workspace.pages, roots.map(page => page.id), workspace.homeId)
+  const pages = workspace.pages.filter(page => !removed.has(page.id)).map(page => {
+    if (!page.database) return page
+    const rows = page.database.rows.filter(row => !removed.has(row.pageId))
+    return rows.length === page.database.rows.length ? page : revisePage(page, { ...page, database: { ...page.database, rows } })
+  })
+  const keptAssets = attachmentIds(pages)
+  const assets = Object.fromEntries(Object.entries(workspace.assets).filter(([id]) => keptAssets.has(id)))
+  return { ...workspace, pages, assets }
+}
+
 export function transferPages(source: Workspace, destination: Workspace, pageId: string, parentId: string | null) {
   const root = accessiblePages(source.pages).find(page => page.id === pageId && !page.row)
   if (!root || root.id === source.homeId) throw new Error('无法移动这个页面')
@@ -45,15 +73,7 @@ export function transferPages(source: Workspace, destination: Workspace, pageId:
     throw new Error('目标页面已不存在')
   }
 
-  const children = new Map<string, string[]>()
-  for (const page of source.pages) {
-    if (!page.parentId) continue
-    const siblings = children.get(page.parentId) ?? []
-    siblings.push(page.id)
-    children.set(page.parentId, siblings)
-  }
-  const movedIds = new Set([pageId])
-  for (const id of movedIds) for (const child of children.get(id) ?? []) movedIds.add(child)
+  const movedIds = subtreeIds(source.pages, [pageId])
   if (destination.pages.some(page => movedIds.has(page.id))) throw new Error('目标空间已包含同一页面，无法合并移动')
 
   const subtree = source.pages.filter(page => movedIds.has(page.id))

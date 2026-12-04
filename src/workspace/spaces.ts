@@ -18,6 +18,7 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
   let writing: Promise<void> | undefined
   let lastWrite = Promise.resolve()
   let timer: ReturnType<typeof setTimeout> | undefined
+  let removed = false
   const listeners = new Set<() => void>()
   const editHistory = new Map<string, BlockHistory>()
 
@@ -51,6 +52,7 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
   }
 
   function commit(change: (latest: Workspace) => Workspace, remote = false): Promise<void> {
+    if (removed) return Promise.reject(new Error('项目空间已删除'))
     if (reserved) return reserved.then(() => commit(change, remote))
     const previous = state.workspace
     const next = change(previous)
@@ -98,6 +100,7 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
           publish({ workspace, saveStatus: 'saved' })
           onLocalChange?.()
         },
+        remove: () => { removed = true },
         release: () => { reserved = undefined; unlock() },
       }
     },

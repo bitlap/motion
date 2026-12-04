@@ -7,14 +7,17 @@ export function PageGlyph({ icon, size = 16 }: { icon: PageIcon; size?: number }
   return <Icon size={size} aria-hidden="true" />
 }
 
-export function Modal({ title, close, children, wide = false, initialFocus, className = '' }: {
+export function Modal({ title, close, children, wide = false, initialFocus, className = '', showClose = true }: {
   title: string; close: () => void; children: ReactNode; wide?: boolean; initialFocus?: RefObject<HTMLElement | null>; className?: string
+  showClose?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const content = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const element = dialog.current
     element?.showModal()
-    initialFocus?.current?.focus()
+    const target = initialFocus?.current ?? content.current
+    target?.focus({ preventScroll: true })
     return () => element?.close()
   }, [initialFocus])
   return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''} ${className}`} aria-label={title} onKeyDownCapture={event => {
@@ -30,8 +33,8 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
   }} onClick={event => {
     if (event.target === event.currentTarget) close()
   }}>
-    <section className="modal-content">
-      <header className="modal-heading"><h2>{title}</h2><button className="icon-button" title="关闭" onClick={close}><X size={18} /></button></header>
+    <section className="modal-content" ref={content} tabIndex={-1}>
+      <header className="modal-heading"><h2>{title}</h2>{showClose && <button className="icon-button" title="关闭" onClick={close}><X size={18} /></button>}</header>
       {children}
     </section>
   </dialog>

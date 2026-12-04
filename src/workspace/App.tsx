@@ -10,13 +10,14 @@ import { Editor } from '../editor/Editor'
 import { IconPicker } from '../ui/IconPicker'
 import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, key, newPage, now, revisePage, titleOf, type Cell, type Page, type PageIcon, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
 import { PageMovePanel } from './PageMovePanel'
-import { placePage, type Placement } from './page-tree'
+import { placePage, purgeTrashedPages, type Placement } from './page-tree'
 import { applyTheme, loadPreferences, savePreferences, systemTheme, type Preferences } from '../ui/preferences'
-import { NewSpacePanel, SpaceSwitcher } from './ProjectSpaces'
+import { DeleteSpacePanel, NewSpacePanel, SpaceSwitcher } from './ProjectSpaces'
 import { SettingsPanel, type SettingsSection } from './Settings'
 import { Sidebar } from './Sidebar'
+import { TrashPanel } from './TrashPanel'
 import { moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces'
-import { changeDesktopDirectory, chooseExportPath, hashAsset, isDesktop, loadDesktopStorage, loadSpaces, saveDesktopTheme, saveSpaceIcon, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, writeExport, type DesktopStorageSettings } from '../data/storage'
+import { changeDesktopDirectory, chooseExportPath, deleteEmptySpace, hashAsset, isDesktop, loadDesktopStorage, loadSpaces, saveDesktopTheme, saveSpaceIcon, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, writeExport, type DesktopStorageSettings } from '../data/storage'
 import { Modal, PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
@@ -25,6 +26,7 @@ import { defaultSidebarWidth, SidebarResize, WindowTabs } from './WorkspaceChrom
 
 type Overlay = { kind: 'search' | 'trash' | 'space-icon' }
   | { kind: 'settings'; section: SettingsSection } | { kind: 'import' | 'new-space'; fromSpaceSettings?: boolean }
+  | { kind: 'delete-space'; space: ProjectSpace }
   | { kind: 'cos-config'; fromToolbar?: boolean }
   | { kind: 'new'; parentId: string | null } | { kind: 'move' | 'page-icon'; pageId: string }
 type Notice = { id: string; message: string; error?: boolean }
@@ -162,9 +164,10 @@ function ImportPanel({ close, apply }: { close: () => void; apply: (result: Impo
 
 type OpenProject = { catalog: SpaceCatalog; session: ProjectSession; entry?: TabAction }
 
-function WorkspaceView({ catalog, session, entry, switching, selectSpace, createSpace, changeSpaceIcon, cloud,
+function WorkspaceView({ catalog, session, entry, switching, selectSpace, createSpace, deleteSpace, changeSpaceIcon, cloud,
   loadSpace, moveToSpace, followPage, display, persistDisplay, storage, moveStorage }: OpenProject & {
   switching: boolean; selectSpace: (id: string) => Promise<void>; createSpace: (name: string) => Promise<void>
+  deleteSpace: (id: string) => Promise<void>
   changeSpaceIcon: (icon?: PageIcon) => Promise<void>
   cloud: CloudSync
   loadSpace: (id: string) => Promise<Workspace>
@@ -333,6 +336,22 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     setPageMenu(false)
   }
 
+  async function purgeTrash(ids: string[]) {
+    await cloud.changeLocalSpaces(async () => {
+      const reservation = session.reserve()
+      try {
+        await session.flush()
+        const previous = session.snapshot().workspace
+        const next = purgeTrashedPages(previous, ids)
+        if (next === previous) return
+        await saveWorkspace(spaceId, next, previous)
+        reservation.install(next)
+        const remaining = new Set(next.pages.map(page => page.id))
+        for (const id of session.editHistory.keys()) if (!remaining.has(id)) session.editHistory.delete(id)
+      } finally { reservation.release() }
+    })
+  }
+
   function placeTreePage(id: string, target: Placement) {
     try { void commit(latest => placePage(latest, id, target)).catch(() => inform('无法保存目录顺序，请重试', true)) }
     catch (failure) { inform(failure instanceof Error ? failure.message : '无法移动页面', true) }
@@ -437,7 +456,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       close={id => { scrollPositions.current.delete(id); dispatchTab({ type: 'close', id }); pageTransition() }}
       add={() => { dispatchTab({ type: 'open', tab: makeTab(home?.id ?? null), foreground: true }); pageTransition() }} />
     <Sidebar switcher={<SpaceSwitcher catalog={catalog} busy={switching} select={id => void selectSpace(id).catch(() => inform('无法切换项目空间，请重试', true))}
-      create={() => setOverlay({ kind: 'new-space' })} settings={openSpaceSettings} />}
+      create={() => setOverlay({ kind: 'new-space' })} remove={space => setOverlay({ kind: 'delete-space', space })} settings={openSpaceSettings} />}
       pages={available} homeId={workspace.homeId} current={page?.id ?? ''} navigate={navigate} mobileOpen={mobileOpen} closeMobile={() => setMobileOpen(false)}
       search={() => setOverlay({ kind: 'search' })} create={parentId => setOverlay({ kind: 'new', parentId })}
       move={pageId => setOverlay({ kind: 'move', pageId })} trash={trashPage} duplicate={duplicate} place={placeTreePage}
@@ -522,6 +541,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     {overlay?.kind === 'search' && <SearchPanel pages={available} close={close} navigate={navigate} />}
     {overlay?.kind === 'new' && <CreatePanel parent={available.find(item => item.id === overlay.parentId)} close={close} create={(title, database) => create(overlay.parentId, title, database)} />}
     {overlay?.kind === 'new-space' && <NewSpacePanel close={overlay.fromSpaceSettings ? openSpaceSettings : close} create={createSpace} busy={switching} />}
+    {overlay?.kind === 'delete-space' && <DeleteSpacePanel space={overlay.space} close={close} busy={switching}
+      remove={() => deleteSpace(overlay.space.id)} />}
     {overlay?.kind === 'page-icon' && <IconPicker title="更改页面图标" close={close} selected={pageById.get(overlay.pageId)?.icon}
       choose={icon => patchPage(overlay.pageId, value => ({ ...value, icon }))} />}
     {overlay?.kind === 'space-icon' && <IconPicker title="更改空间图标" close={openSpaceSettings}
@@ -530,18 +551,14 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     {overlay?.kind === 'cos-config' && <CosSettingsPanel config={cloud.config} loadError={cloud.configError}
       close={overlay.fromToolbar ? close : () => setOverlay({ kind: 'settings', section: 'global' })}
       save={cloud.save} disconnect={cloud.disconnect} />}
-    {overlay?.kind === 'trash' && <Modal title="回收站" close={close}>
-      <div className="trash-list">{workspace.pages.filter(item => item.deleted).map(item => <div key={item.id}>
-        <PageGlyph icon={item.icon} /><span>{titleOf(item)}</span><button className="soft-button" onClick={() => {
-          void commit(latest => {
-            const chain = new Set(ancestry(item.id, latest.pages).map(ancestor => ancestor.id))
-            return { ...latest, pages: latest.pages.map(entry => chain.has(entry.id) && entry.deleted ? revisePage(entry, { ...entry, deleted: false }) : entry) }
-          })
-          inform('已恢复页面')
-        }}>恢复</button>
-      </div>)}</div>
-      {!workspace.pages.some(item => item.deleted) && <p className="quiet-empty">回收站为空</p>}
-    </Modal>}
+    {overlay?.kind === 'trash' && <TrashPanel pages={workspace.pages.filter(item => item.deleted && item.id !== workspace.homeId)}
+      close={close} purge={purgeTrash} restore={async id => {
+        await commit(latest => {
+          const chain = new Set(ancestry(id, latest.pages).map(ancestor => ancestor.id))
+          return { ...latest, pages: latest.pages.map(entry => chain.has(entry.id) && entry.deleted ? revisePage(entry, { ...entry, deleted: false }) : entry) }
+        })
+        inform('已恢复页面')
+      }} />}
     {overlay?.kind === 'move' && (() => {
       const item = available.find(candidate => candidate.id === overlay.pageId)
       if (!item) return null
@@ -642,7 +659,7 @@ function App() {
   const loadSpace = useCallback(async (id: string) => (await getSession(id)).snapshot().workspace, [getSession])
 
   const repository = useMemo<SyncRepository>(() => ({
-    async spaces() { return (await loadSpaces()).spaces },
+    catalog: loadSpaces,
     async load(id) {
       const session = await getSession(id)
       await session.flush()
@@ -793,6 +810,28 @@ function App() {
       if (space) await activate(space)
     }}
     createSpace={async name => { await activate({ id: key(), name }, true) }}
+    deleteSpace={async id => {
+      if (id === defaultSpaceId) throw new Error('默认空间无法删除')
+      if (changing.current) throw new Error('正在更新项目空间，请稍后重试')
+      changing.current = true
+      setSwitching(true)
+      try {
+        await cloud.changeLocalSpaces(async () => {
+          const fallback = await getSession(defaultSpaceId)
+          const target = await getSession(id)
+          const reservation = target.reserve()
+          try {
+            await target.flush()
+            const catalog = await deleteEmptySpace(id)
+            reservation.remove()
+            sessions.current.delete(id)
+            const session = catalog.spaces.some(space => space.id === opened.session.spaceId) ? opened.session : fallback
+            setOpened({ catalog: { ...catalog, activeId: session.spaceId }, session })
+            markLocalChange()
+          } finally { reservation.release() }
+        })
+      } finally { changing.current = false; setSwitching(false) }
+    }}
     changeSpaceIcon={async icon => {
       const { spaces } = await saveSpaceIcon(opened.catalog.activeId, icon)
       markLocalChange()

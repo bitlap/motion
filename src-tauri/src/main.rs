@@ -124,11 +124,22 @@ fn save_workspace(
     app: AppHandle,
     space_id: Option<String>,
     contents: String,
+    expected: Option<String>,
 ) -> Result<(), String> {
     let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
     let root = local_storage::library(&app)?;
     recover_workspace_move(&root)?;
-    save_document(workspace_path(&root, space_id.as_deref())?, contents)
+    let path = workspace_path(&root, space_id.as_deref())?;
+    if let Some(expected) = expected {
+        let current = load_document(path.clone())?.ok_or("找不到项目空间")?;
+        let parse = |value: &str| {
+            serde_json::from_str::<serde_json::Value>(value).map_err(|error| error.to_string())
+        };
+        if parse(&current)? != parse(&expected)? {
+            return Err("项目空间已被其他窗口修改，请重新打开后重试".into());
+        }
+    }
+    save_document(path, contents)
 }
 
 #[tauri::command]
@@ -145,6 +156,34 @@ fn save_spaces(app: AppHandle, previous: Option<String>, contents: String) -> Re
         return Ok(false);
     }
     save_document(path, contents)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn delete_empty_space(
+    app: AppHandle,
+    space_id: String,
+    previous: Option<String>,
+    workspace: String,
+    contents: String,
+) -> Result<bool, String> {
+    if space_id == "default" {
+        return Err("默认空间无法删除".into());
+    }
+    let _guard = SAVE_LOCK.lock().map_err(|error| error.to_string())?;
+    let root = local_storage::library(&app)?;
+    recover_workspace_move(&root)?;
+    let catalog = root.join("spaces.json");
+    let path = workspace_path(&root, Some(&space_id))?;
+    // The frontend has checked this snapshot. Compare both files before committing the removal.
+    if load_document(catalog.clone())? != previous
+        || load_document(path.clone())?.as_deref() != Some(workspace.as_str())
+    {
+        return Ok(false);
+    }
+    save_document(catalog, contents)?;
+    // The catalog is authoritative if cleanup is interrupted.
+    let _ = fs::remove_file(path);
     Ok(true)
 }
 
@@ -185,6 +224,7 @@ fn main() {
             save_workspace_pair,
             load_spaces,
             save_spaces,
+            delete_empty_space,
             local_storage::load_storage_settings,
             local_storage::save_theme,
             local_storage::change_data_directory,

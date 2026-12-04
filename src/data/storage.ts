@@ -3,7 +3,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { openDB } from 'idb'
-import { defaultSpaceId, key, type PageIcon, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
+import { defaultSpaceId, isEmptyWorkspace, key, type PageIcon, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
 import type { Theme } from '../ui/preferences'
 
 const desktop = isTauri()
@@ -27,20 +27,35 @@ export async function loadWorkspace(spaceId: string): Promise<Workspace | undefi
   const saved = desktop
     ? await invoke<string | null>('load_workspace', { spaceId })
     : await (await browserDatabase()).get('state', workspaceKey(spaceId))
+  return parseWorkspace(saved)
+}
+
+function parseWorkspace(saved: unknown): Workspace | undefined {
   if (saved == null) return undefined
-  const workspace = typeof saved === 'string' ? JSON.parse(saved) : saved
-  if (workspace.version !== 1 || !Array.isArray(workspace.pages) || !workspace.assets) {
+  const workspace = (typeof saved === 'string' ? JSON.parse(saved) : saved) as Workspace
+  if (workspace?.version !== 1 || !Array.isArray(workspace.pages) || !workspace.assets) {
     throw new Error('无法打开当前版本的资料库')
   }
   return workspace
 }
 
-export async function saveWorkspace(spaceId: string, workspace: Workspace) {
+export async function saveWorkspace(spaceId: string, workspace: Workspace, expected?: Workspace) {
   if (desktop) {
-    await invoke('save_workspace', { spaceId, contents: JSON.stringify(workspace, null, 2) })
-  } else {
-    await (await browserDatabase()).put('state', workspace, workspaceKey(spaceId))
+    await invoke('save_workspace', { spaceId, contents: JSON.stringify(workspace, null, 2), expected: expected && JSON.stringify(expected) })
+    return
   }
+  const database = await browserDatabase()
+  const path = workspaceKey(spaceId)
+  if (!expected) {
+    await database.put('state', workspace, path)
+    return
+  }
+  const transaction = database.transaction('state', 'readwrite')
+  if (JSON.stringify(await transaction.store.get(path)) !== JSON.stringify(expected)) {
+    await transaction.done
+    throw new Error('项目空间已被其他窗口修改，请重新打开后重试')
+  }
+  await Promise.all([transaction.store.put(workspace, path), transaction.done])
 }
 
 type WorkspaceUpdate = { spaceId: string; previous: Workspace; workspace: Workspace }
@@ -72,7 +87,10 @@ function parseSpaces(saved: unknown): SpaceCatalog {
   }
   const ids = new Set(catalog.spaces.map(space => space.id))
   const syncedIds = new Set(catalog.spaces.map(space => space.syncId ?? space.id))
-  if (!ids.has(defaultSpaceId) || !ids.has(catalog.activeId) || ids.size !== catalog.spaces.length || syncedIds.size !== catalog.spaces.length) {
+  const removed = catalog.removedSpaceIds
+  if (!ids.has(defaultSpaceId) || !ids.has(catalog.activeId) || ids.size !== catalog.spaces.length || syncedIds.size !== catalog.spaces.length ||
+    (removed !== undefined && (!Array.isArray(removed) || removed.some(id =>
+      typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id) || syncedIds.has(id))))) {
     throw new Error('项目空间列表不完整')
   }
   return catalog
@@ -108,10 +126,48 @@ async function updateSpaces(change: (catalog: SpaceCatalog) => SpaceCatalog): Pr
 }
 
 export function selectProjectSpace(activeId: string, newSpace?: ProjectSpace) {
-  return updateSpaces(({ spaces }) => ({
+  return updateSpaces(catalog => ({
+    ...catalog,
     activeId,
-    spaces: newSpace && !spaces.some(space => space.id === newSpace.id) ? [...spaces, newSpace] : spaces,
+    spaces: newSpace && !catalog.spaces.some(space => space.id === newSpace.id) ? [...catalog.spaces, newSpace] : catalog.spaces,
   }))
+}
+
+export async function deleteEmptySpace(spaceId: string): Promise<SpaceCatalog> {
+  if (spaceId === defaultSpaceId) throw new Error('默认空间无法删除')
+  function remove(catalog: SpaceCatalog, saved: unknown): SpaceCatalog {
+    const space = catalog.spaces.find(item => item.id === spaceId)
+    if (!space) throw new Error('找不到项目空间')
+    const workspace = parseWorkspace(saved)
+    if (!workspace) throw new Error('找不到项目空间的资料库')
+    if (!isEmptyWorkspace(workspace)) throw new Error('空间里还有文档或附件，请先移走。回收站里的文档也计入。')
+    return {
+      ...catalog,
+      activeId: catalog.activeId === spaceId ? defaultSpaceId : catalog.activeId,
+      spaces: catalog.spaces.filter(item => item.id !== spaceId),
+      removedSpaceIds: [...(catalog.removedSpaceIds ?? []), space.syncId ?? space.id],
+    }
+  }
+
+  if (desktop) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const previous = await invoke<string | null>('load_spaces')
+      const workspace = await invoke<string | null>('load_workspace', { spaceId })
+      const next = remove(parseSpaces(previous), workspace)
+      const removed = await invoke<boolean>('delete_empty_space', {
+        spaceId, previous, workspace, contents: JSON.stringify(next, null, 2),
+      })
+      if (removed) return next
+    }
+    throw new Error('项目空间正在更新，请重试')
+  }
+
+  const transaction = (await browserDatabase()).transaction('state', 'readwrite')
+  const path = workspaceKey(spaceId)
+  const [catalog, workspace] = await Promise.all([transaction.store.get('spaces'), transaction.store.get(path)])
+  const next = remove(parseSpaces(catalog), workspace)
+  await Promise.all([transaction.store.put(next, 'spaces'), transaction.store.delete(path), transaction.done])
+  return next
 }
 
 export function saveSpaceIcon(id: string, icon?: PageIcon) {

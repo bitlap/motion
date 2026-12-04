@@ -1,5 +1,5 @@
 import { readSnapshot } from '../data/archive'
-import { defaultSpaceId, key, type ProjectSpace, type Workspace } from '../data/model'
+import { defaultSpaceId, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
 
 export type SyncStore = {
@@ -11,7 +11,7 @@ export type SyncStore = {
 
 type LocalSpace = { space: ProjectSpace; workspace: Workspace }
 export type SyncRepository = {
-  spaces: () => Promise<ProjectSpace[]>
+  catalog: () => Promise<SpaceCatalog>
   load: (id: string) => Promise<Workspace>
   apply: (space: ProjectSpace, workspace: Workspace, expected?: LocalSpace) => Promise<void>
 }
@@ -98,13 +98,16 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   const checkpoint = () => storage.setItem(storageKey, JSON.stringify(ledger))
   checkpoint()
   const result: SyncResult = { uploaded: 0, downloaded: 0, conflicts: [], errors: [] }
-  const localSpaces = new Map((await repo.spaces()).map(space => [syncIdOf(space), space]))
+  const catalog = await repo.catalog()
+  const localSpaces = new Map(catalog.spaces.map(space => [syncIdOf(space), space]))
+  const removed = new Set(catalog.removedSpaceIds)
   const remoteSpaces = new Map<string, Head[]>()
   const missingHeads = new Map<string, Head>()
   const localAssets = new Set<string>()
 
   // COS listings may temporarily omit recently written objects. Re-read known heads directly.
   await batches([...new Set([...await remote.listHeads(), ...Object.keys(ledger.heads)])], async path => {
+    if (removed.has(path.split('/', 1)[0])) return
     const previous = ledger.heads[path]
     const bytes = await remote.get(path)
     if (!bytes) {
@@ -189,7 +192,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   async function preserve(head: Head) {
     const suffix = await hashAsset(encode([head.space.id, stateOf(head)]))
     const id = `conflict-${suffix.slice(0, 40)}`
-    if (remoteSpaces.has(id)) return
+    if (removed.has(id) || remoteSpaces.has(id)) return
     const space = localSpaces.get(id) ?? { id, icon: head.space.icon, name: `${head.space.name}（同步冲突）` }
     const workspace = localSpaces.has(id) ? await repo.load(id) : await retrieve(head)
     if (!localSpaces.has(id)) {

@@ -27,7 +27,7 @@ export type Page = {
 export type Asset = { name: string; type: string; size: number }
 export type Workspace = { version: 1; pages: Page[]; assets: Record<string, Asset>; homeId: string; starter?: boolean }
 export type ProjectSpace = { id: string; name: string; icon?: PageIcon; syncId?: string }
-export type SpaceCatalog = { activeId: string; spaces: ProjectSpace[] }
+export type SpaceCatalog = { activeId: string; spaces: ProjectSpace[]; removedSpaceIds?: string[] }
 export const defaultSpaceId = 'default'
 
 export const key = () => typeof crypto.randomUUID === 'function'
@@ -47,6 +47,21 @@ export const newPage = (parentId: string | null, title = '', icon: PageIcon = 'f
 export function createEmptyWorkspace(): Workspace {
   const home = newPage(null, '工作台', 'home')
   return { version: 1, pages: [home], assets: {}, homeId: home.id }
+}
+
+export function isEmptyWorkspace(workspace: Workspace) {
+  if (typeof workspace.assets !== 'object' || Array.isArray(workspace.assets) ||
+    Object.keys(workspace.assets).length || workspace.pages.length > 1) return false
+  const [home] = workspace.pages
+  if (!home) return workspace.pages.length === 0
+  // A new project has an untouched placeholder home even before a user adds a document.
+  const { id, title, icon, parentId, blocks, favorite, updatedAt, ...properties } = home
+  if (typeof id !== 'string' || id !== workspace.homeId || title !== '工作台' || icon !== 'home' || parentId !== null ||
+    favorite !== false || typeof updatedAt !== 'string' || !Array.isArray(blocks) || blocks.length !== 1 ||
+    Object.values(properties).some(value => value !== undefined)) return false
+  const [placeholder] = blocks
+  return !!placeholder && typeof placeholder.id === 'string' && placeholder.kind === 'text' &&
+    placeholder.text === '' && Object.keys(placeholder).length === 3
 }
 
 export function accessiblePages(pages: Page[]): Page[] {

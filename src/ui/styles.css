@@ -127,11 +127,15 @@ h1, h2, p { margin: 0; }
 .space-monogram { display: grid; place-items: center; background: #3a446d; color: #eff2ff; font-size: 13px; font-weight: 700; }
 .space-switcher-panel { position: absolute; inset: calc(100% + 6px) 0 auto; padding: 5px; border: 1px solid #4a5475; border-radius: 9px; background: #272f48; box-shadow: 0 7px 20px #11172b75; }
 .space-switcher-list { max-height: min(240px, 38dvh); overflow: auto; scrollbar-width: thin; scrollbar-color: #555e7e transparent; }
+.space-switcher-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 5px; }
+.space-switcher-row:hover, .space-switcher-row:has(> :is(:focus-visible, [aria-current="true"])) { background: #3a446d; }
 .space-switcher-panel button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 4px 7px; border-radius: 5px; text-align: left; font-size: 12px; }
 .space-switcher-panel button:focus-visible { outline-offset: -2px; }
-.space-switcher-panel button:hover, .space-switcher-panel button[aria-current="true"] { background: #3a446d; }
+.space-switcher-actions button:hover { background: #3a446d; }
 .space-switcher-panel .space-icon { width: 22px; height: 22px; border-radius: 5px; font-size: 11px; }
 .space-switcher-panel button > svg { color: #cbd2fa; }
+.space-switcher-panel .space-switcher-remove { justify-content: center; width: 32px; padding: 0; }
+.space-switcher-remove:is(:hover, :focus-visible) > svg { color: #ffa3b4; }
 .space-switcher-actions { margin-top: 4px; padding-top: 4px; border-top: 1px solid #424c6c; }
 .sidebar-search {
   align-items: center; display: flex; padding: 0 9px; gap: 9px; min-height: 37px;
@@ -520,6 +524,15 @@ textarea.document-title { resize: none; overflow: hidden; }
 .modal-wide { width: min(calc(100% - 30px), 590px); margin: min(16dvh, 130px) auto auto; }
 .modal::backdrop { background: #17213b59; }
 .modal-content { padding: 17px 20px 20px; }
+.modal :is(.modal-content, .quiet-empty):focus { outline: none; }
+.modal .modal-content :is(button, a, summary):focus-visible {
+  --modal-focus-fill: color-mix(in srgb, currentColor 16%, transparent);
+  background-image: linear-gradient(var(--modal-focus-fill), var(--modal-focus-fill));
+  outline: none;
+}
+@media (forced-colors: active) {
+  .modal .modal-content :is(button, a, summary):focus-visible { outline: 2px solid Highlight; }
+}
 .modal-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .modal-heading h2 { font-size: 17px; line-height: 1.35; letter-spacing: -.2px; }
 .modal-description { font-size: 13px; color: var(--muted); margin-bottom: 12px; line-height: 1.7; }
@@ -541,7 +554,6 @@ textarea.document-title { resize: none; overflow: hidden; }
 .icon-grid button { display: grid; place-items: center; min-height: 40px; color: var(--muted); border: 1px solid transparent; border-radius: 6px; }
 .icon-grid button:is(:hover, [aria-pressed="true"]) { color: var(--accent); background: var(--accent-soft); }
 .icon-grid button[aria-pressed="true"] { border-color: var(--accent); }
-.icon-grid button:focus-visible { outline-offset: -2px; }
 .settings-dialog { width: min(calc(100% - 28px), 1040px); height: min(calc(100dvh - 36px), 650px); max-height: none; overflow: hidden; }
 .settings-dialog > .modal-content { position: relative; display: grid; grid-template-columns: clamp(148px, 17vw, 192px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; padding: 0; }
 .settings-dialog .modal-heading { position: absolute; inset: 0 0 auto; z-index: 1; margin: 0; padding: 16px 18px 0 22px; pointer-events: none; }
@@ -552,7 +564,6 @@ textarea.document-title { resize: none; overflow: hidden; }
 .settings-nav button { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 7px 10px; border-radius: 6px; color: var(--muted); text-align: left; font-size: 13px; }
 .settings-nav button:hover { background: var(--accent-soft); color: var(--ink); }
 .settings-nav button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
-.settings-nav button:focus-visible { outline-offset: -2px; }
 .settings-content:not([hidden]) { grid-area: 1 / 2; display: grid; align-content: start; gap: 26px; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 34px clamp(20px, 4vw, 44px) 32px; }
 .settings-panel-title { margin: 0 30px 1px 0; font-size: 22px; line-height: 1.3; }
 .settings-section { min-width: 0; }
@@ -613,10 +624,20 @@ textarea.document-title { resize: none; overflow: hidden; }
 .drop-zone strong { font-size: 13px; }
 .drop-zone span { color: var(--muted); font-size: 11px; }
 .form-error { margin: 8px 0; color: #ac3352; font-size: 12px; }
+.modal :is(.soft-button, .icon-button).destructive-button { color: var(--text-red); }
+.modal :is(.soft-button, .icon-button).destructive-button:not(:disabled):hover { color: var(--text-red); background-color: color-mix(in srgb, var(--text-red) 11%, var(--surface)); }
 .import-summary { display: grid; gap: 7px; margin-top: 12px; padding: 10px; border-radius: 7px; background: #f4f5fa; color: #485571; font-size: 12px; line-height: 1.55; }
 .import-summary ul { max-height: 110px; overflow: auto; padding-left: 18px; overflow-wrap: anywhere; }
-.trash-list > div { display: flex; align-items: center; gap: 8px; padding: 7px 0; color: var(--muted); }
-.trash-list span { flex: 1; font-size: 13px; }
+.trash-list { max-height: 54dvh; overflow: auto; }
+.trash-list > div { display: flex; align-items: center; gap: 8px; padding: 7px 3px; color: var(--muted); }
+.trash-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.trash-list .icon-button { flex: 0 0 auto; width: 32px; height: 34px; }
+.trash-confirm { width: min(calc(100% - 28px), 330px); border-radius: 11px; }
+.modal.trash-confirm[open]::backdrop { background: #10152630; }
+.trash-confirm > .modal-content { padding: 16px; }
+.trash-confirm .modal-heading { margin-bottom: 6px; }
+.trash-confirm .modal-heading h2 { font-size: 15px; }
+.trash-confirm .modal-description { margin-bottom: 0; overflow-wrap: anywhere; }
 .toast { display: flex; align-items: center; gap: 7px; position: fixed; right: 20px; bottom: 20px; z-index: 25; padding: 4px 5px 4px 11px; border: 1px solid var(--line); border-radius: 8px; background: white; color: #345f4c; font-size: 13px; box-shadow: 0 7px 24px #2630531f; }
 .toast-error { color: #a33752; }
 .startup { min-height: 50dvh; display: grid; place-content: center; justify-items: center; gap: 11px; text-align: center; }
