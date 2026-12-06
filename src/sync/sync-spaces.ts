@@ -1,5 +1,6 @@
+import { translate } from '../i18n'
 import { readSnapshot } from '../data/archive'
-import { defaultSpaceId, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
+import { defaultSpaceId, defaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
 
 export type SyncStore = {
@@ -36,7 +37,7 @@ function readHead(path: string, bytes: Uint8Array): Head {
     typeof data.document !== 'string' || !safeAssetId(data.document) || !data.clock || Array.isArray(data.clock) ||
     !Object.hasOwn(data.clock, device) || Object.entries(data.clock).some(([id, value]) =>
       !validId(id) || !Number.isSafeInteger(value) || value < 1 || value >= Number.MAX_SAFE_INTEGER)) {
-    throw new Error('COS 同步版本记录格式无效')
+    throw new Error('云同步版本记录格式无效')
   }
   return data
 }
@@ -105,7 +106,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   const missingHeads = new Map<string, Head>()
   const localAssets = new Set<string>()
 
-  // COS listings may temporarily omit recently written objects. Re-read known heads directly.
+  // Object listings may temporarily omit recently written objects. Re-read known heads directly.
   await batches([...new Set([...await remote.listHeads(), ...Object.keys(ledger.heads)])], async path => {
     if (removed.has(path.split('/', 1)[0])) return
     const previous = ledger.heads[path]
@@ -133,7 +134,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   const defaultSpace = [...localSpaces.values()].find(space => space.id === defaultSpaceId)
   if (defaultSpace && !remoteSpaces.has(syncIdOf(defaultSpace))) {
     const workspace = await repo.load(defaultSpace.id).catch(() => undefined)
-    const pristine = workspace?.starter && !defaultSpace.icon
+    const pristine = workspace?.starter && defaultSpace.name === defaultSpaceName && !defaultSpace.icon
     const adopt = pristine && [...remoteSpaces].filter(([id, heads]) => !localSpaces.has(id) &&
       heads.some(head => head.originDefault)).map(([id]) => id).sort()[0]
     if (adopt) {
@@ -153,7 +154,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
       const existing = await readAsset(id).catch(() => undefined)
       if (!existing || existing.byteLength !== metadata.size || await hashAsset(existing) !== id) {
         const bytes = await remote.get(`assets/${id}`) ?? await remote.get(`${head.space.id}/assets/${id}`)
-        if (!bytes) throw new Error(`云端缺少附件「${metadata.name}」`)
+        if (!bytes) throw new Error(translate('云端缺少附件「{0}」', metadata.name))
         if (bytes.byteLength !== metadata.size || await hashAsset(bytes) !== id) throw new Error('云端附件校验失败')
         await writeAsset(id, bytes)
       }
@@ -210,7 +211,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
       const space = localSpaces.get(id)
       const workspace = space ? await repo.load(space.id) : undefined
       const local = space && workspace ? { space, workspace } : undefined
-      const pristine = local?.space.id === defaultSpaceId && local.workspace.starter && !local.space.icon
+      const pristine = local?.space.id === defaultSpaceId && local.workspace.starter && local.space.name === defaultSpaceName && !local.space.icon
       const bytes = workspace ? encode({ ...workspace, starter: undefined }) : undefined
       const document = bytes ? await hashAsset(bytes) : undefined
       const state = space && document ? stateOf({ space, document }) : undefined
@@ -268,7 +269,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     } catch (error) {
       const message = typeof error === 'string' ? error : error instanceof Error ? error.message : '同步失败'
       const name = localSpaces.get(id)?.name ?? [...missingHeads.values()].find(head => head.space.id === id)?.space.name ?? id
-      result.errors.push(`${name}：${message}`)
+      result.errors.push(`${name}: ${translate(message)}`)
     }
   }
   return result

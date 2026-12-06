@@ -1,9 +1,10 @@
+import { translate } from '../i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { openDB } from 'idb'
-import { defaultSpaceId, isEmptyWorkspace, key, type PageIcon, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
+import { defaultSpaceId, defaultSpaceName, isEmptyWorkspace, key, type SpaceDetails, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
 import type { Theme } from '../ui/preferences'
 
 const desktop = isTauri()
@@ -78,7 +79,7 @@ export async function saveWorkspacePair(updates: [WorkspaceUpdate, WorkspaceUpda
 }
 
 function parseSpaces(saved: unknown): SpaceCatalog {
-  if (saved == null) return { activeId: defaultSpaceId, spaces: [{ id: defaultSpaceId, name: '默认空间' }] }
+  if (saved == null) return { activeId: defaultSpaceId, spaces: [{ id: defaultSpaceId, name: defaultSpaceName }] }
   const catalog = (typeof saved === 'string' ? JSON.parse(saved) : saved) as SpaceCatalog
   if (!catalog || !Array.isArray(catalog.spaces) || catalog.spaces.some(space => !space ||
     typeof space.id !== 'string' || !/^[\w-]{1,64}$/.test(space.id) || typeof space.name !== 'string' || !space.name.trim() ||
@@ -170,10 +171,10 @@ export async function deleteEmptySpace(spaceId: string): Promise<SpaceCatalog> {
   return next
 }
 
-export function saveSpaceIcon(id: string, icon?: PageIcon) {
+export function saveSpaceDetails(id: string, details: SpaceDetails) {
   return updateSpaces(catalog => {
     if (!catalog.spaces.some(space => space.id === id)) throw new Error('找不到项目空间')
-    return { ...catalog, spaces: catalog.spaces.map(space => space.id === id ? { ...space, icon } : space) }
+    return { ...catalog, spaces: catalog.spaces.map(space => space.id === id ? { ...space, name: details.name, icon: details.icon } : space) }
   })
 }
 
@@ -224,10 +225,10 @@ export const saveDesktopTheme = (theme: Theme) => invoke<void>('save_theme', { t
 export const changeDesktopDirectory = (directory: string) =>
   invoke<DesktopStorageSettings>('change_data_directory', { directory })
 export const chooseDataDirectory = (current: string) =>
-  open({ title: '选择 Motion 数据目录', directory: true, multiple: false, defaultPath: current })
+  open({ title: translate('选择 Motion 数据目录'), directory: true, multiple: false, defaultPath: current })
 
 export function chooseExportPath(filename: string) {
-  return save({ title: '导出 Motion 资料库', defaultPath: filename, filters: [{ name: 'ZIP', extensions: ['zip'] }] })
+  return save({ title: translate('导出 Motion 资料库'), defaultPath: filename, filters: [{ name: 'ZIP', extensions: ['zip'] }] })
 }
 
 export async function writeExport(path: string, archive: Blob) {

@@ -9,6 +9,7 @@ const textColorIds = ['gray', 'red', 'orange', 'green', 'blue', 'purple'] as con
 export type TextColor = typeof textColorIds[number]
 export const isTextColor = (value: unknown): value is TextColor => textColorIds.some(color => color === value)
 export type PageFont = 'sans' | 'serif' | 'mono'
+export type OutlineSide = 'left' | 'right'
 export type ColorRange = { from: number; to: number; color: TextColor }
 export type BlockColumn = { group: string; index: 0 | 1 }
 export type Block = {
@@ -21,14 +22,18 @@ export type Database = { fields: Field[]; rows: Row[]; view: View; groupField?: 
 export type Page = {
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
   favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; fullWidth?: boolean
-  font?: PageFont; showOutline?: boolean; revision?: number
+  font?: PageFont; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
   database?: Database; row?: boolean
 }
+export type PageAppearance = Pick<Page, 'font' | 'fullWidth' | 'showOutline' | 'outlineSide'>
+export const pageOutlineSide = (page: Page): OutlineSide => page.outlineSide === 'right' ? 'right' : 'left'
 export type Asset = { name: string; type: string; size: number }
 export type Workspace = { version: 1; pages: Page[]; assets: Record<string, Asset>; homeId: string; starter?: boolean }
 export type ProjectSpace = { id: string; name: string; icon?: PageIcon; syncId?: string }
+export type SpaceDetails = Pick<ProjectSpace, 'name' | 'icon'>
 export type SpaceCatalog = { activeId: string; spaces: ProjectSpace[]; removedSpaceIds?: string[] }
 export const defaultSpaceId = 'default'
+export const defaultSpaceName = '默认空间'
 
 export const key = () => typeof crypto.randomUUID === 'function'
   ? crypto.randomUUID()

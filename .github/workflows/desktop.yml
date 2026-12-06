@@ -102,8 +102,19 @@ jobs:
         env:
           BUNDLE: ${{ matrix.bundle }}
           APP_ARCH: ${{ matrix.arch || '' }}
+          MOTION_UPDATER_PUBLIC_KEY: ${{ vars.MOTION_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          args=()
+          if [[ -z "$MOTION_UPDATER_PUBLIC_KEY" || -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::Configure MOTION_UPDATER_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY before publishing an update."
+            exit 1
+          fi
+          updater_config=$(node -e 'console.log(JSON.stringify({
+            bundle: { createUpdaterArtifacts: true },
+            plugins: { updater: { pubkey: process.env.MOTION_UPDATER_PUBLIC_KEY.trim() } },
+          }))')
+          args=(--config "$updater_config")
           if [[ -n "$RUST_TARGET" ]]; then
             args+=(--target "$RUST_TARGET")
           fi
@@ -118,7 +129,7 @@ jobs:
           else
             npm run desktop -- build --bundles "$BUNDLE" "${args[@]}"
           fi
-      - name: Collect installer
+      - name: Collect installer and signed update
         if: env.RELEASE_TAG != ''
         shell: bash
         env:
@@ -136,7 +147,15 @@ jobs:
             hdiutil verify "${installers[0]}"
           fi
           mkdir release
-          cp "${installers[0]}" "release/motion-${RELEASE_TAG#v}-$PLATFORM.$EXTENSION"
+          basename="release/motion-${RELEASE_TAG#v}-$PLATFORM"
+          cp "${installers[0]}" "$basename.$EXTENSION"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            update_archive="$BUNDLE_DIR/macos/Motion.app.tar.gz"
+            cp "$update_archive" "$basename.app.tar.gz"
+            cp "$update_archive.sig" "$basename.app.tar.gz.sig"
+          else
+            cp "${installers[0]}.sig" "$basename.exe.sig"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.RELEASE_TAG != ''
         with:
@@ -159,7 +178,7 @@ jobs:
           pattern: installer-*
           path: release
           merge-multiple: true
-      - name: Verify installers and publish
+      - name: Verify installers, generate the update manifest, and publish
         working-directory: release
         shell: bash
         env:
@@ -173,7 +192,24 @@ jobs:
             "motion-$version-macos-x64.dmg"
             "motion-$version-windows-x64.exe"
           )
-          sha256sum "${installers[@]}" > SHA256SUMS.txt
+          update_bundles=(
+            "motion-$version-macos-arm64.app.tar.gz"
+            "motion-$version-macos-x64.app.tar.gz"
+            "${installers[2]}"
+          )
+          sha256sum "${installers[@]}" "${update_bundles[@]:0:2}" > SHA256SUMS.txt
+          node - "${update_bundles[@]}" <<'JS'
+          const { readFileSync, writeFileSync } = require('node:fs');
+          const { GH_REPO, RELEASE_TAG } = process.env;
+          const targets = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64'];
+          const platforms = Object.fromEntries(process.argv.slice(2).map((file, index) => {
+            const signature = readFileSync(file + '.sig', 'utf8').trim();
+            if (!signature) throw new Error(`Missing updater signature for ${file}`);
+            const url = `https://github.com/${GH_REPO}/releases/download/${RELEASE_TAG}/${file}`;
+            return [targets[index], { signature, url }];
+          }));
+          writeFileSync('latest.json', JSON.stringify({ version: RELEASE_TAG.slice(1), platforms }, null, 2) + '\n');
+          JS
 
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             target=(--verify-tag)
@@ -207,5 +243,5 @@ jobs:
           NOTES
           fi
 
-          gh release upload "$tag" "${installers[@]}" SHA256SUMS.txt --clobber
-          gh release edit "$tag" --draft=false
+          gh release upload "$tag" "${installers[@]}" "${update_bundles[@]:0:2}" latest.json SHA256SUMS.txt --clobber
+          gh release edit "$tag" --draft=false --latest

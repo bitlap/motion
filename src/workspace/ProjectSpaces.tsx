@@ -1,7 +1,9 @@
+import { useTranslation } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronsUpDown, Plus, Settings2, Trash2 } from 'lucide-react'
-import { isPageIcon } from '../ui/icons'
-import { defaultSpaceId, type ProjectSpace, type SpaceCatalog } from '../data/model'
+import { Check, ChevronsUpDown, Pencil, Plus, Trash2 } from 'lucide-react'
+import { IconPicker } from '../ui/IconPicker'
+import { isPageIcon, type PageIcon } from '../ui/icons'
+import { defaultSpaceId, type ProjectSpace, type SpaceCatalog, type SpaceDetails } from '../data/model'
 import { Modal, PageGlyph } from '../ui/primitives'
 
 export function SpaceIcon({ space }: { space: ProjectSpace }) {
@@ -11,10 +13,11 @@ export function SpaceIcon({ space }: { space: ProjectSpace }) {
     : <span className="space-icon space-monogram" aria-hidden="true">{Array.from(space.name)[0]?.toLocaleUpperCase()}</span>
 }
 
-export function SpaceSwitcher({ catalog, busy, select, create, remove, settings }: {
-  catalog: SpaceCatalog; busy: boolean; select: (id: string) => void; create: () => void; settings: () => void
+export function SpaceSwitcher({ catalog, busy, select, create, edit, remove }: {
+  catalog: SpaceCatalog; busy: boolean; select: (id: string) => void; create: () => void; edit: (space: ProjectSpace) => void
   remove: (space: ProjectSpace) => void
 }) {
+  const t = useTranslation()
   const current = catalog.spaces.find(space => space.id === catalog.activeId)!
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
@@ -42,24 +45,25 @@ export function SpaceSwitcher({ catalog, busy, select, create, remove, settings 
       closeMenu()
     }
   }}>
-    <button ref={trigger} className="space-switcher-trigger" type="button" aria-label={`切换项目空间，当前为 ${current.name}`}
+    <button ref={trigger} className="space-switcher-trigger" type="button" aria-label={t('切换项目空间，当前为 {0}', current.name)}
       aria-expanded={open} aria-controls={open ? 'project-spaces' : undefined} disabled={busy} onClick={() => setOpen(!open)}>
       <SpaceIcon space={current} /><strong>{current.name}</strong><ChevronsUpDown size={15} aria-hidden="true" />
     </button>
-    {open && <div id="project-spaces" className="space-switcher-panel popover-enter" role="group" aria-label="项目空间">
+    {open && <div id="project-spaces" className="space-switcher-panel popover-enter" role="group" aria-label={t('项目空间')}>
       <div className="space-switcher-list">
         {catalog.spaces.map(space => <div className="space-switcher-row" key={space.id}>
           <button type="button" aria-current={space.id === current.id ? 'true' : undefined} onClick={() => {
             closeMenu()
             if (space.id !== current.id) select(space.id)
           }}><SpaceIcon space={space} /><span>{space.name}</span>{space.id === current.id && <Check size={15} aria-hidden="true" />}</button>
-          {space.id !== defaultSpaceId && <button type="button" className="space-switcher-remove" title="删除项目空间"
-            aria-label={`删除项目空间 ${space.name}`} onClick={() => { closeMenu(); remove(space) }}><Trash2 size={15} aria-hidden="true" /></button>}
+          <button type="button" className="space-switcher-edit" title={t('编辑项目空间')}
+            aria-label={t('编辑项目空间 {0}', space.name)} onClick={() => { closeMenu(); edit(space) }}><Pencil size={14} aria-hidden="true" /></button>
+          {space.id !== defaultSpaceId && <button type="button" className="space-switcher-remove" title={t('删除项目空间')}
+            aria-label={t('删除项目空间 {0}', space.name)} onClick={() => { closeMenu(); remove(space) }}><Trash2 size={15} aria-hidden="true" /></button>}
         </div>)}
       </div>
       <div className="space-switcher-actions">
-        <button type="button" onClick={() => { closeMenu(); settings() }}><Settings2 size={16} />项目空间设置</button>
-        <button type="button" onClick={() => { closeMenu(); create() }}><Plus size={16} />新建项目空间</button>
+        <button type="button" onClick={() => { closeMenu(); create() }}><Plus size={16} />{t('新建项目空间')}</button>
       </div>
     </div>}
   </div>
@@ -68,41 +72,69 @@ export function SpaceSwitcher({ catalog, busy, select, create, remove, settings 
 export function DeleteSpacePanel({ space, close, remove, busy }: {
   space: ProjectSpace; close: () => void; remove: () => Promise<void>; busy: boolean
 }) {
+  const t = useTranslation()
   const cancel = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState('')
-  return <Modal title="删除项目空间" close={() => { if (!busy) close() }} initialFocus={cancel}>
-    <p className="modal-description">删除本机的「{space.name}」？云端副本会保留。</p>
-    {error && <p className="form-error" role="alert">{error}</p>}
+  return <Modal title={t('删除项目空间')} close={() => { if (!busy) close() }} initialFocus={cancel}>
+    <p className="modal-description">{t('删除本机的「{0}」？云端副本会保留。', space.name)}</p>
+    {error && <p className="form-error" role="alert">{t(error)}</p>}
     <div className="modal-actions">
-      <button ref={cancel} type="button" className="soft-button" disabled={busy} onClick={close}>取消</button>
+      <button ref={cancel} type="button" className="soft-button" disabled={busy} onClick={close}>{t('取消')}</button>
       <button type="button" className="soft-button destructive-button" disabled={busy} onClick={async () => {
         setError('')
         try { await remove(); close() }
-        catch (failure) { setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : '无法删除项目空间') }
-      }}>{busy ? '正在删除…' : '删除空间'}</button>
+        catch (failure) { setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('无法删除项目空间')) }
+      }}>{busy ? t('正在删除…') : t('删除空间')}</button>
     </div>
   </Modal>
 }
 
-export function NewSpacePanel({ close, create, busy }: { close: () => void; create: (name: string) => Promise<void>; busy: boolean }) {
-  const [name, setName] = useState('')
+export function SpaceEditor({ space, close, save, busy }: {
+  space?: ProjectSpace; close: () => void; save: (details: SpaceDetails) => Promise<void>; busy: boolean
+}) {
+  const t = useTranslation()
+  const [name, setName] = useState(space?.name ?? '')
+  const [icon, setIcon] = useState<PageIcon | undefined>(space?.icon)
+  const [picking, setPicking] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLInputElement>(null)
+  const pending = busy || saving
+  const trimmedName = name.trim()
+  const canSave = !!trimmedName && (!space || trimmedName !== space.name || icon !== space.icon)
+  const iconName = trimmedName || space?.name || t('新建空间')
 
-  return <Modal title="新建项目空间" close={() => { if (!busy) close() }} initialFocus={field}>
-    <form className="form-stack" onSubmit={async event => {
-      event.preventDefault()
-      if (!name.trim() || busy) return
-      setError('')
-      try { await create(name.trim()) }
-      catch { setError('无法创建项目空间，请重试。') }
-    }}>
-      <label>空间名称<input ref={field} value={name} maxLength={60} disabled={busy} onChange={event => setName(event.target.value)} /></label>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="modal-actions">
-        <button type="button" className="soft-button" onClick={close} disabled={busy}>取消</button>
-        <button type="submit" className="primary" disabled={!name.trim() || busy}>{busy ? '正在创建…' : '创建空间'}</button>
-      </div>
-    </form>
-  </Modal>
+  return <>
+    <Modal title={space ? t('编辑项目空间') : t('新建项目空间')} close={() => { if (!pending) close() }} initialFocus={field}>
+      <form className="form-stack" onSubmit={async event => {
+        event.preventDefault()
+        if (!canSave || pending) return
+        setSaving(true)
+        setError('')
+        try {
+          await save({ name: trimmedName, icon })
+          close()
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('无法保存项目空间，请重试。'))
+        } finally { setSaving(false) }
+      }}>
+        <div className="space-editor-fields">
+          <button type="button" className="space-editor-icon" title={t('更改空间图标')} aria-label={t('更改空间图标')}
+            disabled={pending} onClick={() => setPicking(true)}>
+            <SpaceIcon space={{ id: space?.id ?? '', name: iconName, icon }} />
+          </button>
+          <label>{t('空间名称')}<input ref={field} value={name} maxLength={60} disabled={pending} onChange={event => setName(event.target.value)} /></label>
+        </div>
+        {error && <p className="form-error" role="alert">{t(error)}</p>}
+        <div className="modal-actions">
+          <button type="button" className="soft-button" onClick={close} disabled={pending}>{t('取消')}</button>
+          <button type="submit" className="primary" disabled={!canSave || pending}>
+            {pending ? t('正在保存…') : space ? t('保存') : t('创建空间')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+    {picking && <IconPicker title={t('更改空间图标')} selected={icon} close={() => setPicking(false)}
+      choose={setIcon} reset={icon ? () => setIcon(undefined) : undefined} />}
+  </>
 }

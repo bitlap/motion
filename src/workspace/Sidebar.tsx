@@ -1,6 +1,7 @@
+import { useTranslation } from '../i18n'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, ArrowUpFromLine, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { ArrowRight, ArrowUpDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, Plus, Search, Settings, Trash2 } from 'lucide-react'
 import { titleOf, type Page } from '../data/model'
 import { canPlace, type Placement } from './page-tree'
 import type { OpenPage } from './tabs'
@@ -10,12 +11,13 @@ type PageMenu = { page?: Page; x: number; y: number; origin: HTMLElement }
 type TreeDrag = { id: string; pointer: number; startX: number; startY: number; x: number; y: number; active: boolean }
 
 export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen, closeMobile, search, create, move,
-  trash, duplicate, place, importArchive, showTrash, showSettings }: {
+  trash, duplicate, place, showArchive, showTrash, showSettings }: {
   switcher: ReactNode; pages: Page[]; homeId: string; current: string; navigate: OpenPage
   mobileOpen: boolean; closeMobile: () => void; search: () => void; create: (parentId: string | null) => void
   move: (id: string) => void; trash: (id: string) => void; duplicate: (page: Page) => void
-  place: (id: string, target: Placement) => void; importArchive: () => void; showTrash: () => void; showSettings: () => void
+  place: (id: string, target: Placement) => void; showArchive: () => void; showTrash: () => void; showSettings: () => void
 }) {
+  const t = useTranslation()
   const [expandedBranches, setExpandedBranches] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<PageMenu>()
   const [drop, setDrop] = useState<{ id: string | null; position: 'before' | 'after' | 'inside' }>()
@@ -35,7 +37,7 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
   const roots = tree.get(null) ?? []
   const hasBranches = roots.some(page => tree.has(page.id))
   const hasExpandedBranches = roots.some(page => tree.has(page.id) && expandedBranches.has(page.id))
-  const treeAction = hasExpandedBranches ? '收起全部子页面' : '展开全部子页面'
+  const treeAction = hasExpandedBranches ? t('收起全部子页面') : t('展开全部子页面')
 
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), [])
 
@@ -126,7 +128,7 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
       <div className={`nav-row ${current === page.id ? 'nav-current' : ''}`} style={{ '--depth': depth } as CSSProperties}
         data-tree-id={nested ? page.id : undefined} data-drop={nested && drop?.id === page.id ? drop.position : undefined}
         onContextMenu={event => { event.preventDefault(); setMenu({ page, x: event.clientX, y: event.clientY, origin: event.target instanceof Element ? event.target.closest('button') ?? event.currentTarget : event.currentTarget }) }}>
-        {nested && children?.length ? <button className="nav-chevron" title={expanded ? '收起子页面' : '展开子页面'} aria-expanded={expanded} onClick={() => {
+        {nested && children?.length ? <button className="nav-chevron" title={expanded ? t('收起子页面') : t('展开子页面')} aria-expanded={expanded} onClick={() => {
           setExpandedBranches(previous => {
             const next = new Set(previous)
             if (next.has(page.id)) next.delete(page.id)
@@ -155,7 +157,7 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
           }}>
           <PageGlyph icon={page.icon} /><span>{titleOf(page)}</span>
         </button>
-        {nested && <button className="nav-add" title={`在 ${titleOf(page)} 添加子页面`} onClick={() => create(page.id)}><Plus size={14} /></button>}
+        {nested && <button className="nav-add" title={t('在 {0} 添加子页面', titleOf(page))} onClick={() => create(page.id)}><Plus size={14} /></button>}
       </div>
       {nested && expanded && children?.map(child => pageRow(child, depth + 1, true))}
     </div>
@@ -164,38 +166,38 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
   function fromMenu(action: () => void) { setMenu(undefined); action() }
 
   return <>
-    {mobileOpen && <button className="mobile-scrim" onClick={closeMobile} aria-label="关闭侧栏" />}
-    <aside id="workspace-sidebar" className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`} aria-label="工作区侧栏">
+    {mobileOpen && <button className="mobile-scrim" onClick={closeMobile} aria-label={t('关闭侧栏')} />}
+    <aside id="workspace-sidebar" className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`} aria-label={t('工作区侧栏')}>
       {switcher}
-      <button className="sidebar-search" onClick={search}><Search size={16} /><span>搜索页面</span><kbd>{/mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
+      <button className="sidebar-search" onClick={search}><Search size={16} /><span>{t('搜索页面')}</span><kbd>{/mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
       <nav className="navigation" ref={navigation}>
         {favorites.length > 0 && <div className="nav-section">
-          <div className="nav-label"><span>收藏</span></div>
+          <div className="nav-label"><span>{t('收藏')}</span></div>
           {favorites.map(page => pageRow(page, 0, false))}
         </div>}
         <div className="nav-section">
           <div className="nav-label" data-tree-root data-drop={drop?.id === null ? drop.position : undefined}
             onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, origin: event.currentTarget }) }}>
-            <span>页面</span>
+            <span>{t('页面')}</span>
             <div className="nav-label-actions">
               <button type="button" className="icon-button" title={treeAction} aria-label={treeAction} aria-controls="workspace-page-tree"
                 disabled={!hasBranches} onClick={() => setExpandedBranches(hasExpandedBranches
                   ? new Set() : new Set([...tree.keys()].filter((id): id is string => id !== null)))}>
                 {hasExpandedBranches ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
               </button>
-              <button type="button" className="icon-button" title="新建页面" onClick={() => create(null)}><Plus size={15} /></button>
+              <button type="button" className="icon-button" title={t('新建页面')} onClick={() => create(null)}><Plus size={15} /></button>
             </div>
           </div>
           <div id="workspace-page-tree">{roots.map(page => pageRow(page, 0, true))}</div>
         </div>
       </nav>
-      <div className="sidebar-footer" role="group" aria-label="侧栏工具">
-        <button type="button" className="icon-button" title="导入" aria-label="导入" onClick={importArchive}><ArrowUpFromLine size={16} /></button>
-        <button type="button" className="icon-button" title="回收站" aria-label="回收站" onClick={showTrash}><Trash2 size={16} /></button>
-        <button type="button" className="icon-button" title="设置" aria-label="设置" onClick={showSettings}><Settings size={17} /></button>
+      <div className="sidebar-footer" role="group" aria-label={t('侧栏工具')}>
+        <button type="button" className="icon-button" title={t('导入与导出')} aria-label={t('导入与导出')} onClick={showArchive}><ArrowUpDown size={16} /></button>
+        <button type="button" className="icon-button" title={t('回收站')} aria-label={t('回收站')} onClick={showTrash}><Trash2 size={16} /></button>
+        <button type="button" className="icon-button" title={t('设置')} aria-label={t('设置')} onClick={showSettings}><Settings size={17} /></button>
       </div>
     </aside>
-    {menu && createPortal(<div className="tree-context-menu popover" role="menu" aria-label="目录树操作" ref={menuRef} onContextMenu={event => event.preventDefault()}
+    {menu && createPortal(<div className="tree-context-menu popover" role="menu" aria-label={t('目录树操作')} ref={menuRef} onContextMenu={event => event.preventDefault()}
       onKeyDown={event => {
         if (event.key === 'Escape' || event.key === 'Tab') {
           event.stopPropagation(); setMenu(undefined); menu.origin.focus()
@@ -208,11 +210,11 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
         const offset = event.key === 'ArrowDown' ? 1 : -1
         buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + offset + buttons.length) % buttons.length]?.focus()
       }}>
-      <button role="menuitem" onClick={() => fromMenu(() => create(menu.page?.id ?? null))}><Plus size={15} />{menu.page ? '新建子页面' : '新建页面'}</button>
-      {menu.page && <button role="menuitem" onClick={() => fromMenu(() => duplicate(menu.page!))}><Copy size={15} />创建副本</button>}
+      <button role="menuitem" onClick={() => fromMenu(() => create(menu.page?.id ?? null))}><Plus size={15} />{menu.page ? t('新建子页面') : t('新建页面')}</button>
+      {menu.page && <button role="menuitem" onClick={() => fromMenu(() => duplicate(menu.page!))}><Copy size={15} />{t('创建副本')}</button>}
       {menu.page && menu.page.id !== homeId && <>
-        <button role="menuitem" onClick={() => fromMenu(() => move(menu.page!.id))}><ArrowRight size={15} />移动到…</button>
-        <button role="menuitem" className="danger" onClick={() => fromMenu(() => trash(menu.page!.id))}><Trash2 size={15} />移入回收站</button>
+        <button role="menuitem" onClick={() => fromMenu(() => move(menu.page!.id))}><ArrowRight size={15} />{t('移动到…')}</button>
+        <button role="menuitem" className="danger" onClick={() => fromMenu(() => trash(menu.page!.id))}><Trash2 size={15} />{t('移入回收站')}</button>
       </>}
     </div>, document.body)}
   </>

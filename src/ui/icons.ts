@@ -1,3 +1,4 @@
+import { translate } from '../i18n'
 import {
   Archive, AudioLines, Award, BadgeCheck, Backpack, Banknote, Bell, BookOpen, Bookmark,
   Briefcase, Building2, CalendarDays, Camera, ChartNoAxesColumn, CircleHelp, ClipboardList,
@@ -134,7 +135,7 @@ export function searchIcons(query: string): PageIcon[] {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   return (Object.keys(icons) as PageIcon[]).filter(key => {
     const [, label, keywords] = icons[key]
-    const text = [key, label, keywords].join(' ').toLocaleLowerCase()
+    const text = [key, label, translate(label), keywords].join(' ').toLocaleLowerCase()
     return terms.every(term => text.includes(term))
   })
 }

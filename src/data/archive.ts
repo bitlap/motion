@@ -1,3 +1,4 @@
+import { translate } from '../i18n'
 import { strFromU8, strToU8, unzip, zip } from 'fflate'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
@@ -212,14 +213,14 @@ export async function importArchive(file: File): Promise<ImportResult> {
       if (other && !image) return `motion-page:${other.id}`
       const asset = assetIds.get(relative) ?? assetIds.get(destination)
       if (asset) return `motion-asset:${asset}`
-      if (/\.(md|csv|pdf|png|jpg|jpeg|gif|webp)$/i.test(destination) || image) warnings.add(`找不到 ${url}（${basename(path)}）`)
+      if (/\.(md|csv|pdf|png|jpg|jpeg|gif|webp)$/i.test(destination) || image) warnings.add(translate('找不到 {0}（{1}）', url, basename(path)))
     }
     if (isRemote && /(?:^\/\/|^https?:\/\/)(?:[^/]+\.)?notion\.(?:so|site)\//i.test(url)) {
       const original = destination.match(/([a-f\d]{32})(?:\/)?$/i)?.[1]?.toLowerCase()
       if (original && byId.has(`notion-${original}`)) return `motion-page:notion-${original}`
-      warnings.add(`保留 Notion 链接 ${url}（${basename(path)}）`)
+      warnings.add(translate('保留 Notion 链接 {0}（{1}）', url, basename(path)))
     }
-    if (image && isRemote) warnings.add(`保留外部图片 ${url}（${basename(path)}）`)
+    if (image && isRemote) warnings.add(translate('保留外部图片 {0}（{1}）', url, basename(path)))
     return url
   }
 

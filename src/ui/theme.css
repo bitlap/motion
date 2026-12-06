@@ -57,6 +57,11 @@
 [data-theme="dark"] :is(.code-block, .view-tabs, .drop-zone, .import-summary, .board-column) { background: var(--night-inset); }
 [data-theme="dark"] :is(.icon-button:hover, .block-edit textarea, .records-table thead, .calendar-day-name, .calendar-cell.other-month, .cell-input:hover, .tone-empty) { background: var(--night-raised); }
 [data-theme="dark"] .code-block { color: var(--ink); }
+[data-theme="dark"] .code-block :is(.cm-cursor, .cm-dropCursor) {
+  border-left-color: var(--ink);
+  border-left-width: 2px;
+  margin-left: -1px;
+}
 [data-theme="dark"] :is(.drop-zone:hover, .board-column.column-hover, .code-language-trigger:hover, .code-language-trigger[aria-expanded="true"], .soft-button:not(:disabled):hover, .page-link-block:hover, .search-results button.highlight, .destination-list button:not(:disabled):hover) { background: var(--accent-soft); color: var(--accent); }
 [data-theme="dark"] :is(.drop-zone, .board-column.column-hover, .record-card:hover, .template-choices button[aria-pressed="true"]) { border-color: #656caa; }
 [data-theme="dark"] .primary, [data-theme="dark"] .calendar-cell .today { background: var(--night-button); color: #fff; }

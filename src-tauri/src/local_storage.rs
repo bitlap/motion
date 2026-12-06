@@ -15,6 +15,11 @@ const LIBRARY: &str = "library";
 const LIBRARY_ITEMS: [&str; 4] = ["workspace.json", "spaces.json", "spaces", "assets"];
 static PROFILE_LOCK: Mutex<Option<File>> = Mutex::new(None);
 
+pub(crate) fn release_profile_lock() {
+    // Tauri can start the replacement process before the current process exits.
+    PROFILE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {

@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Copy, Search } from 'lucide-react'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
@@ -10,8 +11,9 @@ import { tags } from '@lezer/highlight'
 import { codeLanguages, findCodeLanguage, highlightCode, type CodeLanguage } from './code-languages'
 
 function LanguagePicker({ language, change }: { language?: string; change: (value: string) => void }) {
+  const t = useTranslation()
   const chosen = findCodeLanguage(language)
-  const label = chosen?.label ?? (language?.trim() || '纯文本')
+  const label = chosen ? t(chosen.label) : language?.trim() || t('纯文本')
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -22,7 +24,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
   const listId = useId()
   const needle = query.trim().toLowerCase()
   const options = codeLanguages.filter(option =>
-    [option.id, option.label, ...option.aliases].some(name => name.toLowerCase().includes(needle)),
+    [option.id, option.label, t(option.label), ...option.aliases].some(name => name.toLowerCase().includes(needle)),
   )
 
   useLayoutEffect(() => {
@@ -61,7 +63,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
   return <div className="code-language" ref={root} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }}>
-    <button className="code-language-trigger" ref={trigger} aria-label={'代码语言：' + label} title="选择代码语言"
+    <button className="code-language-trigger" ref={trigger} aria-label={t('代码语言：{0}', label)} title={t('选择代码语言')}
       aria-expanded={open} aria-haspopup="listbox" aria-controls={open ? listId : undefined} onClick={() => {
         if (open) dismiss()
         else {
@@ -75,7 +77,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
     {open && <div className="popover code-language-menu">
       <div className="code-language-search">
         <Search size={14} aria-hidden="true" />
-        <input ref={input} value={query} placeholder="筛选语言" aria-label="筛选语言" role="combobox"
+        <input ref={input} value={query} placeholder={t('筛选语言')} aria-label={t('筛选语言')} role="combobox"
           aria-autocomplete="list" aria-expanded="true" aria-controls={listId}
           aria-activedescendant={options[active] ? listId + '-' + active : undefined}
           onChange={event => { setQuery(event.target.value); setActive(0) }}
@@ -91,14 +93,14 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
             }
           }} />
       </div>
-      <div id={listId} ref={list} className="code-language-list" role="listbox" aria-label="代码语言">
+      <div id={listId} ref={list} className="code-language-list" role="listbox" aria-label={t('代码语言')}>
         {options.map((option, index) =>
           <button key={option.id} id={listId + '-' + index} type="button" role="option" tabIndex={-1}
             aria-selected={index === active} onMouseDown={event => event.preventDefault()} onClick={() => pick(option)}>
-            <span>{option.label}</span>{option.id === chosen?.id && <Check size={14} aria-hidden="true" />}
+            <span>{t(option.label)}</span>{option.id === chosen?.id && <Check size={14} aria-hidden="true" />}
           </button>
         )}
-        {!options.length && <span className="quiet-empty">没有匹配的语言</span>}
+        {!options.length && <span className="quiet-empty">{t('没有匹配的语言')}</span>}
       </div>
     </div>}
   </div>
@@ -173,9 +175,11 @@ export function CodeBlock({ source, language, focus, changeSource, changeLanguag
   source: string; language?: string; focus: boolean; changeSource: (value: string) => void; changeLanguage: (value: string) => void
   finishFence: (value: string) => boolean; report: (message: string) => void
 }) {
+  const t = useTranslation()
   const mount = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const languageConfig = useRef(new Compartment())
+  const localeConfig = useRef(new Compartment())
   const current = useRef({ source, changeSource, finishFence })
   current.current = { source, changeSource, finishFence }
   const [copied, setCopied] = useState(false)
@@ -187,8 +191,7 @@ export function CodeBlock({ source, language, focus, changeSource, changeLanguag
     const editor = new EditorView({ parent: mount.current, state: EditorState.create({ doc: current.current.source, extensions: [
       languageConfig.current.of([]), codeTheme, lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
       drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), codeHighlight, fallbackColors,
-      EditorState.tabSize.of(4), indentUnit.of('  '), placeholder('输入代码'),
-      EditorView.contentAttributes.of({ class: 'highlighted-code', 'aria-label': '编辑代码', spellcheck: 'false' }),
+      EditorState.tabSize.of(4), indentUnit.of('  '), localeConfig.current.of([]),
       keymap.of([
         { key: 'Enter', run(editor) {
           const { state } = editor
@@ -206,6 +209,13 @@ export function CodeBlock({ source, language, focus, changeSource, changeLanguag
     view.current = editor
     return () => { view.current = null; editor.destroy(); window.clearTimeout(copyTimer.current) }
   }, [])
+
+  useLayoutEffect(() => {
+    view.current?.dispatch({ effects: localeConfig.current.reconfigure([
+      placeholder(t('输入代码')),
+      EditorView.contentAttributes.of({ class: 'highlighted-code', 'aria-label': t('编辑代码'), spellcheck: 'false' }),
+    ]) })
+  }, [t])
 
   useLayoutEffect(() => {
     const editor = view.current
@@ -246,13 +256,13 @@ export function CodeBlock({ source, language, focus, changeSource, changeLanguag
   return <div className="code-block">
     <div className="code-toolbar">
       <LanguagePicker language={language} change={changeLanguage} />
-      <button type="button" className="code-copy" aria-label={copied ? '代码已复制' : '复制代码'} disabled={!source}
+      <button type="button" className="code-copy" aria-label={copied ? t('代码已复制') : t('复制代码')} disabled={!source}
         onClick={() => void writeCode(view.current?.state.doc.toString() ?? source).then(() => {
           setCopied(true)
           window.clearTimeout(copyTimer.current)
           copyTimer.current = window.setTimeout(() => setCopied(false), 1700)
-        }, () => report('无法复制代码'))}>
-        {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? '已复制' : '复制'}
+        }, () => report(t('无法复制代码')))}>
+        {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? t('已复制') : t('复制')}
       </button>
     </div>
     <div ref={mount} className="code-editor" />

@@ -1,7 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod cos;
+mod app_update;
 mod local_storage;
+#[cfg(target_os = "macos")]
+mod macos_chrome;
+#[cfg(target_os = "macos")]
+mod macos_menu;
+mod object_storage;
+mod s3;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -9,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -189,58 +195,65 @@ fn delete_empty_space(
 
 fn main() {
     let builder = tauri::Builder::default();
-    // Route the system Quit shortcut through the same save guard as closing the window.
     #[cfg(target_os = "macos")]
     let builder = builder
-        .menu(|app| {
-            use tauri::menu::{Menu, MenuItem, MenuItemKind};
-            let menu = Menu::default(app)?;
-            if let Some(MenuItemKind::Submenu(application)) = menu.items()?.first() {
-                let items = application.items()?;
-                if let Some(MenuItemKind::Predefined(quit)) = items.last() {
-                    let guarded =
-                        MenuItem::with_id(app, "motion-quit", quit.text()?, true, Some("Cmd+Q"))?;
-                    application.remove(quit)?;
-                    application.append(&guarded)?;
-                }
-            }
-            Ok(menu)
+        .manage(macos_menu::WindowState::default())
+        .menu(macos_menu::build)
+        .setup(|app| {
+            macos_menu::build_status_item(app.handle())?;
+            Ok(())
         })
-        .on_menu_event(|app, event| {
-            if event.id() == "motion-quit" {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.close();
-                }
-            }
-        });
+        .on_menu_event(macos_menu::handle_event)
+        .on_window_event(macos_menu::handle_window_event);
 
     builder
-        .manage(cos::CosState::new())
+        .manage(app_update::UpdateState::default())
+        .manage(object_storage::StorageState::new())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            app_update::check_motion_update,
+            app_update::install_motion_update,
+            app_update::open_motion_releases,
             load_workspace,
             save_workspace,
             save_workspace_pair,
             load_spaces,
             save_spaces,
             delete_empty_space,
+            #[cfg(target_os = "macos")]
+            macos_menu::macos_window_ready,
+            #[cfg(target_os = "macos")]
+            macos_chrome::macos_close_button_center,
+            #[cfg(target_os = "macos")]
+            macos_menu::about_details,
+            #[cfg(target_os = "macos")]
+            macos_menu::complete_macos_close,
             local_storage::load_storage_settings,
             local_storage::save_theme,
             local_storage::change_data_directory,
             local_storage::read_asset,
             local_storage::write_asset,
-            cos::cos_config,
-            cos::cos_reveal_secrets,
-            cos::cos_save_config,
-            cos::cos_disconnect,
-            cos::cos_sync_list,
-            cos::cos_sync_has_asset,
-            cos::cos_sync_get,
-            cos::cos_sync_put
+            object_storage::storage_connections,
+            object_storage::storage_check_config,
+            object_storage::storage_reveal_secrets,
+            object_storage::storage_save_config,
+            object_storage::storage_disconnect,
+            object_storage::storage_sync_list,
+            object_storage::storage_sync_has_asset,
+            object_storage::storage_sync_get,
+            object_storage::storage_sync_put
         ])
-        .run(tauri::generate_context!())
-        .expect("Motion failed to launch");
+        .build(tauri::generate_context!())
+        .expect("Motion failed to launch")
+        .run(|_app, _event| {
+            if matches!(_event, tauri::RunEvent::Exit) {
+                local_storage::release_profile_lock();
+            }
+            #[cfg(target_os = "macos")]
+            macos_menu::handle_run_event(_app, _event);
+        });
 }
 
 #[cfg(test)]

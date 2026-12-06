@@ -1,10 +1,9 @@
+import { languages, setLocale, useLocale, useTranslation, type Locale } from '../i18n'
 import { useRef, useState } from 'react'
-import { ChevronDown, Layers, Settings2 } from 'lucide-react'
-import { CloudSyncSettings } from '../sync/CosPanels'
+import { ChevronDown, Cloud, Settings2 } from 'lucide-react'
+import { CloudSyncSettings } from '../sync/CloudSyncPanels'
 import type { CloudSync } from '../sync/useCloudSync'
-import type { ProjectSpace } from '../data/model'
 import type { Preferences, Theme } from '../ui/preferences'
-import { SpaceIcon } from './ProjectSpaces'
 import { chooseDataDirectory, isDesktop, type DesktopStorageSettings } from '../data/storage'
 import { Modal } from '../ui/primitives'
 import { SettingRow } from '../ui/SettingRow'
@@ -13,24 +12,23 @@ const themes = [
   { id: 'system', label: '跟随系统' }, { id: 'light', label: '浅色' }, { id: 'dark', label: '深色' },
 ] as const
 
-const sections = [
-  { id: 'global', label: '全局', Icon: Settings2 },
-  { id: 'space', label: '项目空间', Icon: Layers },
-] as const
-export type SettingsSection = typeof sections[number]['id']
+export type SettingsSection = 'general' | 'sync'
 
-export function SettingsPanel({ section, select, space, display, changeDisplay, close, createSpace, changeIcon, importArchive, exportArchive, exporting, cloud, configureCos, storage, moveStorage }: {
+export function SettingsPanel({ section, select, display, changeDisplay, close, cloud, storage, moveStorage, checkForUpdates }: {
   section: SettingsSection; select: (section: SettingsSection) => void
-  space: ProjectSpace; display: Preferences; changeDisplay: (value: Preferences) => Promise<void>
-  close: () => void; createSpace: () => void; changeIcon: () => void
-  importArchive: () => void; exportArchive: () => void; exporting: boolean
-  cloud: CloudSync; configureCos: () => void
+  display: Preferences; changeDisplay: (value: Preferences) => Promise<void>; close: () => void
+  cloud: CloudSync
   storage?: DesktopStorageSettings; moveStorage: (directory: string) => Promise<void>
+  checkForUpdates: () => void
 }) {
-  const selectedTab = useRef<HTMLButtonElement>(null)
+  const t = useTranslation()
+  const language = useLocale()
+  const selectedItem = useRef<HTMLButtonElement>(null)
+  const title = section === 'general' ? t('通用') : t('S3云同步')
   const [moving, setMoving] = useState(false)
   const [savingTheme, setSavingTheme] = useState(false)
   const [storageError, setStorageError] = useState('')
+  const [languageError, setLanguageError] = useState(false)
 
   async function chooseDirectory(current: string) {
     setMoving(true)
@@ -39,31 +37,36 @@ export function SettingsPanel({ section, select, space, display, changeDisplay, 
       const directory = await chooseDataDirectory(current)
       if (typeof directory === 'string') await moveStorage(directory)
     } catch (failure) {
-      setStorageError(typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : '无法更改数据目录')
+      setStorageError(typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : t('无法更改数据目录'))
     } finally { setMoving(false) }
   }
 
-  return <Modal title="设置" close={() => { if (!moving) close() }} initialFocus={selectedTab} className="settings-dialog">
-    <div className="settings-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical" onKeyDown={event => {
-      const { key } = event
-      if (moving || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key)) return
-      const next = key === 'Home' ? 'global' : key === 'End' ? 'space' : section === 'global' ? 'space' : 'global'
+  return <Modal title={t('设置')} close={() => { if (!moving) close() }} initialFocus={selectedItem} className="settings-dialog">
+    <nav className="settings-nav" aria-label={t('设置导航')} onKeyDown={event => {
+      if (moving || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
+      const index = buttons.findIndex(button => button === event.target)
+      if (index < 0) return
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+        : (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length
       event.preventDefault()
-      event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${next}`)?.focus()
-      select(next)
+      buttons[next]?.focus()
     }}>
-      {sections.map(({ id, label, Icon }) => <button type="button" role="tab" key={id} id={`settings-tab-${id}`}
-        aria-controls={`settings-panel-${id}`} aria-selected={section === id} tabIndex={section === id ? 0 : -1} disabled={moving}
-        ref={section === id ? selectedTab : undefined} onClick={event => {
-          event.currentTarget.focus()
-          select(id)
-        }}><Icon size={15} aria-hidden="true" />{label}</button>)}
-    </div>
-    <div className="settings-content" role="tabpanel" id="settings-panel-global" aria-labelledby="settings-tab-global" hidden={section !== 'global'}>
-      <h2 className="settings-panel-title">全局</h2>
-      <section className="settings-section">
-        <h3>外观</h3>
-        <SettingRow label="主题" htmlFor="settings-theme">
+      <button type="button" className="settings-nav-parent" aria-current={section === 'general' ? 'page' : undefined}
+        aria-controls="settings-page" ref={section === 'general' ? selectedItem : undefined}
+        disabled={moving} onClick={() => select('general')}>
+        <Settings2 size={16} aria-hidden="true" /><span>{t('通用')}</span>
+      </button>
+      {isDesktop && <button type="button" className="settings-nav-parent" aria-current={section === 'sync' ? 'page' : undefined}
+        aria-controls="settings-page" ref={section === 'sync' ? selectedItem : undefined}
+        disabled={moving} onClick={() => select('sync')}>
+        <Cloud size={16} aria-hidden="true" /><span>{t('S3云同步')}</span>
+      </button>}
+    </nav>
+    <section className="settings-content" id="settings-page" key={section} aria-labelledby="settings-page-title">
+      <h2 className="settings-panel-title" id="settings-page-title">{title}</h2>
+      {section === 'general' ? <>
+        <SettingRow label={t('主题')} htmlFor="settings-theme">
           <div className="settings-select">
             <select id="settings-theme" value={display.theme} disabled={savingTheme || moving}
               onChange={async event => {
@@ -72,51 +75,40 @@ export function SettingsPanel({ section, select, space, display, changeDisplay, 
                 try { await changeDisplay({ ...display, theme }) }
                 finally { setSavingTheme(false) }
               }}>
-              {themes.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              {themes.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
             </select>
             <ChevronDown size={13} aria-hidden="true" />
           </div>
         </SettingRow>
-      </section>
-      {storage && <section className="settings-section">
-        <h3>存储</h3>
-        <SettingRow label="数据目录" description={<span className="settings-value" title={storage.dataDirectory} dir="auto">
-          {storage.dataDirectory}
-        </span>}>
-          <button type="button" className="soft-button" title="将资料复制到新目录，原目录保留副本"
-            disabled={moving} onClick={() => void chooseDirectory(storage.dataDirectory)}>
-            {moving ? '正在处理…' : '更改目录'}
-          </button>
+        <SettingRow label={t('语言')} htmlFor="settings-language">
+          <div className="settings-select">
+            <select id="settings-language" value={language} onChange={event => {
+              setLanguageError(false)
+              try { setLocale(event.currentTarget.value as Locale) }
+              catch { setLanguageError(true) }
+            }}>
+              {Object.entries(languages).map(([id, label]) => <option key={id} value={id} lang={id}>{label}</option>)}
+            </select>
+            <ChevronDown size={13} aria-hidden="true" />
+          </div>
         </SettingRow>
-        {moving && <p className="settings-feedback" role="status">将资料复制到新目录，原目录保留副本。</p>}
-        {storageError && <p className="settings-feedback form-error" role="alert">{storageError}</p>}
-      </section>}
-      {isDesktop && <CloudSyncSettings cloud={cloud} configure={configureCos} disabled={moving} />}
-    </div>
-    <div className="settings-content" role="tabpanel" id="settings-panel-space" aria-labelledby="settings-tab-space" hidden={section !== 'space'}>
-      <h2 className="settings-panel-title">项目空间</h2>
-      <section className="settings-section">
-        <h3>常规</h3>
-        <SettingRow label="当前空间" description={<span className="settings-space">
-          <SpaceIcon space={space} /><span className="settings-value" title={space.name}>{space.name}</span>
-        </span>}>
-          <button type="button" className="soft-button" onClick={changeIcon}>更改图标</button>
-        </SettingRow>
-        <SettingRow label="新建项目空间">
-          <button type="button" className="soft-button" onClick={createSpace}>新建</button>
-        </SettingRow>
-      </section>
-      <section className="settings-section">
-        <h3>导入与备份</h3>
-        <SettingRow label="导入资料" description="Notion 导出包或 Motion 备份">
-          <button type="button" className="soft-button" onClick={importArchive}>导入</button>
-        </SettingRow>
-        <SettingRow label="导出备份" description="将当前空间和附件打包为 ZIP">
-          <button type="button" className="soft-button" onClick={exportArchive} disabled={exporting}>
-            {exporting ? '正在导出…' : '导出'}
-          </button>
-        </SettingRow>
-      </section>
-    </div>
+        {languageError && <p className="settings-feedback form-error" role="alert">{t('无法保存语言设置')}</p>}
+        {storage && <>
+          <SettingRow label={t('数据目录')} description={<span className="settings-value" title={storage.dataDirectory} dir="auto">
+            {storage.dataDirectory}
+          </span>}>
+            <button type="button" className="soft-button" title={t('将资料复制到新目录，原目录保留副本')}
+              disabled={moving} onClick={() => void chooseDirectory(storage.dataDirectory)}>
+              {moving ? t('正在处理…') : t('更改目录')}
+            </button>
+          </SettingRow>
+          {moving && <p className="settings-feedback" role="status">{t('将资料复制到新目录，原目录保留副本。')}</p>}
+          {storageError && <p className="settings-feedback form-error" role="alert">{t(storageError)}</p>}
+        </>}
+        {isDesktop && <SettingRow label={t('软件更新')}>
+          <button type="button" className="soft-button" disabled={moving} onClick={checkForUpdates}>{t('检查更新…')}</button>
+        </SettingRow>}
+      </> : <CloudSyncSettings cloud={cloud} />}
+    </section>
   </Modal>
 }

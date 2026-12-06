@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { cosError, cosSyncScope, cosSyncStore, cosTarget, disconnectCos, loadCosConfig, saveCosConfig, type CosConfig, type CosProfile } from './cos'
+import {
+  disconnectStorage, loadStorageConnections, saveStorageConfig, storageError, storageSyncScope, storageSyncStore, storageTarget,
+  type StorageConfig, type StorageConnections, type StorageProfile, type StorageProvider,
+} from './objectStorage'
 import { isDesktop } from '../data/storage'
 import { syncSpaces, type SyncRepository, type SyncResult } from './sync-spaces'
 
-function autoKey(config: CosConfig) {
-  return `motion-auto-sync:${cosTarget(config)}`
+function autoKey(config: StorageConfig) {
+  return `motion-auto-sync:${storageTarget(config)}`
 }
 
-function readAutomatic(config: CosConfig | null) {
+function readAutomatic(config: StorageConfig | null) {
   try { return !!config && localStorage.getItem(autoKey(config)) === 'true' }
   catch { return false }
 }
 
 export function useCloudSync(repository: SyncRepository, ready: boolean, localVersion: RefObject<number>) {
-  const [config, setConfig] = useState<CosConfig | null>(null)
+  const [connections, setConnections] = useState<StorageConnections>({ active: null, cos: null, s3: null })
+  const config = connections.active ? connections[connections.active] : null
   const [configError, setConfigError] = useState('')
   const [automatic, setAutomatic] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -25,10 +29,11 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
   const localChange = useRef(false)
   const configuring = useRef(false)
 
-  const installConfig = useCallback((next: CosConfig | null) => {
-    setConfig(next)
-    setAutomatic(readAutomatic(next))
+  const installConnections = useCallback((next: StorageConnections, resetStatus = true) => {
+    setConnections(next)
     setConfigError('')
+    if (!resetStatus) return
+    setAutomatic(readAutomatic(next.active ? next[next.active] : null))
     setError('')
     setResult(undefined)
     setLastSync(undefined)
@@ -38,11 +43,11 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
   useEffect(() => {
     if (!isDesktop) return
     let live = true
-    void loadCosConfig().then(next => { if (live && !configuring.current) installConfig(next) }, failure => {
-      if (live) setConfigError(cosError(failure, '无法读取 COS 配置'))
+    void loadStorageConnections().then(next => { if (live && !configuring.current) installConnections(next) }, failure => {
+      if (live) setConfigError(storageError(failure, '无法读取云同步配置'))
     })
     return () => { live = false }
-  }, [installConfig])
+  }, [installConnections])
 
   const run = useCallback(async (mode: 'manual' | 'automatic' | 'resolve' = 'manual') => {
     if (!config || running.current || configuring.current || localChange.current) return
@@ -50,7 +55,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
     setBusy(true)
     setError('')
     try {
-      running.current = syncSpaces(cosSyncStore(config), repository, localStorage, cosSyncScope(config), {
+      running.current = syncSpaces(storageSyncStore(config), repository, localStorage, storageSyncScope(config), {
         resolveConflicts: mode === 'resolve', restoreMissing: mode !== 'automatic',
       })
       const next = await running.current
@@ -60,7 +65,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
         setSyncedVersion(startedAtVersion)
       }
     } catch (failure) {
-      setError(cosError(failure, 'COS 同步失败'))
+      setError(storageError(failure, '云同步失败'))
     } finally {
       running.current = null
       setBusy(false)
@@ -77,7 +82,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
   }, [automatic, config, ready, run])
 
   return {
-    config, configError, automatic, busy, result, error, lastSync, run,
+    config, connections, configError, automatic, busy, result, error, lastSync, run,
     pending: syncedVersion !== localVersion.current,
     async changeLocalSpaces(action: () => Promise<void>) {
       if (localChange.current) throw new Error('正在移动页面，请稍后再试')
@@ -95,16 +100,18 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
         setError('')
       } catch { setError('无法保存自动同步设置') }
     },
-    async save(profile: CosProfile) {
+    async save(profile: StorageProfile) {
       if (running.current) throw new Error('正在同步，请稍后再修改配置')
+      if (configuring.current) throw new Error('正在更新云同步配置，请稍后重试')
       configuring.current = true
-      try { installConfig(await saveCosConfig(profile)) }
+      try { installConnections(await saveStorageConfig(profile)) }
       finally { configuring.current = false }
     },
-    async disconnect() {
+    async disconnect(provider: StorageProvider) {
       if (running.current) throw new Error('正在同步，请稍后再断开连接')
+      if (configuring.current) throw new Error('正在更新云同步配置，请稍后重试')
       configuring.current = true
-      try { await disconnectCos(); installConfig(null) }
+      try { installConnections(await disconnectStorage(provider), connections.active === provider) }
       finally { configuring.current = false }
     },
   }

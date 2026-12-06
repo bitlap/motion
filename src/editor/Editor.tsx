@@ -1,3 +1,4 @@
+import { useTranslation, translate } from '../i18n'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AlignLeft, ArrowDown, ArrowUp, ArrowUpRight, Bold, CheckSquare, ChevronRight, Code2, Columns2, FileText, GripVertical, Heading1, Heading2, Heading3, Image, Info, Italic, Link, List, ListOrdered, Minus, Palette, Paperclip, Plus, Quote, Trash2, type LucideIcon } from 'lucide-react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
@@ -54,10 +55,11 @@ export function useAssetUrl(id: string | undefined, type: string | undefined) {
 }
 
 function Attachment({ id, text, image, assets }: { id: string; text?: string; image?: boolean; assets: Record<string, Asset> }) {
+  const t = useTranslation()
   const asset = Object.hasOwn(assets, id) ? assets[id] : undefined
   const url = useAssetUrl(asset ? id : undefined, asset?.type)
-  if (!asset || url === '') return <span className="inline-missing">附件不可用 {text}</span>
-  if (!url) return <span className="inline-missing">加载附件…</span>
+  if (!asset || url === '') return <span className="inline-missing">{t('附件不可用')}{text}</span>
+  if (!url) return <span className="inline-missing">{t('加载附件…')}</span>
   if (image) return <img className="note-image" alt={text || asset.name} src={url} loading="lazy" />
   return <a className="file-link" href={url} download={asset.name}><Paperclip size={15} />{text || asset.name}</a>
 }
@@ -127,6 +129,7 @@ function BlockMenu({ id, query, selected, animated, focus, select, pick, close }
   id: string; query: string; selected: number; animated?: boolean; focus: boolean
   select: (index: number) => void; pick: (kind: BlockKind) => void; close: () => void
 }) {
+  const t = useTranslation()
   const list = useRef<HTMLDivElement>(null)
   const matching = matchChoices(query)
   useLayoutEffect(() => {
@@ -141,7 +144,7 @@ function BlockMenu({ id, query, selected, animated, focus, select, pick, close }
     if (top < container.scrollTop) container.scrollTop = top
     else if (bottom > container.scrollTop + container.clientHeight) container.scrollTop = bottom - container.clientHeight
   }, [selected, query])
-  return <div ref={list} id={id} className={`block-popover popover ${animated ? 'popover-enter' : ''}`} role="listbox" aria-label="块类型"
+  return <div ref={list} id={id} className={`block-popover popover ${animated ? 'popover-enter' : ''}`} role="listbox" aria-label={t('块类型')}
     tabIndex={focus ? -1 : undefined} aria-activedescendant={matching.length ? `${id}-${selected}` : undefined}
     onKeyDown={event => {
       if (event.key === 'Escape') close()
@@ -153,13 +156,13 @@ function BlockMenu({ id, query, selected, animated, focus, select, pick, close }
     {matching.length ? matching.map(({ kind, label, icon: Icon }, index) => (
       <button key={kind} id={`${id}-${index}`} type="button" role="option" aria-selected={selected === index} tabIndex={-1}
         onMouseDown={event => event.preventDefault()} onClick={() => pick(kind)}>
-        <span className="choice-icon"><Icon size={16} /></span>{label}
+        <span className="choice-icon"><Icon size={16} /></span>{t(label)}
       </button>
-    )) : <div className="quiet-empty">没有匹配的块</div>}
+    )) : <div className="quiet-empty">{t('没有匹配的块')}</div>}
   </div>
 }
 
-const matchChoices = (query: string) => choices.filter(item => `${item.label} ${item.keywords}`.includes(query.toLowerCase()))
+const matchChoices = (query: string) => choices.filter(item => `${item.label} ${translate(item.label)} ${item.keywords}`.toLowerCase().includes(query.toLowerCase()))
 const inlinePreviewElements = ['p', 'strong', 'em', 'del', 'code', 'a', 'br', 'span']
 
 function InlinePreview({ text, colors }: { text: string; colors?: ColorRange[] }) {
@@ -178,6 +181,7 @@ type EditorProps = {
 }
 
 export function Editor({ page, pages, assets, history, update: saveBlocks, openPage, addAttachment, report }: EditorProps) {
+  const t = useTranslation()
   const [editing, setEditing] = useState<string>()
   const [menu, setMenu] = useState<{ id: string; mode: 'type' | 'options' | 'link' | 'color'; query: string; selected?: number; animated?: boolean; range?: [number, number] }>()
   const input = useRef<HTMLTextAreaElement>(null)
@@ -435,13 +439,13 @@ export function Editor({ page, pages, assets, history, update: saveBlocks, openP
       case 'h2': return <div className="block-heading">{content}</div>
       case 'h3': return <div className="block-heading small">{content}</div>
       case 'todo': return <div className={`check-block ${item.checked ? 'checked' : ''}`}>
-        <input aria-label="切换待办完成状态" type="checkbox" checked={!!item.checked} onChange={event => change(item.id, { checked: event.target.checked })} />{content}
+        <input aria-label={t('切换待办完成状态')} type="checkbox" checked={!!item.checked} onChange={event => change(item.id, { checked: event.target.checked })} />{content}
       </div>
       case 'bullet': return <div className="list-block"><span>•</span>{content}</div>
       case 'numbered': return <div className="list-block"><span>{item.extra || '1'}.</span>{content}</div>
       case 'quote': return <blockquote className="quote-block">{content}</blockquote>
       case 'callout': return <div className="callout"><Info size={17} />{content}</div>
-      case 'code': return <Suspense fallback={<pre className="code-block code-loading">{item.text || '输入代码'}</pre>}>
+      case 'code': return <Suspense fallback={<pre className="code-block code-loading">{item.text || t('输入代码')}</pre>}>
         <CodeBlock source={item.text} language={item.extra} focus={editing === item.id} report={report}
           changeLanguage={extra => change(item.id, { extra })} changeSource={text => change(item.id, { text }, true)}
           finishFence={value => {
@@ -453,17 +457,17 @@ export function Editor({ page, pages, assets, history, update: saveBlocks, openP
           }} />
       </Suspense>
       case 'toggle': return <details className="toggle-block"><summary>{content}</summary>
-        <textarea aria-label="折叠内容正文" value={item.extra ?? ''} onChange={event => change(item.id, { extra: event.target.value }, true)} placeholder="展开后显示的内容" />
+        <textarea aria-label={t('折叠内容正文')} value={item.extra ?? ''} onChange={event => change(item.id, { extra: event.target.value }, true)} placeholder={t('展开后显示的内容')} />
       </details>
       case 'divider': return <hr className="block-divider" />
       case 'page': {
         const target = pages.find(other => other.id === item.target)
         return <button className="page-link-block" onClick={event => item.target ? openPage(item.target, event) : setMenu({ id: item.id, mode: 'link', query: '' })}>
-          <span className="page-link-icon"><FileText size={16} /></span><span>{target ? titleOf(target) : item.target ? '打开页面' : '选择页面'}</span><ArrowUpRight size={15} />
+          <span className="page-link-icon"><FileText size={16} /></span><span>{target ? titleOf(target) : item.target ? t('打开页面') : t('选择页面')}</span><ArrowUpRight size={15} />
         </button>
       }
       case 'image':
-      case 'file': return item.asset ? <Attachment id={item.asset} text={item.text} assets={assets} image={item.kind === 'image'} /> : <button className="soft-button" onClick={() => choose(item, item.kind)}>选择文件</button>
+      case 'file': return item.asset ? <Attachment id={item.asset} text={item.text} assets={assets} image={item.kind === 'image'} /> : <button className="soft-button" onClick={() => choose(item, item.kind)}>{t('选择文件')}</button>
       default: return content
     }
   }
@@ -477,20 +481,20 @@ export function Editor({ page, pages, assets, history, update: saveBlocks, openP
       return <div id={`block-${item.id}`} data-editor-block={item.id} data-block-color={item.color}
         className={`editor-row ${active ? 'is-editing' : ''} ${dropClass} ${drag.dragging === item.id ? 'block-dragging' : ''}`} key={item.id}>
         <div className="block-handles">
-          <button className="icon-button" title="在下方添加块" onClick={event => add(item.id, event.detail > 0 ? 'pointer' : 'keyboard')}><Plus size={14} /></button>
-          <button className="icon-button grab" title="拖动块或打开块菜单" aria-expanded={!!visibleMenu}
+          <button className="icon-button" title={t('在下方添加块')} onClick={event => add(item.id, event.detail > 0 ? 'pointer' : 'keyboard')}><Plus size={14} /></button>
+          <button className="icon-button grab" title={t('拖动块或打开块菜单')} aria-expanded={!!visibleMenu}
             {...drag.handlers(item.id)} onClick={event => {
               if (event.detail === 0 || drag.keyboardOrClick()) setMenu(visibleMenu ? undefined : { id: item.id, query: '', mode: 'options', animated: event.detail > 0 })
             }}><GripVertical size={15} /></button>
         </div>
         {render(item, active ? <div className="block-edit">
           <div className="format-bar">
-            <button className="icon-button" title="粗体" onMouseDown={event => event.preventDefault()} onClick={() => format(item, '**')}><Bold size={13} /></button>
-            <button className="icon-button" title="斜体" onMouseDown={event => event.preventDefault()} onClick={() => format(item, '*')}><Italic size={13} /></button>
-            <button className="icon-button" title="行内代码" onMouseDown={event => event.preventDefault()} onClick={() => format(item, '`')}><Code2 size={13} /></button>
-            <button className="icon-button" title="文字颜色" aria-expanded={visibleMenu?.mode === 'color'} onMouseDown={event => event.preventDefault()} onClick={() => showColors(item, true)}><Palette size={14} /></button>
+            <button className="icon-button" title={t('粗体')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '**')}><Bold size={13} /></button>
+            <button className="icon-button" title={t('斜体')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '*')}><Italic size={13} /></button>
+            <button className="icon-button" title={t('行内代码')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '`')}><Code2 size={13} /></button>
+            <button className="icon-button" title={t('文字颜色')} aria-expanded={visibleMenu?.mode === 'color'} onMouseDown={event => event.preventDefault()} onClick={() => showColors(item, true)}><Palette size={14} /></button>
           </div>
-          <textarea ref={input} value={item.text} aria-label="编辑块" placeholder="输入 / 选择块类型" rows={1}
+          <textarea ref={input} value={item.text} aria-label={t('编辑块')} placeholder={t('输入 / 选择块类型')} rows={1}
             aria-controls={visibleMenu?.mode === 'type' ? listId : undefined}
             aria-activedescendant={visibleMenu?.mode === 'type' && matchChoices(visibleMenu.query).length ? `${listId}-${visibleMenu.selected ?? 0}` : undefined}
             onKeyDown={event => handleKey(event, item, index)}
@@ -511,38 +515,37 @@ export function Editor({ page, pages, assets, history, update: saveBlocks, openP
             }} />
           {visibleMenu?.mode !== 'type' && <InlinePreview text={item.text} colors={item.colors} />}
         </div> : editable ? <div className="block-content" tabIndex={0}
-          aria-label={editable ? '编辑内容块' : undefined}
+          aria-label={editable ? t('编辑内容块') : undefined}
           onClick={event => {
             if ((event.target as Element).closest('a,button,input') || !window.getSelection()?.isCollapsed) return
             if (event.detail) pendingCaret.current = { id: item.id, offset: sourceCaret(event.currentTarget, item.text, event.clientX, event.clientY) }
             setEditing(item.id)
           }}
           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setEditing(item.id) } }}>
-          {item.text ? renderMarkdown(item) : <span className="block-placeholder">输入 / 选择块类型</span>}
+          {item.text ? renderMarkdown(item) : <span className="block-placeholder">{t('输入 / 选择块类型')}</span>}
         </div> : null)}
         {visibleMenu?.mode === 'type' && <BlockMenu id={listId} query={visibleMenu.query} selected={visibleMenu.selected ?? 0}
           animated={visibleMenu.animated} focus={!active}
           select={selection => setMenu({ ...visibleMenu, selected: selection })}
           pick={kind => choose(item, kind)} close={() => setMenu(undefined)} />}
         {visibleMenu?.mode === 'options' && <div className={`block-popover popover ${visibleMenu.animated ? 'popover-enter' : ''}`}>
-          <button onClick={event => setMenu({ id: item.id, query: '', mode: 'type', animated: event.detail > 0 })}><AlignLeft size={15} />更改块类型</button>
-          {editable && <button onClick={() => showColors(item)}><Palette size={15} />文字颜色</button>}
-          {item.column ? <button onClick={() => { update(removeFromColumns(current.current, item.id)); setMenu(undefined) }}><Columns2 size={15} />移出分栏</button>
-            : <button onClick={() => splitColumn(item)}><Columns2 size={15} />并排分栏</button>}
-          <button disabled={index === 0} onClick={() => { const target = page.blocks[index - 1]; if (target) move(item.id, target.id, 'before'); setMenu(undefined) }}><ArrowUp size={15} />上移</button>
-          <button disabled={index === page.blocks.length - 1} onClick={() => { const target = page.blocks[index + 1]; if (target) move(item.id, target.id, 'after'); setMenu(undefined) }}><ArrowDown size={15} />下移</button>
-          <button className="danger" onClick={() => { update(normalizeColumns(current.current.filter(candidate => candidate.id !== item.id))); setMenu(undefined) }}><Trash2 size={15} />删除块</button>
+          <button onClick={event => setMenu({ id: item.id, query: '', mode: 'type', animated: event.detail > 0 })}><AlignLeft size={15} />{t('更改块类型')}</button>
+          {editable && <button onClick={() => showColors(item)}><Palette size={15} />{t('文字颜色')}</button>}
+          {item.column ? <button onClick={() => { update(removeFromColumns(current.current, item.id)); setMenu(undefined) }}><Columns2 size={15} />{t('移出分栏')}</button>
+            : <button onClick={() => splitColumn(item)}><Columns2 size={15} />{t('并排分栏')}</button>}
+          <button disabled={index === 0} onClick={() => { const target = page.blocks[index - 1]; if (target) move(item.id, target.id, 'before'); setMenu(undefined) }}><ArrowUp size={15} />{t('上移')}</button>
+          <button disabled={index === page.blocks.length - 1} onClick={() => { const target = page.blocks[index + 1]; if (target) move(item.id, target.id, 'after'); setMenu(undefined) }}><ArrowDown size={15} />{t('下移')}</button>
+          <button className="danger" onClick={() => { update(normalizeColumns(current.current.filter(candidate => candidate.id !== item.id))); setMenu(undefined) }}><Trash2 size={15} />{t('删除块')}</button>
         </div>}
-        {visibleMenu?.mode === 'color' && <div className="block-popover popover color-palette" role="group" aria-label={visibleMenu.range ? '选中文字颜色' : '整块文字颜色'}>
+        {visibleMenu?.mode === 'color' && <div className="block-popover popover color-palette" role="group" aria-label={visibleMenu.range ? t('选中文字颜色') : t('整块文字颜色')}>
           <button onMouseDown={event => event.preventDefault()} onClick={() => setColor(item)} aria-pressed={!visibleMenu.range && !item.color}>
-            <span className="color-chip">A</span>默认
-          </button>
+            <span className="color-chip">A</span>{t('默认')}</button>
           {textColors.map(([color, name]) => <button key={color} onMouseDown={event => event.preventDefault()}
             aria-pressed={visibleMenu.range ? item.colors?.some(range => range.color === color && range.from <= visibleMenu.range![0] && range.to >= visibleMenu.range![1]) ?? false : item.color === color}
-            onClick={() => setColor(item, color)}><span className="color-chip" data-text-color={color}>A</span>{name}</button>)}
+            onClick={() => setColor(item, color)}><span className="color-chip" data-text-color={color}>A</span>{t(name)}</button>)}
         </div>}
         {visibleMenu?.mode === 'link' && <div className="block-popover popover">
-          <input autoFocus aria-label="搜索链接目标" value={visibleMenu.query} placeholder="搜索页面" onChange={event => setMenu({ ...visibleMenu, query: event.target.value })} />
+          <input autoFocus aria-label={t('搜索链接目标')} value={visibleMenu.query} placeholder={t('搜索页面')} onChange={event => setMenu({ ...visibleMenu, query: event.target.value })} />
           {pages.filter(other => titleOf(other).toLowerCase().includes(visibleMenu.query.toLowerCase())).slice(0, 12).map(other =>
             <button key={other.id} onClick={() => { change(item.id, { target: other.id }); setMenu(undefined) }}><FileText size={15} />{titleOf(other)}</button>)}
         </div>}
@@ -551,7 +554,7 @@ export function Editor({ page, pages, assets, history, update: saveBlocks, openP
 
   const positions = new Map(page.blocks.map((item, index) => [item.id, index]))
   const rows = blockRows(page.blocks)
-  return <div ref={editor} className="editor" aria-label="页面内容" onKeyDown={event => {
+  return <div ref={editor} className="editor" aria-label={t('页面内容')} onKeyDown={event => {
     if (event.key === 'Escape' && menu) setMenu(undefined)
   }} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenu(undefined)
@@ -564,15 +567,15 @@ export function Editor({ page, pages, assets, history, update: saveBlocks, openP
       try {
         const id = await addAttachment(file)
         change(pending.id, { kind: pending.kind, asset: id, text: file.name })
-      } catch (error) { report(error instanceof Error ? error.message : '无法保存附件') }
+      } catch (error) { report(error instanceof Error ? error.message : t('无法保存附件')) }
     }} />
     {rows.map(row => row.group && row.columns.every(column => column.length)
-      ? <div className="editor-columns" role="group" aria-label="两栏布局" key={row.key}>
+      ? <div className="editor-columns" role="group" aria-label={t('两栏布局')} key={row.key}>
         {row.columns.map((items, index) => <div className="editor-column" key={index}>
           {items.map(item => renderRow(item, positions.get(item.id)!))}
         </div>)}
       </div>
       : row.columns.flat().map(item => renderRow(item, positions.get(item.id)!)))}
-    <button className="add-block" onClick={event => add(undefined, event.detail > 0 ? 'pointer' : 'keyboard')}><Plus size={17} />添加块</button>
+    <button className="add-block" onClick={event => add(undefined, event.detail > 0 ? 'pointer' : 'keyboard')}><Plus size={17} />{t('添加块')}</button>
   </div>
 }

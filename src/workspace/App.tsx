@@ -1,33 +1,37 @@
+import { useTranslation } from '../i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ArrowUpFromLine, ArrowUpRight, ChevronRight, CircleCheck, FilePlus2, House, Search, Star, Table2, X } from 'lucide-react'
-import { download, exportArchive, importArchive, type ImportResult } from '../data/archive'
-import { CloudSyncStatus, CosSettingsPanel } from '../sync/CosPanels'
+import { ArrowUpRight, ChevronRight, CircleCheck, FilePlus2, House, Search, Star, Table2, X } from 'lucide-react'
+import { download, exportArchive, type ImportResult } from '../data/archive'
+import { CloudSyncStatus } from '../sync/CloudSyncPanels'
 import { CellEditor, DatabaseView } from '../database/Database'
 import { documentFont, DocumentMenu } from '../editor/DocumentMenu'
 import { DocumentOutline } from '../editor/DocumentOutline'
 import { Editor } from '../editor/Editor'
 import { IconPicker } from '../ui/IconPicker'
-import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, key, newPage, now, revisePage, titleOf, type Cell, type Page, type PageIcon, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
+import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Cell, type Page, type PageAppearance, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './PageMovePanel'
 import { placePage, purgeTrashedPages, type Placement } from './page-tree'
 import { applyTheme, loadPreferences, savePreferences, systemTheme, type Preferences } from '../ui/preferences'
-import { DeleteSpacePanel, NewSpacePanel, SpaceSwitcher } from './ProjectSpaces'
+import { DeleteSpacePanel, SpaceEditor, SpaceSwitcher } from './ProjectSpaces'
 import { SettingsPanel, type SettingsSection } from './Settings'
 import { Sidebar } from './Sidebar'
+import { ArchivePanel } from './ArchivePanel'
 import { TrashPanel } from './TrashPanel'
 import { moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces'
-import { changeDesktopDirectory, chooseExportPath, deleteEmptySpace, hashAsset, isDesktop, loadDesktopStorage, loadSpaces, saveDesktopTheme, saveSpaceIcon, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, writeExport, type DesktopStorageSettings } from '../data/storage'
+import { changeDesktopDirectory, chooseExportPath, deleteEmptySpace, hashAsset, isDesktop, loadDesktopStorage, loadSpaces, saveDesktopTheme, saveSpaceDetails, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, writeExport, type DesktopStorageSettings } from '../data/storage'
 import { Modal, PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
 import { activeTab, initialTabs, makeTab, projectHref, projectRoute, tabPage, updateTabs, type OpenPage, type TabAction, type TabVisit } from './tabs'
 import { defaultSidebarWidth, SidebarResize, WindowTabs } from './WorkspaceChrome'
+import { useSoftwareUpdate } from './SoftwareUpdate'
 
-type Overlay = { kind: 'search' | 'trash' | 'space-icon' }
-  | { kind: 'settings'; section: SettingsSection } | { kind: 'import' | 'new-space'; fromSpaceSettings?: boolean }
+type Overlay = { kind: 'search' | 'trash' | 'archive' }
+  | { kind: 'settings'; section: SettingsSection }
+  | { kind: 'space-editor'; space?: ProjectSpace }
   | { kind: 'delete-space'; space: ProjectSpace }
-  | { kind: 'cos-config'; fromToolbar?: boolean }
   | { kind: 'new'; parentId: string | null } | { kind: 'move' | 'page-icon'; pageId: string }
 type Notice = { id: string; message: string; error?: boolean }
 
@@ -43,6 +47,7 @@ function coverArtwork() {
 }
 
 function SearchPanel({ pages, close, navigate }: { pages: Page[]; close: () => void; navigate: OpenPage }) {
+  const t = useTranslation()
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(0)
   const searchField = useRef<HTMLInputElement>(null)
@@ -67,8 +72,8 @@ function SearchPanel({ pages, close, navigate }: { pages: Page[]; close: () => v
     keyboardSelection.current = false
   }, [highlight, searched])
   const choose: OpenPage = (id, gesture) => { navigate(id, gesture); close() }
-  return <Modal title="搜索资料库" close={close} wide initialFocus={searchField}>
-    <div className="search-field"><Search size={19} /><input ref={searchField} type="search" aria-label="搜索资料库" placeholder="搜标题、正文或数据库内容" value={query}
+  return <Modal title={t('搜索资料库')} close={close} wide initialFocus={searchField}>
+    <div className="search-field"><Search size={19} /><input ref={searchField} type="search" aria-label={t('搜索资料库')} placeholder={t('搜标题、正文或数据库内容')} value={query}
       onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
       onChange={event => { keyboardSelection.current = true; setQuery(event.target.value); setHighlight(0) }} onKeyDown={event => {
       if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -80,20 +85,21 @@ function SearchPanel({ pages, close, navigate }: { pages: Page[]; close: () => v
       if (event.key === 'Enter' && results[highlight]) { event.preventDefault(); choose(results[highlight].page.id, event) }
     }} /></div>
     <div className="search-results">
-      <div className="search-label" role="status">{searched ? `${results.length} 条结果` : '最近页面'}</div>
+      <div className="search-label" role="status">{searched ? t('{0} 条结果', results.length) : t('最近页面')}</div>
       {results.map(({ page, excerpt }, index) => <button key={page.id} ref={index === highlight ? selectedResult : undefined}
         className={index === highlight ? 'highlight' : ''} onPointerMove={() => setHighlight(index)} onClick={event => choose(page.id, event)}>
         <PageGlyph icon={page.icon} /><span><strong>{titleOf(page)}</strong>{excerpt && <small>{excerpt}</small>}</span><ArrowUpRight size={15} />
       </button>)}
-      {!results.length && <div className="quiet-empty">没找到匹配的页面</div>}
+      {!results.length && <div className="quiet-empty">{t('没找到匹配的页面')}</div>}
     </div>
   </Modal>
 }
 
 function DocumentTitle({ page, change }: { page: Page; change: (title: string) => void }) {
+  const t = useTranslation()
   return <div className="document-title-frame">
-    <span aria-hidden="true" className="document-title title-measure">{page.title || '未命名页面'}</span>
-    <textarea aria-label="页面标题" className="document-title" rows={1} value={page.title} placeholder="未命名页面" spellCheck={false}
+    <span aria-hidden="true" className="document-title title-measure">{page.title || t('未命名页面')}</span>
+    <textarea aria-label={t('页面标题')} className="document-title" rows={1} value={page.title} placeholder={t('未命名页面')} spellCheck={false}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.preventDefault()
       }}
@@ -102,80 +108,40 @@ function DocumentTitle({ page, change }: { page: Page; change: (title: string) =
 }
 
 function CreatePanel({ parent, close, create }: { parent?: Page; close: () => void; create: (title: string, database: boolean) => void }) {
+  const t = useTranslation()
   const [title, setTitle] = useState('')
   const [database, setDatabase] = useState(false)
   const name = useRef<HTMLInputElement>(null)
-  return <Modal title={parent ? '新建子页面' : '新建页面'} close={close} initialFocus={name}>
+  return <Modal title={parent ? t('新建子页面') : t('新建页面')} close={close} initialFocus={name}>
     <form className="form-stack" onSubmit={(event: FormEvent) => { event.preventDefault(); create(title.trim(), database) }}>
-      <label>页面名称<input ref={name} value={title} onChange={event => setTitle(event.target.value)} placeholder="未命名页面" /></label>
+      <label>{t('页面名称')}<input ref={name} value={title} onChange={event => setTitle(event.target.value)} placeholder={t('未命名页面')} /></label>
       <div className="template-choices">
-        <button type="button" aria-pressed={!database} onClick={() => setDatabase(false)}><FilePlus2 size={18} />文档</button>
-        <button type="button" aria-pressed={database} onClick={() => setDatabase(true)}><Table2 size={18} />数据库</button>
+        <button type="button" aria-pressed={!database} onClick={() => setDatabase(false)}><FilePlus2 size={18} />{t('文档')}</button>
+        <button type="button" aria-pressed={database} onClick={() => setDatabase(true)}><Table2 size={18} />{t('数据库')}</button>
       </div>
-      <div className="modal-actions"><button type="button" className="soft-button" onClick={close}>取消</button><button className="primary" type="submit">创建页面</button></div>
+      <div className="modal-actions"><button type="button" className="soft-button" onClick={close}>{t('取消')}</button><button className="primary" type="submit">{t('创建页面')}</button></div>
     </form>
-  </Modal>
-}
-
-function ImportPanel({ close, apply }: { close: () => void; apply: (result: ImportResult) => Promise<number> }) {
-  const [result, setResult] = useState<ImportResult>()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [added, setAdded] = useState<number>()
-  const input = useRef<HTMLInputElement>(null)
-  async function parse(file: File) {
-    setBusy(true)
-    setError('')
-    setResult(undefined)
-    setAdded(undefined)
-    try { setResult(await importArchive(file)) }
-    catch (failure) { setError(failure instanceof Error ? failure.message : '无法读取导入文件') }
-    finally { setBusy(false) }
-  }
-  return <Modal title="导入资料" close={close}>
-    <p className="modal-description">Notion Markdown &amp; CSV 导出包或 Motion 备份</p>
-    <input ref={input} type="file" className="visually-hidden" accept=".zip,.md,.csv" aria-label="选择导入文件" disabled={busy}
-      onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void parse(file) }} />
-    <button className="drop-zone" disabled={busy} onClick={() => input.current?.click()}
-      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!busy && event.dataTransfer.files[0]) void parse(event.dataTransfer.files[0]) }}>
-      <ArrowUpFromLine size={24} /><strong>{busy ? '处理中…' : '点击选择或拖入文件'}</strong><span>ZIP、MD、CSV</span>
-    </button>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {result && <div className="import-summary">
-      <strong>{result.snapshot ? 'Motion 备份' : '读取完成'} · {result.pages.length} 个页面，{Object.keys(result.assets).length} 个附件</strong>
-      {result.snapshot && added === undefined && <p>恢复备份会替换当前资料库。</p>}
-      {added !== undefined && <p>{result.snapshot ? '备份已恢复。' : `已新增 ${added} 个页面。已有页面保留当前内容。`}</p>}
-      {result.warnings.length > 0 && <details><summary>{result.warnings.length} 项需要检查</summary>
-        <ul>{result.warnings.slice(0, 30).map(warning => <li key={warning}>{warning}</li>)}</ul>
-      </details>}
-    </div>}
-    <div className="modal-actions">
-      <button className="soft-button" onClick={close}>{added === undefined ? '取消' : '完成'}</button>
-      {result && added === undefined && <button disabled={busy} className="primary" onClick={async () => {
-        setBusy(true)
-        setError('')
-        try { setAdded(await apply(result)) }
-        catch (failure) { setError(failure instanceof Error ? failure.message : '无法应用导入') }
-        finally { setBusy(false) }
-      }}>{result.snapshot ? '替换并恢复' : '导入资料库'}</button>}
-    </div>
   </Modal>
 }
 
 type OpenProject = { catalog: SpaceCatalog; session: ProjectSession; entry?: TabAction }
 
-function WorkspaceView({ catalog, session, entry, switching, selectSpace, createSpace, deleteSpace, changeSpaceIcon, cloud,
-  loadSpace, moveToSpace, followPage, display, persistDisplay, storage, moveStorage }: OpenProject & {
-  switching: boolean; selectSpace: (id: string) => Promise<void>; createSpace: (name: string) => Promise<void>
+function WorkspaceView({ catalog, session, entry, switching, selectSpace, createSpace, deleteSpace, editSpace, cloud,
+  settingsRequested, onSettingsOpened,
+  loadSpace, moveToSpace, followPage, display, persistDisplay, storage, moveStorage, checkForUpdates }: OpenProject & {
+  switching: boolean; selectSpace: (id: string) => Promise<void>; createSpace: (details: SpaceDetails) => Promise<void>
   deleteSpace: (id: string) => Promise<void>
-  changeSpaceIcon: (icon?: PageIcon) => Promise<void>
+  settingsRequested: boolean; onSettingsOpened: () => void
+  editSpace: (id: string, details: SpaceDetails) => Promise<void>
   cloud: CloudSync
   loadSpace: (id: string) => Promise<Workspace>
   moveToSpace: (id: string, parentId: string | null, targetSpaceId: string) => Promise<void>
   followPage: (id: string, newTab: boolean, foreground: boolean) => Promise<string | undefined>
   display: Preferences; persistDisplay: (value: Preferences) => Promise<void>
   storage?: DesktopStorageSettings; moveStorage: (directory: string) => Promise<void>
+  checkForUpdates: () => void
 }) {
+  const t = useTranslation()
   const spaceId = catalog.activeId
   const space = catalog.spaces.find(item => item.id === spaceId)!
   const { workspace, saveStatus } = useSyncExternalStore(session.subscribe, session.snapshot)
@@ -188,25 +154,28 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const selectedTab = activeTab(tabState)
   const active = tabPage(selectedTab)
   const [overlay, setOverlay] = useState<Overlay>()
+  useEffect(() => {
+    if (!settingsRequested) return
+    setOverlay({ kind: 'settings', section: 'general' })
+    onSettingsOpened()
+  }, [settingsRequested, onSettingsOpened])
   const [notice, setNotice] = useState<Notice>()
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(defaultSidebarWidth)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [favoritePulse, setFavoritePulse] = useState<string>()
   const [pageMenu, setPageMenu] = useState(false)
-  const [exporting, setExporting] = useState(false)
   const layout = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const scrollPositions = useRef(new Map<string, Map<string | null, number>>())
 
   const inform = (message: string, error = false) => setNotice({ id: key(), message, error })
   const close = () => setOverlay(undefined)
-  const openSpaceSettings = () => setOverlay({ kind: 'settings', section: 'space' })
   async function changeDisplay(next: Preferences) {
     try {
       await persistDisplay(next)
     } catch {
-      inform('无法保存显示设置，请重试', true)
+      inform(t('无法保存显示设置，请重试'), true)
     }
   }
   function pageTransition() {
@@ -219,9 +188,9 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     const foreground = !newTab || !!gesture?.shiftKey
     if (!accessiblePages(latest.pages).some(page => page.id === id)) {
       void followPage(id, newTab, foreground).then(spaceName => {
-        if (!spaceName) inform('页面不存在或已移入回收站', true)
-        else if (!foreground) inform(`已在「${spaceName}」打开新标签`)
-      }, () => inform('无法打开页面', true))
+        if (!spaceName) inform(t('页面不存在或已移入回收站'), true)
+        else if (!foreground) inform(t('已在「{0}」打开新标签', spaceName))
+      }, () => inform(t('无法打开页面'), true))
       pageTransition()
       return
     }
@@ -244,7 +213,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       if (event.isComposing || event.keyCode === 229) return
       if ((event.metaKey || event.ctrlKey) && event.code === 'Comma') {
         event.preventDefault()
-        setOverlay(previous => previous?.kind === 'settings' ? undefined : { kind: 'settings', section: 'global' })
+        setOverlay(previous => previous?.kind === 'settings' ? undefined : { kind: 'settings', section: 'general' })
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -311,9 +280,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const blocks = page?.blocks
   const headings = useMemo(() => blocks?.filter(item => /^h[123]$/.test(item.kind)) ?? [], [blocks])
   const children = available.filter(item => item.parentId === page?.id && !item.row)
-  const backlinks = available.filter(item => item.id !== page?.id && item.blocks.some(entry => entry.target === page?.id || (page && entry.text.includes(`motion-page:${page.id}`))))
   const row = page?.row ? parent?.database?.rows.find(item => item.pageId === page.id) : undefined
-  const showOutline = !!page && !page.database && (page.showOutline ?? (headings.length > 0 || backlinks.length > 0))
+  const showOutline = !!page && !page.database && (page.showOutline ?? (headings.length > 0))
   const fullWidth = !!(page?.database || page?.fullWidth)
   const editingPageId = page?.id
   const blockHistory = useMemo(() => session.editHistory.get(editingPageId ?? '') ?? { past: [], future: [] }, [editingPageId, session])
@@ -322,16 +290,16 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     return commit(latest => ({ ...latest, pages: latest.pages.map(item => item.id === id ? revisePage(item, change(item)) : item) }))
   }
 
-  function setPageAppearance(id: string, appearance: Pick<Page, 'font' | 'fullWidth' | 'showOutline'>) {
+  function setPageAppearance(id: string, appearance: PageAppearance) {
     void commit(latest => ({ ...latest, pages: latest.pages.map(item => item.id === id ? { ...item, ...appearance } : item) }))
-      .catch(() => inform('无法保存页面显示设置，请重试', true))
+      .catch(() => inform(t('无法保存页面显示设置，请重试'), true))
   }
 
   function trashPage(id: string) {
     const current = session.snapshot().workspace
     if (id === current.homeId || !current.pages.some(item => item.id === id && !item.deleted)) return
     const viewing = active && ancestry(active, current.pages).some(item => item.id === id)
-    void patchPage(id, item => ({ ...item, deleted: true })).then(() => inform('已移入回收站'), () => inform('无法保存，请重试', true))
+    void patchPage(id, item => ({ ...item, deleted: true })).then(() => inform(t('已移入回收站')), () => inform(t('无法保存，请重试'), true))
     if (viewing) navigate(current.pages.find(item => item.id === id)?.parentId ?? current.homeId)
     setPageMenu(false)
   }
@@ -353,8 +321,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   }
 
   function placeTreePage(id: string, target: Placement) {
-    try { void commit(latest => placePage(latest, id, target)).catch(() => inform('无法保存目录顺序，请重试', true)) }
-    catch (failure) { inform(failure instanceof Error ? failure.message : '无法移动页面', true) }
+    try { void commit(latest => placePage(latest, id, target)).catch(() => inform(t('无法保存目录顺序，请重试'), true)) }
+    catch (failure) { inform(failure instanceof Error ? failure.message : t('无法移动页面'), true) }
   }
 
   function create(parentId: string | null, title: string, database: boolean) {
@@ -408,17 +376,13 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   }
 
   async function makeBackup() {
-    setExporting(true)
-    try {
-      const filename = `Motion-${new Date().toISOString().slice(0, 10)}.zip`
-      const path = isDesktop ? await chooseExportPath(filename) : undefined
-      if (path === null) return
-      const archive = await exportArchive(session.snapshot().workspace)
-      if (path) await writeExport(path, archive)
-      else download(archive, filename)
-      inform('已导出资料库')
-    } catch (error) { inform(error instanceof Error ? error.message : '导出失败', true) }
-    finally { setExporting(false) }
+    const filename = `Motion-${new Date().toISOString().slice(0, 10)}.zip`
+    const path = isDesktop ? await chooseExportPath(filename) : undefined
+    if (path === null) return false
+    const archive = await exportArchive(session.snapshot().workspace)
+    if (path) await writeExport(path, archive)
+    else download(archive, filename)
+    return true
   }
 
   function duplicate(item: Page) {
@@ -427,7 +391,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     const map = new Map(subtree.map(candidate => [candidate.id, key()]))
     const duplicates = subtree.map(candidate => ({
       ...candidate, id: map.get(candidate.id)!, parentId: candidate.parentId ? map.get(candidate.parentId) ?? candidate.parentId : null,
-      title: candidate.id === item.id ? `${titleOf(candidate)} 副本` : candidate.title,
+      title: candidate.id === item.id ? t('{0} 副本', titleOf(candidate)) : candidate.title,
       blocks: candidate.blocks.map(entry => ({ ...entry, id: key(),
         text: entry.text.replace(/motion-page:([\w-]+)/g, (_, id: string) => `motion-page:${map.get(id) ?? id}`),
         target: entry.target ? map.get(entry.target) ?? entry.target : undefined,
@@ -441,7 +405,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
         const record = candidate.database.rows.find(entry => entry.pageId === item.id)
         return record ? revisePage(candidate, { ...candidate, database: { ...candidate.database, rows: [...candidate.database.rows, { ...record, pageId: map.get(item.id)! }] } }) : candidate
       }), ...duplicates],
-    })).then(() => inform('已创建副本'), () => inform('无法保存副本，请重试', true))
+    })).then(() => inform(t('已创建副本')), () => inform(t('无法保存副本，请重试'), true))
     navigate(map.get(item.id)!)
   }
 
@@ -455,48 +419,50 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       activate={id => { dispatchTab({ type: 'select', id }); pageTransition() }}
       close={id => { scrollPositions.current.delete(id); dispatchTab({ type: 'close', id }); pageTransition() }}
       add={() => { dispatchTab({ type: 'open', tab: makeTab(home?.id ?? null), foreground: true }); pageTransition() }} />
-    <Sidebar switcher={<SpaceSwitcher catalog={catalog} busy={switching} select={id => void selectSpace(id).catch(() => inform('无法切换项目空间，请重试', true))}
-      create={() => setOverlay({ kind: 'new-space' })} remove={space => setOverlay({ kind: 'delete-space', space })} settings={openSpaceSettings} />}
+    <Sidebar switcher={<SpaceSwitcher catalog={catalog} busy={switching} select={id => void selectSpace(id).catch(() => inform(t('无法切换项目空间，请重试'), true))}
+      create={() => setOverlay({ kind: 'space-editor' })} edit={space => setOverlay({ kind: 'space-editor', space })}
+      remove={space => setOverlay({ kind: 'delete-space', space })} />}
       pages={available} homeId={workspace.homeId} current={page?.id ?? ''} navigate={navigate} mobileOpen={mobileOpen} closeMobile={() => setMobileOpen(false)}
       search={() => setOverlay({ kind: 'search' })} create={parentId => setOverlay({ kind: 'new', parentId })}
       move={pageId => setOverlay({ kind: 'move', pageId })} trash={trashPage} duplicate={duplicate} place={placeTreePage}
-      importArchive={() => setOverlay({ kind: 'import' })} showTrash={() => setOverlay({ kind: 'trash' })}
-      showSettings={() => setOverlay({ kind: 'settings', section: 'global' })} />
+      showArchive={() => setOverlay({ kind: 'archive' })} showTrash={() => setOverlay({ kind: 'trash' })}
+      showSettings={() => setOverlay({ kind: 'settings', section: 'general' })} />
     <SidebarResize workspace={layout} expanded={sidebarOpen} width={sidebarWidth}
       toggle={() => setSidebarOpen(previous => !previous)}
       change={width => { setSidebarOpen(width !== null); if (width !== null) setSidebarWidth(width) }} />
     <main className="workspace-main">
       <header className="topbar">
-        <div className="breadcrumb" aria-label="当前位置">
-          <button className="icon-button" title="工作台" onClick={event => navigate(workspace.homeId, event)}><House size={16} /></button>
+        <div className="breadcrumb" aria-label={t('当前位置')}>
+          <button className="icon-button" title={t('工作台')} onClick={event => navigate(workspace.homeId, event)}><House size={16} /></button>
           {chain.map((item, index) => <span key={item.id}><ChevronRight size={13} />{index === chain.length - 1
             ? <strong>{titleOf(item)}</strong>
             : <button onClick={event => navigate(item.id, event)}>{titleOf(item)}</button>}</span>)}
         </div>
         <div className="top-actions">
-          <button className={`saved-status ${saveStatus}`} title={saveStatus === 'error' ? '重试保存' : '所有修改保存在本设备'} onClick={() => {
+          <button className={`saved-status ${saveStatus}`} title={saveStatus === 'error' ? t('重试保存') : t('所有修改保存在本设备')} onClick={() => {
             if (saveStatus === 'error') void commit(latest => latest)
-          }}><span /><span>{saveStatus === 'saved' ? '已保存' : saveStatus === 'pending' ? '保存中' : '保存失败，点击重试'}</span></button>
+          }}><span /><span>{saveStatus === 'saved' ? t('已保存') : saveStatus === 'pending' ? t('保存中') : t('保存失败，点击重试')}</span></button>
           {isDesktop && <CloudSyncStatus cloud={cloud} open={() => {
             setPageMenu(false)
-            setOverlay(cloud.config ? { kind: 'settings', section: 'global' } : { kind: 'cos-config', fromToolbar: true })
+            setOverlay({ kind: 'settings', section: 'sync' })
           }} />}
           {page && <button className={`icon-button favorite-toggle ${page.favorite ? 'marked' : ''} ${favoritePulse === page.id ? 'favorite-pulse' : ''}`}
-            title={page.favorite ? '取消收藏' : '收藏页面'} aria-pressed={page.favorite}
+            title={page.favorite ? t('取消收藏') : t('收藏页面')} aria-pressed={page.favorite}
             onAnimationEnd={() => setFavoritePulse(undefined)}
             onClick={event => {
               setFavoritePulse(!page.favorite && event.detail > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches ? page.id : undefined)
               patchPage(page.id, currentPage => ({ ...currentPage, favorite: !currentPage.favorite }))
             }}><Star size={18} /></button>}
-          {page && <DocumentMenu page={page} open={pageMenu} setOpen={setPageMenu} outline={showOutline}
+          {page && <DocumentMenu page={page} pages={available} open={pageMenu} setOpen={setPageMenu} outline={showOutline} navigate={navigate}
             setAppearance={value => setPageAppearance(page.id, value)}
-            toggleCover={() => { void patchPage(page.id, value => ({ ...value, cover: !value.cover })).catch(() => inform('无法保存封面，请重试', true)) }}
+            toggleCover={() => { void patchPage(page.id, value => ({ ...value, cover: !value.cover })).catch(() => inform(t('无法保存封面，请重试'), true)) }}
             addChild={() => setOverlay({ kind: 'new', parentId: page.id })} duplicate={() => duplicate(page)}
             move={!page.row && page.id !== workspace.homeId ? () => setOverlay({ kind: 'move', pageId: page.id }) : undefined}
             trash={page.id !== workspace.homeId ? () => trashPage(page.id) : undefined} />}
         </div>
       </header>
-      {showOutline && page && <DocumentOutline key={`${selectedTab.id}:${page.id}`} headings={headings} backlinks={backlinks} scroll={scroll} navigate={navigate} />}
+      {showOutline && page && <DocumentOutline key={`${selectedTab.id}:${page.id}`} side={pageOutlineSide(page)}
+        headings={headings} scroll={scroll} />}
       <div className="workspace-body" id="active-page" role="tabpanel" aria-labelledby={`tab-${selectedTab.id}`} ref={scroll}
         onScroll={event => {
           const positions = scrollPositions.current.get(selectedTab.id) ?? new Map<string | null, number>()
@@ -508,12 +474,12 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
             <header className={`document-header ${page.cover ? 'covered' : ''}`}>
               {page.cover && coverArtwork()}
               <div className="document-heading">
-                <button type="button" className={`document-icon ${page.cover ? 'cover-icon' : ''}`} title="更改页面图标"
+                <button type="button" className={`document-icon ${page.cover ? 'cover-icon' : ''}`} title={t('更改页面图标')}
                   onClick={() => setOverlay({ kind: 'page-icon', pageId: page.id })}><PageGlyph icon={page.icon} size={26} /></button>
                 <DocumentTitle page={page} change={title => { void patchPage(page.id, value => ({ ...value, title })) }} />
               </div>
             </header>
-            {row && parent?.database && <div className="record-properties" aria-label="记录属性">
+            {row && parent?.database && <div className="record-properties" aria-label={t('记录属性')}>
               {parent.database.fields.map(field => <label key={field.id}><span>{field.name}</span><CellEditor field={field} value={row.values[field.id]}
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
@@ -524,40 +490,36 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
               }}
                 openPage={navigate} addAttachment={addAttachment}
                 report={message => inform(message, true)} />}
-            {children.length > 0 && <section className="child-pages"><h2>子页面</h2>{children.map(child =>
+            {children.length > 0 && <section className="child-pages"><h2>{t('子页面')}</h2>{children.map(child =>
               <button key={child.id} onClick={event => navigate(child.id, event)}><PageGlyph icon={child.icon} /><span>{titleOf(child)}</span><ChevronRight size={14} /></button>
             )}</section>}
           </article>
         </div> : active ? <div className="unavailable-page">
-          <h2>当前空间中没有此页面</h2>
-          <p>页面可能已移到其他项目空间，或已移入回收站。</p>
+          <h2>{t('当前空间中没有此页面')}</h2>
+          <p>{t('页面可能已移到其他项目空间，或已移入回收站。')}</p>
           <div>
-            <button className="soft-button" onClick={() => navigate(active)}>在其他空间查找</button>
-            <button className="soft-button" onClick={() => setOverlay({ kind: 'trash' })}>打开回收站</button>
+            <button className="soft-button" onClick={() => navigate(active)}>{t('在其他空间查找')}</button>
+            <button className="soft-button" onClick={() => setOverlay({ kind: 'trash' })}>{t('打开回收站')}</button>
           </div>
-        </div> : <div className="startup"><button className="primary" onClick={() => setOverlay({ kind: 'new', parentId: null })}>新建页面</button></div>}
+        </div> : <div className="startup"><button className="primary" onClick={() => setOverlay({ kind: 'new', parentId: null })}>{t('新建页面')}</button></div>}
       </div>
     </main>
     {overlay?.kind === 'search' && <SearchPanel pages={available} close={close} navigate={navigate} />}
     {overlay?.kind === 'new' && <CreatePanel parent={available.find(item => item.id === overlay.parentId)} close={close} create={(title, database) => create(overlay.parentId, title, database)} />}
-    {overlay?.kind === 'new-space' && <NewSpacePanel close={overlay.fromSpaceSettings ? openSpaceSettings : close} create={createSpace} busy={switching} />}
+    {overlay?.kind === 'space-editor' && <SpaceEditor space={overlay.space} close={close} busy={switching}
+      save={details => overlay.space ? editSpace(overlay.space.id, details) : createSpace(details)} />}
     {overlay?.kind === 'delete-space' && <DeleteSpacePanel space={overlay.space} close={close} busy={switching}
       remove={() => deleteSpace(overlay.space.id)} />}
-    {overlay?.kind === 'page-icon' && <IconPicker title="更改页面图标" close={close} selected={pageById.get(overlay.pageId)?.icon}
+    {overlay?.kind === 'page-icon' && <IconPicker title={t('更改页面图标')} close={close} selected={pageById.get(overlay.pageId)?.icon}
       choose={icon => patchPage(overlay.pageId, value => ({ ...value, icon }))} />}
-    {overlay?.kind === 'space-icon' && <IconPicker title="更改空间图标" close={openSpaceSettings}
-      selected={space.icon} choose={changeSpaceIcon} reset={space.icon ? () => changeSpaceIcon() : undefined} />}
-    {overlay?.kind === 'import' && <ImportPanel close={overlay.fromSpaceSettings ? openSpaceSettings : close} apply={applyImport} />}
-    {overlay?.kind === 'cos-config' && <CosSettingsPanel config={cloud.config} loadError={cloud.configError}
-      close={overlay.fromToolbar ? close : () => setOverlay({ kind: 'settings', section: 'global' })}
-      save={cloud.save} disconnect={cloud.disconnect} />}
+    {overlay?.kind === 'archive' && <ArchivePanel close={close} apply={applyImport} exportBackup={makeBackup} />}
     {overlay?.kind === 'trash' && <TrashPanel pages={workspace.pages.filter(item => item.deleted && item.id !== workspace.homeId)}
       close={close} purge={purgeTrash} restore={async id => {
         await commit(latest => {
           const chain = new Set(ancestry(id, latest.pages).map(ancestor => ancestor.id))
           return { ...latest, pages: latest.pages.map(entry => chain.has(entry.id) && entry.deleted ? revisePage(entry, { ...entry, deleted: false }) : entry) }
         })
-        inform('已恢复页面')
+        inform(t('已恢复页面'))
       }} />}
     {overlay?.kind === 'move' && (() => {
       const item = available.find(candidate => candidate.id === overlay.pageId)
@@ -566,31 +528,33 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
         move={async (target, parentId) => {
           if (target === spaceId) {
             await commit(latest => placePage(latest, item.id, { parentId }))
-            inform('已移动页面')
+            inform(t('已移动页面'))
             return
           }
           const viewing = active && ancestry(active, workspace.pages).some(candidate => candidate.id === item.id)
           await moveToSpace(item.id, parentId, target)
           if (viewing) navigate(item.parentId ?? workspace.homeId)
-          inform(`已移动到「${catalog.spaces.find(candidate => candidate.id === target)?.name ?? '目标空间'}」`)
+          inform(t('已移动到「{0}」', catalog.spaces.find(candidate => candidate.id === target)?.name ?? '目标空间'))
         }} />
     })()}
     {overlay?.kind === 'settings' && <SettingsPanel section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
-      space={space} display={display} changeDisplay={changeDisplay} close={close} changeIcon={() => setOverlay({ kind: 'space-icon' })}
-      createSpace={() => setOverlay({ kind: 'new-space', fromSpaceSettings: true })}
-      importArchive={() => setOverlay({ kind: 'import', fromSpaceSettings: true })} exportArchive={() => void makeBackup()} exporting={exporting}
-      cloud={cloud} configureCos={() => setOverlay({ kind: 'cos-config' })} storage={storage} moveStorage={moveStorage} />}
+      display={display} changeDisplay={changeDisplay} close={close}
+      cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={() => { close(); checkForUpdates() }} />}
     {notice && <div className={`toast ${notice.error ? 'toast-error' : ''}`} role="status">
-      {!notice.error && <CircleCheck size={17} />}<span>{notice.message}</span><button className="icon-button" title="关闭通知" onClick={() => setNotice(undefined)}><X size={15} /></button>
+      {!notice.error && <CircleCheck size={17} />}<span>{t(notice.message)}</span><button className="icon-button" title={t('关闭通知')} onClick={() => setNotice(undefined)}><X size={15} /></button>
     </div>}
   </div>
 }
 
 function App() {
+  const t = useTranslation()
   const [opened, setOpened] = useState<OpenProject>()
   const [loadError, setLoadError] = useState('')
   const [switching, setSwitching] = useState(false)
   const [closeError, setCloseError] = useState(false)
+  const [desktopReady, setDesktopReady] = useState(!isMacDesktop)
+  const [settingsRequested, setSettingsRequested] = useState(false)
+  const onSettingsOpened = useCallback(() => setSettingsRequested(false), [])
   const [display, setDisplay] = useState(loadPreferences)
   const [storage, setStorage] = useState<DesktopStorageSettings>()
   const sessions = useRef(new Map<string, ProjectSession>())
@@ -605,6 +569,12 @@ function App() {
     renderLocalVersion()
   }, [])
   useLayoutEffect(() => { activeSpace.current = opened?.catalog.activeId }, [opened?.catalog.activeId])
+
+  const settle = useCallback(async () => {
+    await relocation.current?.catch(() => undefined)
+    await Promise.all(loadingSessions.current.values())
+    await Promise.all([...sessions.current.values()].map(session => session.settle()))
+  }, [])
 
   useEffect(() => {
     const hasUnsavedChanges = () => [...sessions.current.values()].some(session => session.snapshot().saveStatus !== 'saved')
@@ -626,13 +596,41 @@ function App() {
         document.removeEventListener('visibilitychange', flushHidden)
       }
     }
+    const currentWindow = getCurrentWindow()
+    if (isMacDesktop) {
+      let live = true
+      let preparing = false
+      const subscriptions = [
+        currentWindow.listen('motion-save-before-close', async () => {
+          if (preparing) return
+          preparing = true
+          const saved = await settle().then(() => true, () => false)
+          if (!live) return
+          setCloseError(!saved)
+          await invoke('complete_macos_close', { saved }).catch(() => { if (live) setCloseError(true) })
+          preparing = false
+        }),
+        currentWindow.listen('motion-open-settings', () => { if (live) setSettingsRequested(true) }),
+      ]
+      void Promise.all(subscriptions).then(async () => {
+        if (!live) return
+        const openSettings = await invoke<boolean>('macos_window_ready')
+        if (!live) return
+        if (openSettings) setSettingsRequested(true)
+        setDesktopReady(true)
+      }).catch(() => { if (live) setLoadError(t('无法连接 Motion 菜单栏，请重试')) })
+      return () => {
+        live = false
+        for (const subscription of subscriptions) void subscription.then(release => release(), () => undefined)
+      }
+    }
+
     let closing = false
-    const unlisten = getCurrentWindow().onCloseRequested(async event => {
+    const unlisten = currentWindow.onCloseRequested(async event => {
       if (closing) { event.preventDefault(); return }
       closing = true
       try {
-        await relocation.current?.catch(() => undefined)
-        await Promise.all([...sessions.current.values()].map(session => session.settle()))
+        await settle()
       } catch {
         event.preventDefault()
         setCloseError(true)
@@ -641,7 +639,7 @@ function App() {
     })
     void unlisten.catch(() => undefined)
     return () => { void unlisten.then(release => release(), () => undefined) }
-  }, [])
+  }, [settle])
 
   const getSession = useCallback(async (id: string) => {
     const existing = sessions.current.get(id)
@@ -669,11 +667,11 @@ function App() {
       if (expected) {
         const session = await getSession(space.id)
         await session.commit(latest => {
-          if (latest !== expected.workspace) throw new Error('本机页面在同步期间发生了变化，请重试')
+          if (latest !== expected.workspace) throw new Error(t('本机页面在同步期间发生了变化，请重试'))
           return workspace
         }, true)
       } else {
-        if ((await loadSpaces()).spaces.some(item => item.id === space.id)) throw new Error('该空间已在本机创建，请重试')
+        if ((await loadSpaces()).spaces.some(item => item.id === space.id)) throw new Error(t('该空间已在本机创建，请重试'))
         await saveWorkspace(space.id, workspace)
       }
       const catalog = await saveSyncedSpace(space, expected?.space)
@@ -681,8 +679,19 @@ function App() {
     },
   }), [getSession])
   const cloud = useCloudSync(repository, !!opened, localVersion)
+  const softwareUpdate = useSoftwareUpdate(!!opened, async install => {
+    if (changing.current) throw new Error(t('正在更新项目空间，请稍后重试'))
+    changing.current = true
+    try {
+      await cloud.changeLocalSpaces(async () => {
+        await settle()
+        await install()
+      })
+    } finally { changing.current = false }
+  })
 
   useEffect(() => {
+    if (!desktopReady) return
     let live = true
     async function start() {
       if (isDesktop) {
@@ -705,7 +714,7 @@ function App() {
     }
     void start().catch(error => { if (live) setLoadError(error instanceof Error ? error.message : String(error)) })
     return () => { live = false }
-  }, [getSession])
+  }, [desktopReady, getSession])
 
   const activate = useCallback(async (space: ProjectSpace, create = false, entry?: TabAction) => {
     if (!opened || changing.current || space.id === opened.catalog.activeId) return false
@@ -753,11 +762,12 @@ function App() {
 
   if (!opened) return <div className="startup">
     <img src={`${import.meta.env.BASE_URL}motion.svg`} alt="" />
-    <strong>{loadError ? '无法打开资料库' : '正在打开资料库…'}</strong>
-    {loadError && <><p>{loadError}</p><button className="soft-button" onClick={() => window.location.reload()}>重试</button></>}
+    <strong>{loadError ? t('无法打开资料库') : t('正在打开资料库…')}</strong>
+    {loadError && <><p>{t(loadError)}</p><button className="soft-button" onClick={() => window.location.reload()}>{t('重试')}</button></>}
   </div>
 
-  return <><WorkspaceView key={opened.catalog.activeId} {...opened} switching={switching} cloud={cloud}
+  return <><WorkspaceView key={opened.catalog.activeId} {...opened} switching={switching} cloud={cloud} checkForUpdates={softwareUpdate.check}
+    settingsRequested={settingsRequested} onSettingsOpened={onSettingsOpened}
     loadSpace={loadSpace} display={display} storage={storage}
     persistDisplay={async value => {
       if (isDesktop) {
@@ -767,7 +777,7 @@ function App() {
       setDisplay(value)
     }}
     moveStorage={async directory => {
-      if (changing.current) throw new Error('正在更新项目空间，请稍后重试')
+      if (changing.current) throw new Error(t('正在更新项目空间，请稍后重试'))
       changing.current = true
       const operation = cloud.changeLocalSpaces(async () => {
         await Promise.all(loadingSessions.current.values())
@@ -780,7 +790,7 @@ function App() {
     }}
     moveToSpace={async (pageId, parentId, targetSpaceId) => {
       if (changing.current || !opened.catalog.spaces.some(space => space.id === targetSpaceId && space.id !== opened.catalog.activeId)) {
-        throw new Error('目标空间不可用，请重试')
+        throw new Error(t('目标空间不可用，请重试'))
       }
       changing.current = true
       try {
@@ -795,12 +805,12 @@ function App() {
         if (space.id === opened.catalog.activeId) continue
         const target = await getSession(space.id).catch(() => undefined)
         if (!target || !accessiblePages(target.snapshot().workspace.pages).some(page => page.id === id)) continue
-        if (changing.current || activeSpace.current !== opened.catalog.activeId) throw new Error('正在切换项目空间')
+        if (changing.current || activeSpace.current !== opened.catalog.activeId) throw new Error(t('正在切换项目空间'))
         if (!foreground) {
           target.tabs = updateTabs(target.tabs ?? initialTabs(null), { type: 'open', tab: makeTab(id), foreground: false })
         } else {
           const entry: TabAction = newTab ? { type: 'open', tab: makeTab(id), foreground: true } : { type: 'follow', pageId: id }
-          if (!await activate(space, false, entry)) throw new Error('正在切换项目空间')
+          if (!await activate(space, false, entry)) throw new Error(t('正在切换项目空间'))
         }
         return space.name
       }
@@ -809,10 +819,12 @@ function App() {
       const space = opened.catalog.spaces.find(candidate => candidate.id === id)
       if (space) await activate(space)
     }}
-    createSpace={async name => { await activate({ id: key(), name }, true) }}
+    createSpace={async details => {
+      if (!await activate({ id: key(), ...details }, true)) throw new Error(t('正在更新项目空间，请稍后重试'))
+    }}
     deleteSpace={async id => {
-      if (id === defaultSpaceId) throw new Error('默认空间无法删除')
-      if (changing.current) throw new Error('正在更新项目空间，请稍后重试')
+      if (id === defaultSpaceId) throw new Error(t('默认空间无法删除'))
+      if (changing.current) throw new Error(t('正在更新项目空间，请稍后重试'))
       changing.current = true
       setSwitching(true)
       try {
@@ -832,14 +844,21 @@ function App() {
         })
       } finally { changing.current = false; setSwitching(false) }
     }}
-    changeSpaceIcon={async icon => {
-      const { spaces } = await saveSpaceIcon(opened.catalog.activeId, icon)
-      markLocalChange()
-      setOpened(current => current && { ...current, catalog: { ...current.catalog, spaces } })
+    editSpace={async (id, details) => {
+      if (changing.current) throw new Error(t('正在更新项目空间，请稍后重试'))
+      changing.current = true
+      try {
+        await cloud.changeLocalSpaces(async () => {
+          const { spaces } = await saveSpaceDetails(id, details)
+          setOpened(current => current && { ...current, catalog: { ...current.catalog, spaces } })
+          markLocalChange()
+        })
+      } finally { changing.current = false }
     }} />
+    {softwareUpdate.panel}
     {closeError && <div className="toast toast-error" role="alert">
-      <span>有修改还没保存。请重试保存后再关闭。</span>
-      <button type="button" className="icon-button" aria-label="关闭通知" onClick={() => setCloseError(false)}><X size={15} /></button>
+      <span>{t('有修改还没保存。请重试保存后再关闭。')}</span>
+      <button type="button" className="icon-button" aria-label={t('关闭通知')} onClick={() => setCloseError(false)}><X size={15} /></button>
     </div>}
   </>
 }

@@ -1,9 +1,10 @@
+use crate::s3;
 use hmac::{Hmac, Mac};
 use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
-use reqwest::{Client, Method, Response};
+use reqwest::{Client, Method, Response, Url};
 use serde::{Deserialize, Serialize};
-use sha1::{Digest as Sha1Digest, Sha1};
-use sha2::{Digest as Sha256Digest, Sha256};
+use sha1::{Digest, Sha1};
+use sha2::Sha256;
 use std::{
     collections::BTreeMap,
     fmt::Write,
@@ -22,9 +23,23 @@ const URL_BYTES: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'.')
     .remove(b'~');
 
+#[derive(Clone, Copy, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StorageProvider {
+    #[default]
+    Cos,
+    S3,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CosConfig {
+pub struct StorageConfig {
+    #[serde(default)]
+    provider: StorageProvider,
+    #[serde(default)]
+    endpoint: String,
+    #[serde(default)]
+    path_style: bool,
     bucket: String,
     region: String,
     prefix: String,
@@ -32,28 +47,55 @@ pub struct CosConfig {
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CosProfile {
+pub struct StorageProfile {
     #[serde(flatten)]
-    config: CosConfig,
+    config: StorageConfig,
     secret_id: String,
     secret_key: String,
     token: String,
 }
 
-pub struct CosState {
-    settings: Mutex<Option<CosProfile>>,
+#[derive(Default)]
+struct Profiles {
+    active: Option<StorageProvider>,
+    profiles: BTreeMap<StorageProvider, StorageProfile>,
+}
+
+#[derive(Serialize)]
+pub struct StorageConnections {
+    active: Option<StorageProvider>,
+    cos: Option<StorageConfig>,
+    s3: Option<StorageConfig>,
+}
+
+impl Profiles {
+    fn connections(&self) -> StorageConnections {
+        let config = |provider| {
+            self.profiles
+                .get(&provider)
+                .map(|profile| profile.config.clone())
+        };
+        StorageConnections {
+            active: self.active,
+            cos: config(StorageProvider::Cos),
+            s3: config(StorageProvider::S3),
+        }
+    }
+}
+
+pub struct StorageState {
+    settings: Mutex<Profiles>,
     client: Result<Client, String>,
 }
 
-impl CosState {
+impl StorageState {
     pub fn new() -> Self {
         let client = Client::builder()
-            .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(12))
             .timeout(Duration::from_secs(300))
             .build()
-            .map_err(|_| "无法初始化 COS 网络客户端".into());
+            .map_err(|_| "无法初始化对象存储网络客户端".into());
         Self {
             settings: Mutex::default(),
             client,
@@ -64,27 +106,60 @@ impl CosState {
         self.client.as_ref().map_err(Clone::clone)
     }
 
-    fn configured(&self) -> Result<std::sync::MutexGuard<'_, Option<CosProfile>>, String> {
-        self.settings.lock().map_err(|_| "无法读取 COS 配置".into())
+    fn configured(&self) -> Result<std::sync::MutexGuard<'_, Profiles>, String> {
+        self.settings
+            .lock()
+            .map_err(|_| "无法读取云同步配置".into())
     }
 
-    fn profile(&self, target: &str) -> Result<CosProfile, String> {
+    fn profile(&self, target: &str) -> Result<StorageProfile, String> {
         let state = self.configured()?;
-        let profile = state.as_ref().ok_or("请先配置腾讯云 COS")?;
+        let profile = state
+            .active
+            .and_then(|provider| state.profiles.get(&provider))
+            .ok_or("请先配置云同步")?;
         if profile.config.target() != target {
-            return Err("COS 配置已更改，请重新操作".into());
+            return Err("云同步配置已更改，请重新操作".into());
         }
         Ok(profile.clone())
     }
 }
 
-impl CosConfig {
-    fn host(&self) -> String {
+impl StorageConfig {
+    fn cos_host(&self) -> String {
         format!("{}.cos.{}.myqcloud.com", self.bucket, self.region)
     }
 
     fn target(&self) -> String {
-        format!("{}/{}/{}", self.bucket, self.region, self.prefix)
+        match self.provider {
+            StorageProvider::Cos => format!("{}/{}/{}", self.bucket, self.region, self.prefix),
+            StorageProvider::S3 => format!(
+                "s3:{}",
+                serde_json::json!([
+                    self.endpoint,
+                    self.bucket,
+                    self.region,
+                    self.prefix,
+                    self.path_style
+                ])
+            ),
+        }
+    }
+
+    fn same_credential_destination(&self, saved: &Self) -> bool {
+        self.provider == saved.provider
+            && (self.provider == StorageProvider::Cos
+                || (self.endpoint == saved.endpoint
+                    && self.path_style == saved.path_style
+                    && (self.path_style || self.bucket == saved.bucket)))
+    }
+
+    fn listing_query(&self, prefix: String, max_keys: &str) -> BTreeMap<&'static str, String> {
+        let mut query = BTreeMap::from([("prefix", prefix), ("max-keys", max_keys.into())]);
+        if self.provider == StorageProvider::S3 {
+            query.insert("list-type", "2".into());
+        }
+        query
     }
 }
 
@@ -98,18 +173,28 @@ fn host_label(value: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
-impl CosProfile {
+impl StorageProfile {
     fn validate(&self) -> Result<(), String> {
         let config = &self.config;
-        if !host_label(&config.bucket)
-            || !config.bucket.rsplit_once('-').is_some_and(|(name, appid)| {
-                host_label(name) && !appid.is_empty() && appid.bytes().all(|c| c.is_ascii_digit())
-            })
+        if config.provider == StorageProvider::Cos
+            && (!host_label(&config.bucket)
+                || !config.bucket.rsplit_once('-').is_some_and(|(name, appid)| {
+                    host_label(name)
+                        && !appid.is_empty()
+                        && appid.bytes().all(|c| c.is_ascii_digit())
+                }))
         {
             return Err("存储桶名称需要包含 APPID，例如 my-bucket-1250000000".into());
         }
+        if config.provider == StorageProvider::S3
+            && (!(3..=63).contains(&config.bucket.len())
+                || !config.bucket.split('.').all(host_label)
+                || config.bucket.parse::<std::net::Ipv4Addr>().is_ok())
+        {
+            return Err("请填写有效的 S3 存储桶名称".into());
+        }
         if !host_label(&config.region) {
-            return Err("请填写地域代码，例如 ap-guangzhou".into());
+            return Err("请填写有效的地域代码".into());
         }
         if config.prefix.len() > 180
             || !config.prefix.split('/').all(|part| {
@@ -125,84 +210,136 @@ impl CosProfile {
         }
         if self.secret_id.is_empty()
             || self.secret_id.len() > 128
-            || !self.secret_id.bytes().all(|c| c.is_ascii_alphanumeric())
+            || !self.secret_id.bytes().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || (config.provider == StorageProvider::S3 && b"-_.".contains(&c))
+            })
             || self.secret_key.is_empty()
             || self.secret_key.len() > 256
             || self.secret_key.bytes().any(|c| !c.is_ascii_graphic())
             || self.token.len() > 16384
             || self.token.bytes().any(|c| !c.is_ascii_graphic())
         {
-            return Err("请检查 SecretId、SecretKey 和临时令牌".into());
+            return Err("请检查访问密钥和临时令牌".into());
         }
         Ok(())
     }
 }
 
 #[tauri::command]
-pub fn cos_config(state: State<'_, CosState>) -> Result<Option<CosConfig>, String> {
-    Ok(state
-        .configured()?
-        .as_ref()
-        .map(|profile| profile.config.clone()))
+pub fn storage_connections(state: State<'_, StorageState>) -> Result<StorageConnections, String> {
+    Ok(state.configured()?.connections())
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CosSecrets {
+pub struct StorageSecrets {
     secret_id: String,
     secret_key: String,
 }
 
 #[tauri::command]
-pub fn cos_reveal_secrets(
-    state: State<'_, CosState>,
+pub fn storage_reveal_secrets(
+    state: State<'_, StorageState>,
+    provider: StorageProvider,
     target: String,
-) -> Result<CosSecrets, String> {
-    let profile = state.profile(&target)?;
-    Ok(CosSecrets {
-        secret_id: profile.secret_id,
-        secret_key: profile.secret_key,
+) -> Result<StorageSecrets, String> {
+    let profiles = state.configured()?;
+    let profile = profiles
+        .profiles
+        .get(&provider)
+        .filter(|profile| profile.config.target() == target)
+        .ok_or("云同步配置已更改，请重新操作")?;
+    Ok(StorageSecrets {
+        secret_id: profile.secret_id.clone(),
+        secret_key: profile.secret_key.clone(),
     })
 }
 
-#[tauri::command]
-pub fn cos_save_config(
-    state: State<'_, CosState>,
-    mut profile: CosProfile,
-) -> Result<CosConfig, String> {
-    let mut state = state.configured()?;
+fn prepare_profile(
+    profiles: &Profiles,
+    mut profile: StorageProfile,
+) -> Result<StorageProfile, String> {
     profile.config.bucket = profile.config.bucket.trim().to_owned();
     profile.config.region = profile.config.region.trim().to_owned();
     profile.config.prefix = profile.config.prefix.trim().trim_matches('/').to_owned();
     if profile.config.prefix.is_empty() {
         profile.config.prefix = "motion".into();
     }
+    if profile.config.provider == StorageProvider::S3 {
+        profile.config.endpoint =
+            s3::endpoint(&profile.config.endpoint, profile.config.path_style)?;
+        if profile.config.region.is_empty() {
+            profile.config.region = "us-east-1".into();
+        }
+    } else {
+        profile.config.endpoint.clear();
+        profile.config.path_style = false;
+    }
     profile.secret_id = profile.secret_id.trim().to_owned();
     profile.secret_key = profile.secret_key.trim().to_owned();
     profile.token = profile.token.trim().to_owned();
     if profile.secret_id.is_empty() && profile.secret_key.is_empty() && profile.token.is_empty() {
-        let current = state.as_ref().ok_or("请填写 COS 访问密钥")?;
+        let current = profiles
+            .profiles
+            .get(&profile.config.provider)
+            .filter(|saved| profile.config.same_credential_destination(&saved.config))
+            .ok_or("请填写此连接的访问密钥")?;
         profile.secret_id = current.secret_id.clone();
         profile.secret_key = current.secret_key.clone();
         profile.token = current.token.clone();
     }
     profile.validate()?;
-    let config = profile.config.clone();
-    *state = Some(profile);
-    Ok(config)
+    Ok(profile)
 }
 
 #[tauri::command]
-pub fn cos_disconnect(state: State<'_, CosState>) -> Result<(), String> {
-    *state.configured()? = None;
+pub fn storage_save_config(
+    state: State<'_, StorageState>,
+    profile: StorageProfile,
+) -> Result<StorageConnections, String> {
+    let mut profiles = state.configured()?;
+    let profile = prepare_profile(&profiles, profile)?;
+    let provider = profile.config.provider;
+    profiles.profiles.insert(provider, profile);
+    profiles.active = Some(provider);
+    Ok(profiles.connections())
+}
+
+#[tauri::command]
+pub fn storage_disconnect(
+    state: State<'_, StorageState>,
+    provider: StorageProvider,
+) -> Result<StorageConnections, String> {
+    let mut profiles = state.configured()?;
+    profiles.profiles.remove(&provider);
+    if profiles.active == Some(provider) {
+        profiles.active = None;
+    }
+    Ok(profiles.connections())
+}
+
+#[tauri::command]
+pub async fn storage_check_config(
+    state: State<'_, StorageState>,
+    profile: StorageProfile,
+) -> Result<(), String> {
+    let profile = {
+        let profiles = state.configured()?;
+        prepare_profile(&profiles, profile)?
+    };
+    let query = profile
+        .config
+        .listing_query(sync_key(&profile.config.prefix, ""), "1");
+    read_listing(state.client()?, &profile, query).await?;
     Ok(())
 }
 
-fn encoded(value: &str) -> String {
+pub(super) fn encoded(value: &str) -> String {
     utf8_percent_encode(value, URL_BYTES).to_string()
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     let mut result = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         let _ = write!(result, "{byte:02x}");
@@ -227,7 +364,7 @@ fn canonical_pairs(values: &BTreeMap<&str, String>) -> (String, String) {
 }
 
 fn authorization(
-    profile: &CosProfile,
+    profile: &StorageProfile,
     method: &Method,
     path: &str,
     query: &BTreeMap<&str, String>,
@@ -250,26 +387,26 @@ fn authorization(
 
 fn network_error(error: reqwest::Error) -> String {
     if error.is_timeout() {
-        "COS 请求超时，请重试".into()
+        "云存储请求超时，请重试".into()
     } else {
-        "无法连接 COS，请检查网络、地域和存储桶".into()
+        "无法连接云存储，请检查网络、端点、地域和存储桶".into()
     }
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct CosErrorBody {
+struct StorageErrorBody {
     code: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CosRequestError {
+pub struct StorageRequestError {
     message: String,
     object_missing: bool,
 }
 
-impl From<String> for CosRequestError {
+impl From<String> for StorageRequestError {
     fn from(message: String) -> Self {
         Self {
             message,
@@ -278,64 +415,91 @@ impl From<String> for CosRequestError {
     }
 }
 
-impl From<CosRequestError> for String {
-    fn from(error: CosRequestError) -> Self {
+impl From<StorageRequestError> for String {
+    fn from(error: StorageRequestError) -> Self {
         error.message
     }
 }
 
-fn missing_response(body: &[u8], object_request: bool) -> CosRequestError {
+fn missing_response(body: &[u8], object_request: bool) -> StorageRequestError {
     let code = std::str::from_utf8(body)
         .ok()
-        .and_then(|xml| quick_xml::de::from_str::<CosErrorBody>(xml).ok());
+        .and_then(|xml| quick_xml::de::from_str::<StorageErrorBody>(xml).ok());
     match code.as_ref().map(|error| error.code.as_str()) {
-        Some("NoSuchKey") if object_request => CosRequestError {
-            message: "COS 对象不存在（HTTP 404）".into(),
+        Some("NoSuchKey") if object_request => StorageRequestError {
+            message: "云端对象不存在（HTTP 404）".into(),
             object_missing: true,
         },
         Some("NoSuchBucket") => {
-            String::from("COS 存储桶不存在（HTTP 404），请核对桶名和地域").into()
+            String::from("云端存储桶不存在（HTTP 404），请核对桶名、端点和地域").into()
         }
-        _ => String::from("COS 请求的资源不存在（HTTP 404）").into(),
+        _ => String::from("云端请求的资源不存在（HTTP 404）").into(),
     }
 }
 
 async fn send(
     client: &Client,
-    profile: &CosProfile,
+    profile: &StorageProfile,
     method: Method,
     key: Option<&str>,
     query: BTreeMap<&str, String>,
     payload: Option<(&str, Vec<u8>)>,
-) -> Result<Response, CosRequestError> {
-    let host = profile.config.host();
-    let path = key
-        .map(|key| format!("/{key}"))
-        .unwrap_or_else(|| "/".into());
-    let url_path = path.split('/').map(encoded).collect::<Vec<_>>().join("/");
+) -> Result<Response, StorageRequestError> {
     let (_, query_string) = canonical_pairs(&query);
-    let suffix = if query_string.is_empty() {
-        String::new()
-    } else {
-        format!("?{query_string}")
+    let (url, auth, headers) = match profile.config.provider {
+        StorageProvider::Cos => {
+            let host = profile.config.cos_host();
+            let path = key.map_or_else(|| "/".into(), |key| format!("/{key}"));
+            let url_path = path.split('/').map(encoded).collect::<Vec<_>>().join("/");
+            let mut url = Url::parse(&format!("https://{host}{url_path}"))
+                .map_err(|_| "COS 请求地址无效".to_owned())?;
+            url.set_query((!query_string.is_empty()).then_some(&query_string));
+            let mut headers = BTreeMap::from([("host", host)]);
+            if let Some((content_type, bytes)) = &payload {
+                headers.insert("content-type", (*content_type).to_owned());
+                headers.insert("x-cos-meta-sha256", hex(&Sha256::digest(bytes)));
+            }
+            if !profile.token.is_empty() {
+                headers.insert("x-cos-security-token", profile.token.clone());
+            }
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| String::from("系统时间无效"))?
+                .as_secs();
+            let auth = authorization(profile, &method, &path, &query, &headers, now);
+            (url, auth, headers)
+        }
+        StorageProvider::S3 => {
+            let config = &profile.config;
+            let url = s3::request_url(
+                &config.endpoint,
+                &config.bucket,
+                config.path_style,
+                key,
+                &query_string,
+            )?;
+            let mut headers = s3::headers(
+                &url,
+                payload.as_ref().map_or(&[], |(_, bytes)| bytes.as_slice()),
+                &profile.token,
+                time::OffsetDateTime::now_utc(),
+            );
+            if let Some((content_type, _)) = &payload {
+                headers.insert("content-type", (*content_type).to_owned());
+            }
+            let auth = s3::authorization(
+                &method,
+                &url,
+                &headers,
+                &config.region,
+                &profile.secret_id,
+                &profile.secret_key,
+            );
+            (url, auth, headers)
+        }
     };
-    let mut headers = BTreeMap::from([("host", host.clone())]);
-    if let Some((content_type, bytes)) = &payload {
-        headers.insert("content-type", (*content_type).to_owned());
-        headers.insert("x-cos-meta-sha256", hex(&Sha256::digest(bytes)));
-    }
-    if !profile.token.is_empty() {
-        headers.insert("x-cos-security-token", profile.token.clone());
-    }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| String::from("系统时间无效"))?
-        .as_secs();
-    let auth = authorization(profile, &method, &path, &query, &headers, now);
     let is_head = method == Method::HEAD;
-    let mut request = client
-        .request(method, format!("https://{host}{url_path}{suffix}"))
-        .header("authorization", auth);
+    let mut request = client.request(method, url).header("authorization", auth);
     for (key, value) in headers {
         request = request.header(key, value);
     }
@@ -355,7 +519,7 @@ async fn send(
         401 | 403 => "。请检查密钥、临时令牌有效期以及访问权限",
         _ => "，请确认配置或稍后重试",
     };
-    Err(format!("COS 请求失败（HTTP {}）{hint}", status.as_u16()).into())
+    Err(format!("云存储请求失败（HTTP {}）{hint}", status.as_u16()).into())
 }
 
 async fn collect(mut response: Response, limit: usize) -> Result<Vec<u8>, String> {
@@ -363,12 +527,12 @@ async fn collect(mut response: Response, limit: usize) -> Result<Vec<u8>, String
         .content_length()
         .is_some_and(|value| value > limit as u64)
     {
-        return Err("COS 对象超过可读取大小".into());
+        return Err("云端对象超过可读取大小".into());
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(network_error)? {
         if body.len() + chunk.len() > limit {
-            return Err("COS 对象超过可读取大小".into());
+            return Err("云端对象超过可读取大小".into());
         }
         body.extend_from_slice(&chunk);
     }
@@ -446,6 +610,7 @@ struct ListObjects {
     #[serde(default)]
     is_truncated: bool,
     next_marker: Option<String>,
+    next_continuation_token: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -454,9 +619,37 @@ pub struct SyncListPage {
     next: Option<String>,
 }
 
+async fn read_listing(
+    client: &Client,
+    profile: &StorageProfile,
+    query: BTreeMap<&str, String>,
+) -> Result<ListObjects, String> {
+    let response = send(client, profile, Method::GET, None, query, None).await?;
+    let bytes = collect(response, 1024 * 1024).await?;
+    let xml = std::str::from_utf8(&bytes).map_err(|_| "云同步列表格式无效")?;
+    parse_listing(xml)
+}
+
+fn parse_listing(xml: &str) -> Result<ListObjects, String> {
+    let mut reader = quick_xml::Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    loop {
+        match reader.read_event() {
+            Ok(quick_xml::events::Event::Start(tag) | quick_xml::events::Event::Empty(tag))
+                if tag.local_name().as_ref() == "ListBucketResult" =>
+            {
+                break
+            }
+            Ok(quick_xml::events::Event::Decl(_) | quick_xml::events::Event::Comment(_)) => {}
+            _ => return Err("端点未返回有效的对象存储列表".into()),
+        }
+    }
+    quick_xml::de::from_str(xml).map_err(|_| "无法读取云同步列表".into())
+}
+
 #[tauri::command]
-pub async fn cos_sync_list(
-    state: State<'_, CosState>,
+pub async fn storage_sync_list(
+    state: State<'_, StorageState>,
     target: String,
     space: Option<String>,
     marker: Option<String>,
@@ -468,22 +661,42 @@ pub async fn cos_sync_list(
         Some(_) => return Err("项目空间 ID 无效".into()),
         None => root.clone(),
     };
-    let mut query = BTreeMap::from([("max-keys", "100".into()), ("prefix", prefix.clone())]);
+    let is_s3 = profile.config.provider == StorageProvider::S3;
+    let mut query = profile.config.listing_query(prefix.clone(), "100");
     if space.is_none() {
         query.insert("delimiter", "/".into());
     }
     if let Some(value) = marker {
-        if value.len() > 1024 || !value.starts_with(&prefix) || value.chars().any(char::is_control)
-        {
+        let valid = !value.is_empty()
+            && !value.chars().any(char::is_control)
+            && if is_s3 {
+                value.len() <= 8192
+            } else {
+                value.len() <= 1024 && value.starts_with(&prefix)
+            };
+        if !valid {
             return Err("同步列表位置无效".into());
         }
-        query.insert("marker", value);
+        query.insert(
+            if is_s3 {
+                "continuation-token"
+            } else {
+                "marker"
+            },
+            value,
+        );
     }
-    let response = send(state.client()?, &profile, Method::GET, None, query, None).await?;
-    let bytes = collect(response, 1024 * 1024).await?;
-    let xml = std::str::from_utf8(&bytes).map_err(|_| "COS 同步列表格式无效")?;
-    let listing: ListObjects = quick_xml::de::from_str(xml).map_err(|_| "无法读取 COS 同步列表")?;
-    let next = if listing.is_truncated {
+    let listing = read_listing(state.client()?, &profile, query).await?;
+    let next = if !listing.is_truncated {
+        None
+    } else if is_s3 {
+        Some(
+            listing
+                .next_continuation_token
+                .filter(|value| !value.is_empty())
+                .ok_or("S3 同步列表缺少分页令牌")?,
+        )
+    } else {
         Some(
             listing
                 .next_marker
@@ -499,8 +712,6 @@ pub async fn cos_sync_list(
                 })
                 .ok_or("COS 同步列表缺少分页位置")?,
         )
-    } else {
-        None
     };
     let items = if space.is_some() {
         listing
@@ -526,8 +737,8 @@ pub async fn cos_sync_list(
 }
 
 #[tauri::command]
-pub async fn cos_sync_has_asset(
-    state: State<'_, CosState>,
+pub async fn storage_sync_has_asset(
+    state: State<'_, StorageState>,
     target: String,
     key: String,
 ) -> Result<bool, String> {
@@ -549,11 +760,11 @@ pub async fn cos_sync_has_asset(
 }
 
 #[tauri::command]
-pub async fn cos_sync_get(
-    state: State<'_, CosState>,
+pub async fn storage_sync_get(
+    state: State<'_, StorageState>,
     target: String,
     key: String,
-) -> Result<IpcResponse, CosRequestError> {
+) -> Result<IpcResponse, StorageRequestError> {
     let expected = blob_hash(&key);
     let head = head_key(&key);
     if expected.is_none() && !head {
@@ -572,7 +783,7 @@ pub async fn cos_sync_get(
     .await?;
     let bytes = collect(response, if head { 128 * 1024 } else { LIMIT }).await?;
     if expected.is_some_and(|id| id != hex(&Sha256::digest(&bytes))) {
-        return Err(String::from("COS 同步对象校验失败").into());
+        return Err(String::from("云端同步对象校验失败").into());
     }
     Ok(IpcResponse::new(bytes))
 }
@@ -582,18 +793,21 @@ fn request_header<'a>(request: &'a Request<'_>, key: &str) -> Result<&'a str, St
         .headers()
         .get(key)
         .and_then(|header| header.to_str().ok())
-        .ok_or_else(|| "COS 同步参数无效".into())
+        .ok_or_else(|| "云同步参数无效".into())
 }
 
 #[tauri::command]
-pub async fn cos_sync_put(state: State<'_, CosState>, request: Request<'_>) -> Result<(), String> {
+pub async fn storage_sync_put(
+    state: State<'_, StorageState>,
+    request: Request<'_>,
+) -> Result<(), String> {
     let target = request_header(&request, "x-motion-target")?;
     let header = request_header(&request, "x-motion-key")?;
     let key = percent_decode_str(header)
         .decode_utf8()
-        .map_err(|_| "COS 同步参数无效")?;
+        .map_err(|_| "云同步参数无效")?;
     let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("COS 同步数据无效".into());
+        return Err("云同步数据无效".into());
     };
     let head = head_key(&key);
     let expected = blob_hash(&key);
@@ -627,6 +841,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_s3_pages_and_rejects_non_s3_success_responses() {
+        let listing = parse_listing(concat!(
+            r#"<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">"#,
+            "<IsTruncated>true</IsTruncated><NextContinuationToken>next+/=</NextContinuationToken>",
+            "<CommonPrefixes><Prefix>motion/default/</Prefix></CommonPrefixes></ListBucketResult>",
+        )).unwrap();
+        assert!(listing.is_truncated);
+        assert_eq!(listing.next_continuation_token.as_deref(), Some("next+/="));
+        assert_eq!(listing.prefixes[0].prefix, "motion/default/");
+        assert!(parse_listing("<html><title>Storage dashboard</title></html>").is_err());
+    }
+
+    #[test]
     fn distinguishes_missing_objects_from_missing_buckets() {
         assert!(missing_response(b"<Error><Code>NoSuchKey</Code></Error>", true).object_missing);
         assert!(!missing_response(b"<Error><Code>NoSuchKey</Code></Error>", false).object_missing);
@@ -638,8 +865,11 @@ mod tests {
 
     #[test]
     fn signs_the_sorted_cos_list_query() {
-        let profile = CosProfile {
-            config: CosConfig {
+        let profile = StorageProfile {
+            config: StorageConfig {
+                provider: StorageProvider::Cos,
+                endpoint: String::new(),
+                path_style: false,
                 bucket: "sample-1250000000".into(),
                 region: "ap-guangzhou".into(),
                 prefix: "motion".into(),
@@ -653,7 +883,7 @@ mod tests {
             ("delimiter", "/".into()),
             ("max-keys", "100".into()),
         ]);
-        let headers = BTreeMap::from([("host", profile.config.host())]);
+        let headers = BTreeMap::from([("host", profile.config.cos_host())]);
         assert_eq!(
             canonical_pairs(&query).1,
             "delimiter=%2F&max-keys=100&prefix=motion%2F"

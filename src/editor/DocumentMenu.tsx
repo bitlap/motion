@@ -1,9 +1,12 @@
+import { useTranslation, getLocale } from '../i18n'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRightToLine, ChevronRight, Copy, Ellipsis, FilePlus2, Image, ListTree, Maximize2, Search, Trash2, Type } from 'lucide-react'
+import { ArrowRightToLine, ChevronRight, Copy, Ellipsis, FilePlus2, Image, Link2, ListTree, Maximize2, Search, Trash2, Type } from 'lucide-react'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import { pageRevision, type Block, type Page, type PageFont } from '../data/model'
+import { pageOutlineSide, pageRevision, titleOf, type Block, type OutlineSide, type Page, type PageAppearance, type PageFont } from '../data/model'
+import { PageGlyph } from '../ui/primitives'
+import type { OpenPage } from '../workspace/tabs'
 
 const fonts: { id: PageFont; label: string }[] = [
   { id: 'sans', label: '默认' },
@@ -12,13 +15,20 @@ const fonts: { id: PageFont; label: string }[] = [
 ]
 export const documentFont = (font?: PageFont) => font === 'serif' || font === 'mono' ? font : 'sans'
 
+const outlineOptions: { id: OutlineSide | 'none'; label: string }[] = [
+  { id: 'left', label: '左侧' },
+  { id: 'right', label: '右侧' },
+  { id: 'none', label: '无' },
+]
+
 type DocumentActions = {
-  page: Page; outline: boolean
-  setAppearance: (value: Pick<Page, 'font' | 'fullWidth' | 'showOutline'>) => void
+  page: Page; pages: Page[]; outline: boolean; navigate: OpenPage
+  setAppearance: (value: PageAppearance) => void
   toggleCover: () => void; addChild: () => void; duplicate: () => void; move?: () => void; trash?: () => void
 }
 
 export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { open: boolean; setOpen: (value: boolean) => void }) {
+  const t = useTranslation()
   const anchor = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const id = useId()
@@ -47,41 +57,43 @@ export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { 
       setOpen(false)
     }
   }}>
-    <button ref={trigger} type="button" className="icon-button" title="页面操作" aria-expanded={open} aria-controls={open ? id : undefined}
+    <button ref={trigger} type="button" className="icon-button" title={t('页面操作')} aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => setOpen(!open)}><Ellipsis size={20} /></button>
     {open && <DocumentActionsPanel id={id} run={run} {...actions} />}
   </div>
 }
 
-function DocumentActionsPanel({ id, run, page, outline, setAppearance, toggleCover, addChild, duplicate, move, trash }: DocumentActions & {
+function DocumentActionsPanel({ id, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash }: DocumentActions & {
   id: string; run: (action: () => void) => void
 }) {
+  const t = useTranslation()
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const filter = query.trim().toLocaleLowerCase()
-  const matches = (label: string) => label.toLocaleLowerCase().includes(filter)
-  const fontMatch = matches('外观与布局 字体 默认 无衬线 衬线 等宽')
-  const widthMatch = !page.database && matches('外观与布局 全宽 宽度')
-  const outlineMatch = !page.database && matches('外观与布局 显示目录 大纲')
-  const coverMatch = matches('外观与布局 添加封面 移除封面')
+  const matches = (label: string) => (label + ' ' + t(label)).toLocaleLowerCase().includes(filter)
+  const fontMatch = matches(t('外观与布局 字体 默认 无衬线 衬线 等宽'))
+  const widthMatch = !page.database && matches(t('外观与布局 全宽 宽度'))
+  const outlineMatch = !page.database && matches(t('外观与布局 显示目录 目录位置 左侧 右侧 无 大纲'))
+  const outlineChoice = outline ? pageOutlineSide(page) : 'none'
+  const coverMatch = matches(t('外观与布局 添加封面 移除封面'))
   const appearanceMatch = fontMatch || widthMatch || outlineMatch || coverMatch
   const appearanceOpen = expanded || !!filter
   const actions = [
-    { label: '创建副本', keywords: '复制', icon: Copy, action: duplicate },
-    { label: '移动页面', keywords: '目录 空间', icon: ArrowRightToLine, action: move },
-    { label: '添加子页面', keywords: '新建', icon: FilePlus2, action: addChild },
+    { label: t('创建副本'), keywords: t('复制'), icon: Copy, action: duplicate },
+    { label: t('移动页面'), keywords: t('目录 空间'), icon: ArrowRightToLine, action: move },
+    { label: t('添加子页面'), keywords: t('新建'), icon: FilePlus2, action: addChild },
   ].filter(item => item.action && matches(`${item.label} ${item.keywords}`))
-  const trashMatch = trash && matches('移入回收站 删除页面')
-  const summaryMatch = matches('文档摘要 修订版本 修改时间 字数')
+  const trashMatch = trash && matches(t('移入回收站 删除页面'))
+  const summaryMatch = matches(t('文档摘要 修订版本 修改时间 字数 引用此页'))
 
   useLayoutEffect(() => search.current?.focus(), [])
 
-  return <div ref={panel} id={id} className="popover page-menu popover-enter" role="group" aria-label="页面操作">
+  return <div ref={panel} id={id} className="popover page-menu popover-enter" role="group" aria-label={t('页面操作')}>
     <div className="page-menu-search">
       <Search size={16} aria-hidden="true" />
-      <input ref={search} aria-label="筛选页面操作" placeholder="筛选操作…" value={query} onChange={event => setQuery(event.target.value)}
+      <input ref={search} aria-label={t('筛选页面操作')} placeholder={t('筛选操作…')} value={query} onChange={event => setQuery(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'ArrowDown' && !event.nativeEvent.isComposing) {
             event.preventDefault()
@@ -94,26 +106,33 @@ function DocumentActionsPanel({ id, run, page, outline, setAppearance, toggleCov
     </div>}
     {appearanceMatch && <div className="page-menu-section">
       {!filter && <button type="button" className="page-menu-disclosure" aria-expanded={appearanceOpen} aria-controls={appearanceOpen ? `${id}-appearance` : undefined}
-        onClick={() => setExpanded(!expanded)}><Type size={16} />外观与布局<ChevronRight size={15} className="page-menu-chevron" /></button>}
+        onClick={() => setExpanded(!expanded)}><Type size={16} />{t('外观与布局')}<ChevronRight size={15} className="page-menu-chevron" /></button>}
       {appearanceOpen && <div className="page-menu-appearance" id={`${id}-appearance`}>
-        {fontMatch && <div className="page-menu-fonts" role="group" aria-label="文档字体">
+        {fontMatch && <div className="page-menu-fonts" role="group" aria-label={t('文档字体')}>
           {fonts.map(font => <button key={font.id} type="button" data-page-font={font.id} aria-pressed={documentFont(page.font) === font.id}
-            onClick={() => setAppearance({ font: font.id })}><span aria-hidden="true">Aa</span>{font.label}</button>)}
+            onClick={() => setAppearance({ font: font.id })}><span aria-hidden="true">Aa</span>{t(font.label)}</button>)}
         </div>}
         {widthMatch && <button type="button" role="switch" aria-checked={!!page.fullWidth} onClick={() => setAppearance({ fullWidth: !page.fullWidth })}>
-          <Maximize2 size={15} />全宽<span className="page-menu-switch" aria-hidden="true" />
+          <Maximize2 size={15} />{t('全宽')}<span className="page-menu-switch" aria-hidden="true" />
         </button>}
-        {outlineMatch && <button type="button" role="switch" aria-checked={outline} onClick={() => setAppearance({ showOutline: !outline })}>
-          <ListTree size={15} />显示目录<span className="page-menu-switch" aria-hidden="true" />
-        </button>}
-        {coverMatch && <button type="button" onClick={() => run(toggleCover)}><Image size={15} />{page.cover ? '移除封面' : '添加封面'}</button>}
+        {outlineMatch && <div className="page-menu-outline-position">
+          <span id={`${id}-outline-position`}><ListTree size={15} aria-hidden="true" />{t('显示目录')}</span>
+          <div role="radiogroup" aria-labelledby={`${id}-outline-position`}>
+            {outlineOptions.map(({ id: option, label }) => <label key={option}>
+              <input type="radio" name={`${id}-outline`} checked={outlineChoice === option}
+                onChange={() => setAppearance(option === 'none' ? { showOutline: false } : { showOutline: true, outlineSide: option })} />
+              <span>{t(label)}</span>
+            </label>)}
+          </div>
+        </div>}
+        {coverMatch && <button type="button" onClick={() => run(toggleCover)}><Image size={15} />{page.cover ? t('移除封面') : t('添加封面')}</button>}
       </div>}
     </div>}
     {trashMatch && <div className="page-menu-section">
-      <button type="button" className="danger" onClick={() => run(trash)}><Trash2 size={16} />移入回收站</button>
+      <button type="button" className="danger" onClick={() => run(trash)}><Trash2 size={16} />{t('移入回收站')}</button>
     </div>}
-    {summaryMatch && <DocumentSummary page={page} />}
-    {!actions.length && !appearanceMatch && !trashMatch && !summaryMatch && <p className="page-menu-empty" role="status">没有匹配的操作</p>}
+    {summaryMatch && <DocumentSummary page={page} pages={pages} navigate={navigate} run={run} />}
+    {!actions.length && !appearanceMatch && !trashMatch && !summaryMatch && <p className="page-menu-empty" role="status">{t('没有匹配的操作')}</p>}
   </div>
 }
 
@@ -141,18 +160,45 @@ function documentWordCount(title: string, blocks: Block[]) {
   return separated.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’][\p{L}\p{N}\p{M}]+)*/gu)?.length ?? 0
 }
 
-function DocumentSummary({ page }: { page: Page }) {
+function DocumentSummary({ page, pages, navigate, run }: {
+  page: Page; pages: Page[]; navigate: OpenPage; run: (action: () => void) => void
+}) {
+  const t = useTranslation()
+  const [showBacklinks, setShowBacklinks] = useState(false)
+  const backlinksId = useId()
+  const backlinksPanel = useRef<HTMLDivElement>(null)
+  const pageLink = `motion-page:${page.id}`
+  const backlinks = pages.filter(item => item.id !== page.id &&
+    item.blocks.some(entry => entry.target === page.id || entry.text.includes(pageLink)))
   const wordCount = useMemo(() => documentWordCount(page.title, page.blocks), [page.title, page.blocks])
   const date = new Date(page.updatedAt)
-  const modified = Number.isNaN(date.getTime()) ? '未知' : new Intl.DateTimeFormat('zh-CN', {
+  const modified = Number.isNaN(date.getTime()) ? t('未知') : new Intl.DateTimeFormat(getLocale(), {
     dateStyle: 'medium', timeStyle: 'short',
   }).format(date)
+
+  useLayoutEffect(() => {
+    if (showBacklinks) backlinksPanel.current?.scrollIntoView({ block: 'nearest' })
+  }, [showBacklinks])
+
   return <div className="page-menu-summary">
-    <h2>文档摘要</h2>
+    <h2>{t('文档摘要')}</h2>
     <dl>
-      <div><dt>修订版本</dt><dd>v{pageRevision(page)}</dd></div>
-      <div><dt>修改时间</dt><dd>{modified}</dd></div>
-      <div><dt>字数</dt><dd>{wordCount.toLocaleString('zh-CN')}</dd></div>
+      <div><dt>{t('修订版本')}</dt><dd>v{pageRevision(page)}</dd></div>
+      <div><dt>{t('修改时间')}</dt><dd>{modified}</dd></div>
+      <div><dt>{t('字数')}</dt><dd>{wordCount.toLocaleString(getLocale())}</dd></div>
     </dl>
+    <button type="button" className="page-menu-disclosure summary-backlinks-toggle" aria-expanded={showBacklinks}
+      aria-controls={backlinksId} onClick={() => setShowBacklinks(value => !value)}>
+      <Link2 size={14} aria-hidden="true" />{t('引用此页')}
+      <span className="summary-backlinks-count">{backlinks.length.toLocaleString(getLocale())}</span>
+      <ChevronRight size={13} className="page-menu-chevron" aria-hidden="true" />
+    </button>
+    <div ref={backlinksPanel} id={backlinksId} className="summary-backlinks" role="region" aria-label={t('引用此页')} hidden={!showBacklinks}>
+      {showBacklinks && (backlinks.length > 0 ? <ul>{backlinks.map(item => <li key={item.id}>
+        <button type="button" onClick={event => run(() => navigate(item.id, event))}>
+          <PageGlyph icon={item.icon} size={14} /><span>{titleOf(item)}</span>
+        </button>
+      </li>)}</ul> : <p>{t('暂无页面引用此页')}</p>)}
+    </div>
   </div>
 }

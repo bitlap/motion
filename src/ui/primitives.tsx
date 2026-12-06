@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n'
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { X } from 'lucide-react'
 import { icons, isPageIcon, type PageIcon } from './icons'
@@ -11,6 +12,7 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
   title: string; close: () => void; children: ReactNode; wide?: boolean; initialFocus?: RefObject<HTMLElement | null>; className?: string
   showClose?: boolean
 }) {
+  const t = useTranslation()
   const dialog = useRef<HTMLDialogElement>(null)
   const content = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
@@ -34,7 +36,7 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
     if (event.target === event.currentTarget) close()
   }}>
     <section className="modal-content" ref={content} tabIndex={-1}>
-      <header className="modal-heading"><h2>{title}</h2>{showClose && <button className="icon-button" title="关闭" onClick={close}><X size={18} /></button>}</header>
+      <header className="modal-heading"><h2>{title}</h2>{showClose && <button className="icon-button" title={t('关闭')} onClick={close}><X size={18} /></button>}</header>
       {children}
     </section>
   </dialog>
