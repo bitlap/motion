@@ -7,11 +7,12 @@
   <a href="#download">Download</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#features">Features</a> ·
+  <a href="#importing-from-notion-or-feishu">Import</a> ·
   <a href="#development">Development</a> ·
   <a href="#license">GPL-3.0</a>
 </p>
 
-Motion keeps your documents, notes, and project materials on your devices. Import Notion exports, organize pages into workspaces, and optionally sync between desktop devices using Tencent Cloud COS or your own S3-compatible storage.
+Motion keeps your documents, notes, and project materials on your devices. Import from Notion or Feishu, organize documents and whiteboards in workspaces, and optionally sync between desktop devices using your own Tencent Cloud COS or S3-compatible storage.
 
 ## Screenshots
 
@@ -21,17 +22,27 @@ Motion keeps your documents, notes, and project materials on your devices. Impor
 
 ## Download
 
-Get the latest installers and SHA-256 checksums from [GitHub Releases](https://github.com/bitlap/motion/releases/latest). Choose `macos-arm64.dmg` for Apple silicon, `macos-x64.dmg` for Intel Macs, or `windows-x64.exe` for Windows.
+Choose the installer for your device on the latest release page. [Latest release](https://github.com/bitlap/motion/releases/latest) · [SHA-256 checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)
+
+| Platform | Installer filename suffix |
+| --- | --- |
+| macOS · Apple silicon | `macos-arm64.dmg` |
+| macOS · Intel | `macos-x64.dmg` |
+| Windows · x64 | `windows-x64.exe` |
+
+Check for updates under **Settings → General → Software update**. On macOS, you can also use **Motion → Check for Updates…**. If an older version only offers **Open release page**, install the latest desktop release once to enable in-app updates.
 
 ## Features
 
-- **Workspaces and a page tree** organize projects, search page and database content, reorder pages by dragging, and move them between workspaces.
-- **Tabs** keep independent back and forward history. On macOS, hold **⌘** and click a page link to open it in a background tab.
-- **Block editing** supports Markdown shortcuts, text colors, columns, a page outline, and syntax-highlighted code blocks.
-- **Databases** include table, board, and calendar views, with field-based filtering and sorting.
-- **Import and export** accepts Notion ZIP, Markdown, and CSV files and exports a workspace with its attachments as a ZIP.
-- **Optional cloud sync** uses a private bucket for documents, databases, and attachments. If versions conflict, you can keep both.
-- **Language** switch between Simplified Chinese and English in **Settings → General → Language**.
+- **Document editing** supports Markdown shortcuts, columns, text colors, an outline, and syntax highlighting. Type `/` to insert headings, tables, code blocks, or whiteboards. Collapse sections under headings, press Enter to continue a list, and click a callout icon to change it.
+- **Whiteboards** include shapes, sticky notes, images, freehand drawing, and connectors. Align, distribute, or group selected objects, and export to PNG or SVG.
+- **Workspaces and tabs** let you reorder the page tree and move pages between workspaces. Each tab keeps its own back and forward history. On macOS, hold `⌘` and click a page link to open it in a background tab.
+- **Cross-workspace search** uses `⌘K` or `Ctrl+K` to find titles, document text, and database content. Use `⌘F` or `Ctrl+F` to search the current page.
+- **Page history and export** let you compare or restore earlier versions under **Document summary → Page history** in the page menu. The menu also offers **Export Markdown** and **Export PDF**. Markdown exports with attachments come as a ZIP.
+- **Databases** include table, board, and calendar views with field-based filtering and sorting.
+- **Local import and backup** support Notion exports, Feishu Markdown, and Motion ZIP backups of a workspace and its attachments.
+- **Optional cloud sync** uses your private COS or S3-compatible bucket for documents, databases, and attachments. If versions conflict, you can keep both.
+- **Interface language** can be set to Simplified Chinese or English under **Settings → General → Language**.
 
 ## Development
 
@@ -61,7 +72,7 @@ Open [127.0.0.1:1420](http://127.0.0.1:1420/). The web client stores the library
 
 ```sh
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 Build a local macOS debug app.
@@ -76,14 +87,14 @@ The bundle is at `src-tauri/target/debug/bundle/macos/Motion.app`. To sign the d
 
 Use `npm run desktop -- signer generate` to generate the Tauri updater keys. In GitHub Actions, set the public key as the `MOTION_UPDATER_PUBLIC_KEY` variable. Set the private key and its password as the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets. Back up the private key and password securely and use the same key for future releases.
 
-The release workflow publishes signed macOS and Windows update packages and a `latest.json` manifest. Users of older versions need to install one release that includes the public key before receiving in-app updates.
+Pushes to `master` run desktop CI. To publish, set the same project version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, then push the matching `vX.Y.Z` tag. The release workflow uploads Apple silicon, Intel Mac, and Windows x64 installers, signed update packages, and a `latest.json` manifest.
 
 ### Project layout
 
 | Path | Contents |
 | --- | --- |
-| [`src/workspace`](./src/workspace/) | Workspaces, page tree, tabs, and settings |
-| [`src/editor`](./src/editor/) | Documents, block editor, code blocks, and outline |
+| [`src/workspace`](./src/workspace/) | Workspaces, page tree, tabs, search, page history, and settings |
+| [`src/editor`](./src/editor/) | Document editing, code blocks, outline, and whiteboards |
 | [`src/database`](./src/database/) | Table, board, and calendar views |
 | [`src/data`](./src/data/) | Data model, persistence, import, and backup |
 | [`src/sync`](./src/sync/) | Cloud storage, sync, and conflict handling |
@@ -93,19 +104,19 @@ The release workflow publishes signed macOS and Windows update packages and a `l
 
 To add an interface language, add a catalog under `src/i18n/locales` and register it in `src/i18n/index.ts`.
 
-## Importing from Notion
+## Importing from Notion or Feishu
 
-1. Export from Notion as **Markdown & CSV** and include subpages.
-2. In Motion, select the destination workspace and open **Import and export** in the lower-left corner.
-3. Choose the ZIP, review the pages, attachments, and warnings in the preview, then confirm the import.
+1. In Motion, select the destination workspace and open **Import and export** in the lower-left corner.
+2. For Notion, export a **Markdown & CSV** ZIP with subpages and choose **Notion, Markdown, or Motion backup** in Motion. For Feishu, choose **Feishu Markdown** and select a `.md` file or a ZIP with attachments.
+3. Review the pages, attachments, and links in the preview before confirming the import.
 
-Re-importing a page keeps the existing local content. CSV database records and their subpages are supported. Recreate formulas, relations, and view settings manually.
+Re-importing a page keeps the existing local content. Notion database imports support CSV records and their subpages. Recreate formulas, relations, and view settings manually.
 
 ## Local storage and cloud sync
 
 The desktop client stores its data directory and theme in `.motion/settings.json` in your home directory. Documents, workspace metadata, and attachments live in the `library` folder within the selected directory. The default is `~/Documents/motion` on macOS, `motion` under the system Documents folder on Windows, and `motion` under the XDG Documents directory on Linux.
 
-To change the location, open **Settings → General**. Motion copies the library to the new directory and keeps a copy at the original location. Use **Import and export** when you want a ZIP backup of the current workspace.
+To change the location, open **Settings → General**. Motion copies the library to the new directory and keeps a copy at the original location. Use **Import and export** to create a ZIP backup of the current workspace. Restoring a Motion backup replaces the contents of the selected workspace.
 
 To sync, open **Settings → S3 Cloud Sync** and choose a provider. Saving activates the selected provider. Use the same provider, bucket, region, and prefix on each device. Credentials are kept in memory for the current app session.
 

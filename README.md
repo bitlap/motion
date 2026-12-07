@@ -7,11 +7,12 @@
   <a href="#下载">下载</a> ·
   <a href="#界面预览">界面预览</a> ·
   <a href="#功能">功能</a> ·
+  <a href="#导入">导入</a> ·
   <a href="#开发">开发</a> ·
   <a href="#许可证">GPL-3.0</a>
 </p>
 
-Motion 把文档、笔记和项目资料放在你自己的设备上。可以导入 Notion 的 Markdown 和 CSV 导出包，把资料整理到不同项目空间，也可以用自己的腾讯云 COS 或 S3 兼容存储在桌面设备间同步。
+Motion 把文档、笔记和项目资料保存在你的设备上。可以导入 Notion 或飞书的资料，在项目空间中整理文档和画板，并按需使用自己的腾讯云 COS 或 S3 兼容存储在桌面设备间同步。
 
 ## 界面预览
 
@@ -21,17 +22,27 @@ Motion 把文档、笔记和项目资料放在你自己的设备上。可以导�
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/bitlap/motion/releases/latest) 获取最新版本。Apple Silicon Mac 选 `macos-arm64.dmg`，Intel Mac 选 `macos-x64.dmg`，Windows 选 `windows-x64.exe`。每个版本提供 SHA-256 校验文件。
+在最新发布页上按设备选择安装包。[最新版本](https://github.com/bitlap/motion/releases/latest) · [SHA-256 校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)
+
+| 平台 | 安装包文件名后缀 |
+| --- | --- |
+| macOS · Apple Silicon | `macos-arm64.dmg` |
+| macOS · Intel | `macos-x64.dmg` |
+| Windows · x64 | `windows-x64.exe` |
+
+已安装桌面版时，可在 **设置 → 通用 → 软件更新** 检查更新。macOS 也可以从 **Motion → 检查更新…** 打开。如果旧版只显示「打开发布页」，手动安装一次最新桌面版即可启用应用内更新。
 
 ## 功能
 
-- **项目空间与页面树** — 按项目组织资料，搜索正文和数据库内容，在侧栏新建、复制、拖拽排序或跨空间移动页面。
-- **多标签** — 在 macOS 上按住 `⌘` 点页面链接可在后台打开新标签。每个标签有自己的前进和后退记录。
-- **块编辑** — 用 Markdown 快捷输入创建块，支持拖拽、分栏、文字颜色、页面大纲，以及带语法高亮的代码块。
-- **数据库** — 支持表格、看板和日历三种视图，按字段筛选或排序。
-- **本地导入与备份** — 导入 Notion 的 ZIP、Markdown 或 CSV，或导出当前空间及附件为 ZIP。
-- **界面语言** — 在「设置 → 通用 → 语言」切换简体中文或 English。
-- **可选的云同步** — 桌面版可连接私有存储桶，同步工作区、数据库和附件。冲突时可以保留本机和云端两份。
+- **文档编辑**支持 Markdown 快捷输入、分栏、文字颜色、页面大纲和语法高亮。输入 `/` 可插入标题、表格、代码块或画板。标题可以折叠小节，列表可以回车续写，提示框可以更换图标。
+- **画板**支持图形、便签、图片、手绘和连线，可对多个对象进行对齐、分布和分组，也可导出 PNG 或 SVG。
+- **项目空间与标签页**可整理页面树、拖拽排序和跨空间移动页面。每个标签保留独立的前进和后退记录。在 macOS 上按住 `⌘` 点链接可在后台打开新标签。
+- **跨空间搜索**可用 `⌘K` 或 `Ctrl+K` 搜索标题、正文和数据库内容，也可用 `⌘F` 或 `Ctrl+F` 在当前页查找。
+- **页面历史与导出**可在右上角页面菜单的 **文档摘要 → 页面历史** 中比较或恢复历史版本。页面菜单也提供 **导出 Markdown** 和 **导出 PDF**。含附件的 Markdown 导出会打包成 ZIP。
+- **数据库**提供表格、看板和日历三种视图，支持按字段筛选和排序。
+- **本地导入与备份**支持 Notion 导出包、飞书 Markdown，以及包含当前空间和附件的 Motion 备份 ZIP。
+- **可选的云同步**可通过私有 COS 或 S3 兼容存储桶同步文档、数据库和附件。发生冲突时可保留两份。
+- **界面语言**可在 **设置 → 通用 → 语言** 切换简体中文或 English。
 
 ## 开发
 
@@ -66,7 +77,7 @@ npm run dev
 
 ```sh
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 在 macOS 上构建本地调试版。
@@ -81,14 +92,14 @@ npm run desktop -- build --debug --bundles app
 
 用 `npm run desktop -- signer generate` 生成一套长期使用的 Tauri 更新签名密钥。在 GitHub Actions 中把公钥配置为变量 `MOTION_UPDATER_PUBLIC_KEY`，把私钥和密码分别配置为 Secret `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。妥善备份私钥和密码，后续版本需要用同一套密钥签名。
 
-发布流水线会为 macOS 和 Windows 生成签名更新包和 `latest.json`。已经安装的旧版需要手动安装一次包含公钥的新版本，之后即可在应用内更新。
+推送到 `master` 会触发桌面 CI。发布时，先统一 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json` 的项目版本，再推送对应的 `vX.Y.Z` 标签。发布流水线会上传 Apple Silicon、Intel Mac 和 Windows x64 安装包，同时生成签名更新包和 `latest.json`。
 
 ### 目录结构
 
 | 路径 | 内容 |
 | --- | --- |
-| [`src/workspace`](./src/workspace/) | 项目空间、页面树、标签和设置 |
-| [`src/editor`](./src/editor/) | 文档、块编辑、代码块和大纲 |
+| [`src/workspace`](./src/workspace/) | 项目空间、页面树、标签、搜索、页面历史和设置 |
+| [`src/editor`](./src/editor/) | 文档编辑、代码块、大纲和画板 |
 | [`src/database`](./src/database/) | 表格、看板和日历 |
 | [`src/data`](./src/data/) | 数据模型、持久化、导入与备份 |
 | [`src/sync`](./src/sync/) | 云存储配置、同步和冲突处理 |
@@ -98,19 +109,19 @@ npm run desktop -- build --debug --bundles app
 
 新增界面语言时，在 `src/i18n/locales` 添加翻译文件，并在 `src/i18n/index.ts` 注册。
 
-## 从 Notion 迁移
+## 导入
 
-1. 在 Notion 中导出 **Markdown & CSV**，并包含子页面。
-2. 打开 Motion，切到目标项目空间，再点左下角的导入按钮选择 ZIP。
+1. 在 Motion 中切到目标项目空间，打开左下角的 **导入与导出**。
+2. 从 Notion 迁移时，导出包含子页面的 **Markdown & CSV** ZIP，在 Motion 中选择 **Notion、Markdown 或 Motion 备份**。从飞书迁移时，选择 **飞书 Markdown**，再选 `.md` 文件或包含附件的 ZIP。
 3. 检查预览中的页面、附件和链接提示，再确认导入。
 
-重复导入同一页面时会保留已有本机内容。数据库导入支持 CSV 记录和对应的子页面。公式、关系和视图配置目前需手动重建。
+重复导入同一页面时会保留已有本机内容。Notion 数据库导入支持 CSV 记录和对应的子页面。公式、关系和视图配置目前需手动重建。
 
 ## 云同步与备份
 
 桌面版把数据目录和主题记录在用户主目录的 `.motion/settings.json`。文档、项目空间目录和附件位于所选数据目录的 `library` 文件夹。macOS 默认使用 `~/Documents/motion`，Windows 使用系统设置的「文档」目录下的 `motion`，Linux 使用 XDG 文档目录下的 `motion`。
 
-在 **设置 → 通用** 可以更改位置。Motion 复制完整资料库后切换到新目录，原目录保留一份副本。已有旧版资料的桌面环境会在首次启动时复制到新位置。从左下角的 **导入与导出** 可以导入文件或为当前空间生成备份 ZIP。
+在 **设置 → 通用** 可以更改位置。Motion 复制完整资料库后切换到新目录，原目录保留一份副本。已有旧版资料的桌面环境会在首次启动时复制到新位置。左下角的 **导入与导出** 可以生成当前空间的备份 ZIP。恢复 Motion 备份会替换当前空间的内容。
 
 打开 **设置 → S3云同步**，在服务商下拉框中选择「腾讯云 COS」或「自定义 S3」。保存后，只有所选服务会用于同步。不同设备应使用相同的服务、存储桶、地域和目录前缀。凭据仅在当前应用进程中有效，退出后需重新填写。
 
