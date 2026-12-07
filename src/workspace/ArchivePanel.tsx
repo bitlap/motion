@@ -1,7 +1,7 @@
 import { useTranslation } from '../i18n'
 import { useRef, useState } from 'react'
 import { ArrowUpFromLine, Download } from 'lucide-react'
-import { importArchive, type ImportResult } from '../data/archive'
+import { importArchive, type ImportResult, type ImportSource } from '../data/archive'
 import { Modal } from '../ui/primitives'
 import { SettingRow } from '../ui/SettingRow'
 
@@ -10,6 +10,7 @@ export function ArchivePanel({ close, apply, exportBackup }: {
 }) {
   const t = useTranslation()
   const [result, setResult] = useState<ImportResult>()
+  const [source, setSource] = useState<ImportSource>('standard')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -22,7 +23,7 @@ export function ArchivePanel({ close, apply, exportBackup }: {
     setError('')
     setResult(undefined)
     setAdded(undefined)
-    try { setResult(await importArchive(file)) }
+    try { setResult(await importArchive(file, source)) }
     catch (failure) { setError(failure instanceof Error ? failure.message : t('无法读取导入文件')) }
     finally { setBusy(false) }
   }
@@ -36,11 +37,24 @@ export function ArchivePanel({ close, apply, exportBackup }: {
   }
 
   return <Modal title={t('导入与导出')} className="archive-dialog" close={() => { if (!busy && !exporting) close() }}>
+    <SettingRow label={t('导入来源')} htmlFor="archive-source">
+      <select className="archive-source" id="archive-source" value={source} disabled={busy || exporting}
+        onChange={event => {
+          setSource(event.target.value as ImportSource)
+          setResult(undefined)
+          setAdded(undefined)
+          setError('')
+        }}>
+        <option value="standard">{t('Notion、Markdown 或 Motion 备份')}</option>
+        <option value="feishu">{t('飞书 Markdown')}</option>
+      </select>
+    </SettingRow>
     <input ref={input} type="file" className="visually-hidden" accept=".zip,.md,.csv" aria-label={t('选择导入文件')} disabled={busy || exporting}
       onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void parse(file) }} />
     <button className="drop-zone" disabled={busy || exporting} onClick={() => input.current?.click()}
       onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!busy && event.dataTransfer.files[0]) void parse(event.dataTransfer.files[0]) }}>
-      <ArrowUpFromLine size={24} /><strong>{busy ? t('处理中…') : t('导入资料')}</strong><span>{t('选择或拖入 ZIP、MD 或 CSV 文件')}</span>
+      <ArrowUpFromLine size={24} /><strong>{busy ? t('处理中…') : t('导入资料')}</strong>
+      <span>{t(source === 'feishu' ? '选择飞书导出的 Markdown 或含附件的 ZIP' : '选择或拖入 ZIP、MD 或 CSV 文件')}</span>
     </button>
     <div className="archive-export">
       <SettingRow label={t('导出备份')} description={t('将当前空间和附件打包为 ZIP')}>
@@ -52,11 +66,22 @@ export function ArchivePanel({ close, apply, exportBackup }: {
     {exported && <p className="settings-feedback" role="status">{t('备份已导出。')}</p>}
     {error && <p className="form-error" role="alert">{t(error)}</p>}
     {result && <div className="import-summary">
-      <strong>{t('{0} · {1} 个页面，{2} 个附件', t(result.snapshot ? 'Motion 备份' : '读取完成'), result.pages.length, Object.keys(result.assets).length)}</strong>
+      <strong>{t('{0} · {1} 个页面，{2} 个附件', t(result.snapshot ? 'Motion 备份' : result.source === 'feishu' ? '飞书 Markdown' : '读取完成'), result.pages.length, Object.keys(result.assets).length)}</strong>
+      {!result.snapshot && <p>{t('已转换 {0} 个内部链接，保留 {1} 个外部链接。', result.localLinks, result.externalLinks)}</p>}
+      {result.source === 'feishu' && !result.snapshot && Object.keys(result.assets).length > 0 && <details>
+        <summary>{t('附件预览')}</summary>
+        <ul>{Object.entries(result.assets).map(([id, asset]) => <li key={id}>{asset.name}</li>)}</ul>
+      </details>}
+      {result.links.length > 0 && <details>
+        <summary>{t('链接预览')}</summary>
+        <ul>{result.links.map(link => <li key={JSON.stringify([link.from, link.url])}>
+          {link.target ? t('{0} → {1}', link.url, link.target) : link.url} <span>（{link.from}）</span>
+        </li>)}</ul>
+      </details>}
       {result.snapshot && added === undefined && <p>{t('恢复备份会替换当前空间的内容。')}</p>}
       {added !== undefined && <p>{result.snapshot ? t('备份已恢复。') : t('已新增 {0} 个页面。已有页面保留当前内容。', added)}</p>}
       {result.warnings.length > 0 && <details><summary>{t('{0} 项需要检查', result.warnings.length)}</summary>
-        <ul>{result.warnings.slice(0, 30).map(warning => <li key={warning}>{warning}</li>)}</ul>
+        <ul>{result.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
       </details>}
     </div>}
     <div className="modal-actions">

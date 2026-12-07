@@ -193,6 +193,11 @@ fn delete_empty_space(
     Ok(true)
 }
 
+#[tauri::command]
+fn print_document(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|error| error.to_string())
+}
+
 fn main() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
@@ -213,6 +218,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            print_document,
             app_update::check_motion_update,
             app_update::install_motion_update,
             app_update::open_motion_releases,

@@ -79,6 +79,7 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
   return {
     spaceId,
     tabs: undefined as TabsState | undefined,
+    searchJumps: new Map<string, { pageId: string; blockId?: string }>(),
     editHistory,
     snapshot: () => state,
     subscribe(listener: () => void) {

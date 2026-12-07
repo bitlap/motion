@@ -1,7 +1,8 @@
 import type { PageIcon } from '../ui/icons'
+import { boardAssetIds, type Board } from './board'
 
 export type { PageIcon } from '../ui/icons'
-export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'divider' | 'toggle' | 'image' | 'file' | 'page' | 'markdown'
+export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'divider' | 'toggle' | 'image' | 'file' | 'page' | 'markdown' | 'board'
 export type FieldKind = 'text' | 'select' | 'number' | 'date' | 'checkbox' | 'url'
 export type View = 'table' | 'board' | 'calendar'
 export type Cell = string | number | boolean
@@ -14,16 +15,17 @@ export type ColorRange = { from: number; to: number; color: TextColor }
 export type BlockColumn = { group: string; index: 0 | 1 }
 export type Block = {
   id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; asset?: string; extra?: string; fence?: string
-  color?: TextColor; colors?: ColorRange[]; column?: BlockColumn
+  color?: TextColor; colors?: ColorRange[]; column?: BlockColumn; board?: Board; calloutIcon?: PageIcon
 }
 export type Field = { id: string; name: string; kind: FieldKind; options?: string[] }
 export type Row = { pageId: string; values: Record<string, Cell> }
 export type Database = { fields: Field[]; rows: Row[]; view: View; groupField?: string; dateField?: string }
+export type PageVersion = { id: string; capturedAt: string; title: string; blocks: Block[] }
 export type Page = {
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
   favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; fullWidth?: boolean
   font?: PageFont; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
-  database?: Database; row?: boolean
+  database?: Database; row?: boolean; versions?: PageVersion[]
 }
 export type PageAppearance = Pick<Page, 'font' | 'fullWidth' | 'showOutline' | 'outlineSide'>
 export const pageOutlineSide = (page: Page): OutlineSide => page.outlineSide === 'right' ? 'right' : 'left'
@@ -46,8 +48,38 @@ export function pageRevision(page: Page) {
 }
 export const revisePage = (previous: Page, next: Page): Page => ({ ...next, revision: pageRevision(previous) + 1, updatedAt: now() })
 export const block = (kind: BlockKind = 'text', text = ''): Block => ({ id: key(), kind, text })
+
+export const headingLevel = (kind: BlockKind) => kind === 'h1' ? 1 : kind === 'h2' ? 2 : kind === 'h3' ? 3 : undefined
+export const isListKind = (kind: BlockKind): kind is 'bullet' | 'numbered' | 'todo' =>
+  kind === 'bullet' || kind === 'numbered' || kind === 'todo'
+export const listStart = (item: Block) => item.extra && /^\d{1,9}$/.test(item.extra) ? Number(item.extra) : 1
+
+export function expandLegacyToggles(blocks: Block[]) {
+  if (!blocks.some(item => item.kind === 'toggle')) return blocks
+  const ids = new Set(blocks.map(item => item.id))
+  return blocks.flatMap(item => {
+    if (item.kind !== 'toggle') return [item]
+    const { extra, ...title } = item
+    const heading: Block = { ...title, kind: 'h3' }
+    if (!extra) return [heading]
+    let id = `${item.id}-body`
+    while (ids.has(id)) id += '-body'
+    ids.add(id)
+    return [heading, { id, kind: 'markdown', text: extra, column: item.column } satisfies Block]
+  })
+}
 export const newPage = (parentId: string | null, title = '', icon: PageIcon = 'file'): Page =>
   ({ id: key(), title, parentId, icon, blocks: [block()], updatedAt: now(), favorite: false })
+
+export function blockAssetIds(blocks: Block[]) {
+  const ids = new Set<string>()
+  for (const block of blocks) {
+    if (block.asset) ids.add(block.asset)
+    if (block.board) for (const id of boardAssetIds(block.board.shapes)) ids.add(id)
+    for (const match of `${block.text}\n${block.extra ?? ''}`.matchAll(/motion-asset:([\da-f]{64})/gi)) ids.add(match[1])
+  }
+  return ids
+}
 
 export function createEmptyWorkspace(): Workspace {
   const home = newPage(null, '工作台', 'home')

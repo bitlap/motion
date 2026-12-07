@@ -1,4 +1,4 @@
-import { accessiblePages, ancestry, revisePage, type Page, type Workspace } from '../data/model'
+import { accessiblePages, ancestry, blockAssetIds, revisePage, type Page, type Workspace } from '../data/model'
 
 export type Placement = { parentId: string | null; siblingId?: string; after?: boolean }
 
@@ -30,9 +30,8 @@ export function placePage(workspace: Workspace, pageId: string, placement: Place
 function attachmentIds(pages: Page[]) {
   const ids = new Set<string>()
   for (const page of pages) {
-    for (const block of page.blocks) {
-      if (block.asset) ids.add(block.asset)
-      for (const match of `${block.text}\n${block.extra ?? ''}`.matchAll(/motion-asset:([\da-f]{64})/gi)) ids.add(match[1])
+    for (const blocks of [page.blocks, ...(page.versions ?? []).map(version => version.blocks)]) {
+      for (const id of blockAssetIds(blocks)) ids.add(id)
     }
   }
   return ids

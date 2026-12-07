@@ -39,8 +39,8 @@ const ENGLISH: Strings = Strings {
     description: "Motion is an open-source, local-first knowledge base for documents, notes, and project materials.",
     check_update: "Check for Updates…",
     open: "Open Motion",
-    feedback: "Send Feedback…",
-    settings: "Settings…",
+    feedback: "Send Feedback",
+    settings: "Settings",
     quit: "Quit Motion",
     show_release: "View Release",
 };
@@ -51,8 +51,8 @@ const SIMPLIFIED: Strings = Strings {
     description: "Motion 是一款本地优先的开源知识库，用来整理文档、笔记和项目资料。",
     check_update: "检查更新…",
     open: "打开 Motion",
-    feedback: "反馈…",
-    settings: "设置…",
+    feedback: "反馈",
+    settings: "设置",
     quit: "退出 Motion",
     show_release: "查看发布页",
 };
@@ -63,8 +63,8 @@ const TRADITIONAL: Strings = Strings {
     description: "Motion 是一款本機優先的開源知識庫，用來整理文件、筆記和專案資料。",
     check_update: "檢查更新…",
     open: "開啟 Motion",
-    feedback: "意見回饋…",
-    settings: "設定…",
+    feedback: "意見回饋",
+    settings: "設定",
     quit: "結束 Motion",
     show_release: "查看發佈頁",
 };
@@ -227,7 +227,7 @@ pub fn about_details(window: WebviewWindow) -> AboutDetails {
                 url: PROJECT_PAGE,
             },
             AboutLink {
-                label: labels.feedback.trim_end_matches('…'),
+                label: labels.feedback,
                 url: ISSUES_PAGE,
             },
             AboutLink {

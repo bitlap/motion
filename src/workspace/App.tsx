@@ -2,15 +2,17 @@ import { useTranslation } from '../i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ArrowUpRight, ChevronRight, CircleCheck, FilePlus2, House, Search, Star, Table2, X } from 'lucide-react'
-import { download, exportArchive, type ImportResult } from '../data/archive'
+import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, X } from 'lucide-react'
+import { download, exportArchive, exportPageMarkdown, type ImportResult } from '../data/archive'
+import { keepPreviousPageVersion, savePageVersion } from '../data/page-versions'
 import { CloudSyncStatus } from '../sync/CloudSyncPanels'
 import { CellEditor, DatabaseView } from '../database/Database'
 import { documentFont, DocumentMenu } from '../editor/DocumentMenu'
 import { DocumentOutline } from '../editor/DocumentOutline'
 import { Editor } from '../editor/Editor'
+import { documentLayout, revealSection, toggleHeading } from '../editor/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Cell, type Page, type PageAppearance, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Block, type Cell, type Page, type PageAppearance, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './PageMovePanel'
 import { placePage, purgeTrashedPages, type Placement } from './page-tree'
 import { applyTheme, loadPreferences, savePreferences, systemTheme, type Preferences } from '../ui/preferences'
@@ -27,15 +29,21 @@ import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
 import { activeTab, initialTabs, makeTab, projectHref, projectRoute, tabPage, updateTabs, type OpenPage, type TabAction, type TabVisit } from './tabs'
 import { defaultSidebarWidth, SidebarResize, WindowTabs } from './WorkspaceChrome'
 import { useSoftwareUpdate } from './SoftwareUpdate'
+import { WorkspaceSearch, type SearchJump, type SearchScope } from './WorkspaceSearch'
+import { PageHistory } from './PageHistory'
+import { PagePrint, type DocumentPrint } from './PagePrint'
 
-type Overlay = { kind: 'search' | 'trash' | 'archive' }
+type Overlay = { kind: 'trash' | 'archive' }
+  | { kind: 'search'; scope: SearchScope }
   | { kind: 'settings'; section: SettingsSection }
   | { kind: 'space-editor'; space?: ProjectSpace }
   | { kind: 'delete-space'; space: ProjectSpace }
-  | { kind: 'new'; parentId: string | null } | { kind: 'move' | 'page-icon'; pageId: string }
+  | { kind: 'new'; parentId: string | null } | { kind: 'move' | 'page-icon' | 'history'; pageId: string }
 type Notice = { id: string; message: string; error?: boolean }
 
 const isMacDesktop = isDesktop && /mac/i.test(navigator.platform)
+const noHeadingsFolded: ReadonlySet<string> = new Set()
+const noBlocks: Block[] = []
 
 function coverArtwork() {
   return <div className="cover-art" aria-hidden="true">
@@ -44,55 +52,6 @@ function coverArtwork() {
     <i className="cover-core" />
     <i className="cover-orbit" />
   </div>
-}
-
-function SearchPanel({ pages, close, navigate }: { pages: Page[]; close: () => void; navigate: OpenPage }) {
-  const t = useTranslation()
-  const [query, setQuery] = useState('')
-  const [highlight, setHighlight] = useState(0)
-  const searchField = useRef<HTMLInputElement>(null)
-  const composing = useRef(false)
-  const selectedResult = useRef<HTMLButtonElement>(null)
-  const searched = query.trim().toLocaleLowerCase()
-  const index = useMemo(() => pages.map(page => {
-    const title = titleOf(page)
-    const content = page.blocks.map(item => [item.text, item.extra].join(' ')).concat(
-      page.database ? page.database.rows.flatMap(row => Object.values(row.values).map(String)) : []
-    ).join(' ').trim()
-    return { page, title: title.toLocaleLowerCase(), content, searchable: content.toLocaleLowerCase() }
-  }), [pages])
-  const matches = index.map(({ page, title, content, searchable }) => {
-    const offset = searchable.indexOf(searched)
-    return { page, score: title.includes(searched) ? 2 : offset >= 0 ? 1 : 0, excerpt: offset >= 0 ? content.slice(Math.max(0, offset - 18), offset + 72) : content.slice(0, 76) }
-  }).filter(item => item.score).sort((a, b) => b.score - a.score || b.page.updatedAt.localeCompare(a.page.updatedAt))
-  const results = searched ? matches : matches.slice(0, 18)
-  const keyboardSelection = useRef(false)
-  useLayoutEffect(() => {
-    if (keyboardSelection.current) selectedResult.current?.scrollIntoView({ block: 'nearest' })
-    keyboardSelection.current = false
-  }, [highlight, searched])
-  const choose: OpenPage = (id, gesture) => { navigate(id, gesture); close() }
-  return <Modal title={t('搜索资料库')} close={close} wide initialFocus={searchField}>
-    <div className="search-field"><Search size={19} /><input ref={searchField} type="search" aria-label={t('搜索资料库')} placeholder={t('搜标题、正文或数据库内容')} value={query}
-      onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
-      onChange={event => { keyboardSelection.current = true; setQuery(event.target.value); setHighlight(0) }} onKeyDown={event => {
-      if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault()
-        const next = Math.max(0, Math.min(results.length - 1, highlight + (event.key === 'ArrowDown' ? 1 : -1)))
-        if (next !== highlight) { keyboardSelection.current = true; setHighlight(next) }
-      }
-      if (event.key === 'Enter' && results[highlight]) { event.preventDefault(); choose(results[highlight].page.id, event) }
-    }} /></div>
-    <div className="search-results">
-      <div className="search-label" role="status">{searched ? t('{0} 条结果', results.length) : t('最近页面')}</div>
-      {results.map(({ page, excerpt }, index) => <button key={page.id} ref={index === highlight ? selectedResult : undefined}
-        className={index === highlight ? 'highlight' : ''} onPointerMove={() => setHighlight(index)} onClick={event => choose(page.id, event)}>
-        <PageGlyph icon={page.icon} /><span><strong>{titleOf(page)}</strong>{excerpt && <small>{excerpt}</small>}</span><ArrowUpRight size={15} />
-      </button>)}
-      {!results.length && <div className="quiet-empty">{t('没找到匹配的页面')}</div>}
-    </div>
-  </Modal>
 }
 
 function DocumentTitle({ page, change }: { page: Page; change: (title: string) => void }) {
@@ -136,7 +95,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   cloud: CloudSync
   loadSpace: (id: string) => Promise<Workspace>
   moveToSpace: (id: string, parentId: string | null, targetSpaceId: string) => Promise<void>
-  followPage: (id: string, newTab: boolean, foreground: boolean) => Promise<string | undefined>
+  followPage: (id: string, newTab: boolean, foreground: boolean, targetSpace?: string, jump?: SearchJump) => Promise<string | undefined>
   display: Preferences; persistDisplay: (value: Preferences) => Promise<void>
   storage?: DesktopStorageSettings; moveStorage: (directory: string) => Promise<void>
   checkForUpdates: () => void
@@ -165,6 +124,10 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const [mobileOpen, setMobileOpen] = useState(false)
   const [favoritePulse, setFavoritePulse] = useState<string>()
   const [pageMenu, setPageMenu] = useState(false)
+  const [print, setPrint] = useState<(DocumentPrint & { id: string })>()
+  const [editorReset, resetEditor] = useReducer((count: number) => count + 1, 0)
+  const [pageFolds, setPageFolds] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map())
+  const [searchJumpCount, refreshSearchJump] = useReducer((count: number) => count + 1, 0)
   const layout = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const scrollPositions = useRef(new Map<string, Map<string | null, number>>())
@@ -182,7 +145,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     setPageMenu(false)
     setMobileOpen(false)
   }
-  const navigate: OpenPage = (id, gesture) => {
+  const navigate = (id: string, gesture?: Parameters<OpenPage>[1], jump?: SearchJump) => {
     const latest = session.snapshot().workspace
     const newTab = !!(gesture?.metaKey || (gesture?.ctrlKey && !/mac/i.test(navigator.platform)))
     const foreground = !newTab || !!gesture?.shiftKey
@@ -195,9 +158,12 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       return
     }
     if (newTab) {
-      dispatchTab({ type: 'open', tab: makeTab(id), foreground })
-    } else if (id !== (active ?? latest.homeId)) {
-      dispatchTab({ type: 'navigate', id })
+      const tab = makeTab(id)
+      if (jump) session.searchJumps.set(tab.id, jump)
+      dispatchTab({ type: 'open', tab, foreground })
+    } else {
+      if (jump) { session.searchJumps.set(selectedTab.id, jump); refreshSearchJump() }
+      if (id !== (active ?? latest.homeId)) dispatchTab({ type: 'navigate', id })
     }
     pageTransition()
   }
@@ -215,9 +181,11 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
         event.preventDefault()
         setOverlay(previous => previous?.kind === 'settings' ? undefined : { kind: 'settings', section: 'general' })
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      const findKey = event.key.toLowerCase()
+      if ((event.metaKey || event.ctrlKey) && (findKey === 'k' || findKey === 'f')) {
         event.preventDefault()
-        setOverlay(previous => previous?.kind === 'search' ? undefined : { kind: 'search' })
+        const scope = findKey === 'f' ? 'page' : 'all'
+        setOverlay(previous => previous?.kind === 'search' && previous.scope === scope ? undefined : { kind: 'search', scope })
       }
       if ((event.metaKey || event.ctrlKey) && event.code === 'Backslash') {
         event.preventDefault()
@@ -275,19 +243,86 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const pageById = new Map(available.map(item => [item.id, item]))
   const home = pageById.get(workspace.homeId) ?? available[0]
   const page = active === null ? home : pageById.get(active)
+  const blocks = useMemo(() => expandLegacyToggles(page?.blocks ?? noBlocks), [page?.blocks])
+  const sections = useMemo(() => documentLayout(blocks), [blocks])
+  const headings = useMemo(() => sections.rows.flatMap(row => row.columns.flat()).filter(item => headingLevel(item.kind)), [sections])
+  const pageFoldKey = `${selectedTab.id}:${page?.id ?? ''}`
+  const folded = pageFolds.get(pageFoldKey) ?? noHeadingsFolded
+  const changeFolds = useCallback((change: (previous: ReadonlySet<string>) => ReadonlySet<string>) => {
+    setPageFolds(previous => {
+      const old = previous.get(pageFoldKey) ?? noHeadingsFolded
+      const next = change(old)
+      if (next === old) return previous
+      const pages = new Map(previous)
+      if (next.size) pages.set(pageFoldKey, next)
+      else pages.delete(pageFoldKey)
+      return pages
+    })
+  }, [pageFoldKey])
+  const revealBlock = useCallback((id: string) => {
+    changeFolds(previous => revealSection(previous, sections.owners.get(id)))
+  }, [changeFolds, sections])
+  useLayoutEffect(() => {
+    const jump = session.searchJumps.get(selectedTab.id)
+    if (!jump || jump.pageId !== page?.id) return
+    session.searchJumps.delete(selectedTab.id)
+    const { blockId } = jump
+    const target = blockId && scroll.current?.querySelector(`#${CSS.escape(`block-${blockId}`)}`)
+    if (!target) {
+      scroll.current?.scrollTo(0, 0)
+      return
+    }
+    revealBlock(blockId)
+    let timeout: number | undefined
+    const frame = requestAnimationFrame(() => {
+      target.scrollIntoView({ block: 'center' })
+      target.classList.add('search-hit')
+      timeout = window.setTimeout(() => target.classList.remove('search-hit'), 2400)
+    })
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timeout); target.classList.remove('search-hit') }
+  }, [page?.id, selectedTab.id, searchJumpCount, session])
   const chain = page ? ancestry(page.id, available) : []
   const parent = page?.parentId ? available.find(item => item.id === page.parentId) : undefined
-  const blocks = page?.blocks
-  const headings = useMemo(() => blocks?.filter(item => /^h[123]$/.test(item.kind)) ?? [], [blocks])
   const children = available.filter(item => item.parentId === page?.id && !item.row)
   const row = page?.row ? parent?.database?.rows.find(item => item.pageId === page.id) : undefined
   const showOutline = !!page && !page.database && (page.showOutline ?? (headings.length > 0))
   const fullWidth = !!(page?.database || page?.fullWidth)
   const editingPageId = page?.id
-  const blockHistory = useMemo(() => session.editHistory.get(editingPageId ?? '') ?? { past: [], future: [] }, [editingPageId, session])
+  const blockHistory = useMemo(() => session.editHistory.get(editingPageId ?? '') ?? { past: [], future: [] }, [editingPageId, editorReset, session])
 
   function patchPage(id: string, change: (previous: Page) => Page) {
-    return commit(latest => ({ ...latest, pages: latest.pages.map(item => item.id === id ? revisePage(item, change(item)) : item) }))
+    return commit(latest => ({ ...latest, pages: latest.pages.map(item => item.id === id
+      ? revisePage(item, keepPreviousPageVersion(item, change(item))) : item) }))
+  }
+
+  function checkpointPage(id: string) {
+    return commit(latest => ({ ...latest, pages: latest.pages.map(item => item.id === id ? savePageVersion(item) : item) }))
+  }
+
+  async function restorePageVersion(id: string, version: PageVersion) {
+    await commit(latest => {
+      if (!accessiblePages(latest.pages).some(item => item.id === id)) throw new Error(t('无法打开页面'))
+      return { ...latest, pages: latest.pages.map(item => item.id === id ? revisePage(item, {
+        ...savePageVersion(item), title: version.title, blocks: version.blocks,
+      }) : item) }
+    })
+    session.editHistory.delete(id)
+    resetEditor()
+    inform(t('已恢复页面版本'))
+  }
+
+  async function downloadPage(id: string) {
+    try {
+      const current = session.snapshot().workspace
+      const item = current.pages.find(candidate => candidate.id === id)
+      if (!item) throw new Error()
+      const { filename, blob } = await exportPageMarkdown(item, current)
+      const path = isDesktop ? await chooseExportPath(filename, true) : undefined
+      if (path === null) return
+      if (path) await writeExport(path, blob)
+      else download(blob, filename)
+      inform(t('页面已导出'))
+    } catch { inform(t('无法导出页面，请重试'), true) }
   }
 
   function setPageAppearance(id: string, appearance: PageAppearance) {
@@ -363,14 +398,18 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   }
 
   async function applyImport(result: ImportResult) {
+    for (const [id, bytes] of result.assetFiles) await writeAsset(id, bytes)
     if (result.snapshot) {
       await commit(() => result.snapshot!)
       navigate(result.snapshot.homeId)
       return result.snapshot.pages.length
     }
-    const ids = new Set(session.snapshot().workspace.pages.map(item => item.id))
-    const fresh = result.pages.filter(item => !ids.has(item.id))
-    await commit(latest => ({ ...latest, pages: [...latest.pages, ...fresh], assets: { ...result.assets, ...latest.assets } }))
+    let fresh: Page[] = []
+    await commit(latest => {
+      const ids = new Set(latest.pages.map(item => item.id))
+      fresh = result.pages.filter(item => !ids.has(item.id))
+      return { ...latest, pages: [...latest.pages, ...fresh], assets: { ...result.assets, ...latest.assets } }
+    })
     if (fresh[0]) navigate(fresh[0].id)
     return fresh.length
   }
@@ -395,7 +434,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       blocks: candidate.blocks.map(entry => ({ ...entry, id: key(),
         text: entry.text.replace(/motion-page:([\w-]+)/g, (_, id: string) => `motion-page:${map.get(id) ?? id}`),
         target: entry.target ? map.get(entry.target) ?? entry.target : undefined,
-      })), favorite: false, updatedAt: now(), revision: 1,
+      })), favorite: false, updatedAt: now(), revision: 1, versions: undefined,
       database: candidate.database ? { ...candidate.database, rows: candidate.database.rows.flatMap(record => map.has(record.pageId) ? [{ ...record, pageId: map.get(record.pageId)! }] : []) } : undefined,
     }))
     void commit(latest => ({
@@ -417,13 +456,13 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       canGoForward={selectedTab.cursor < selectedTab.visits.length - 1}
       step={offset => { dispatchTab({ type: 'step', offset }); pageTransition() }}
       activate={id => { dispatchTab({ type: 'select', id }); pageTransition() }}
-      close={id => { scrollPositions.current.delete(id); dispatchTab({ type: 'close', id }); pageTransition() }}
+      close={id => { scrollPositions.current.delete(id); session.searchJumps.delete(id); dispatchTab({ type: 'close', id }); pageTransition() }}
       add={() => { dispatchTab({ type: 'open', tab: makeTab(home?.id ?? null), foreground: true }); pageTransition() }} />
     <Sidebar switcher={<SpaceSwitcher catalog={catalog} busy={switching} select={id => void selectSpace(id).catch(() => inform(t('无法切换项目空间，请重试'), true))}
       create={() => setOverlay({ kind: 'space-editor' })} edit={space => setOverlay({ kind: 'space-editor', space })}
       remove={space => setOverlay({ kind: 'delete-space', space })} />}
       pages={available} homeId={workspace.homeId} current={page?.id ?? ''} navigate={navigate} mobileOpen={mobileOpen} closeMobile={() => setMobileOpen(false)}
-      search={() => setOverlay({ kind: 'search' })} create={parentId => setOverlay({ kind: 'new', parentId })}
+      search={() => setOverlay({ kind: 'search', scope: 'all' })} create={parentId => setOverlay({ kind: 'new', parentId })}
       move={pageId => setOverlay({ kind: 'move', pageId })} trash={trashPage} duplicate={duplicate} place={placeTreePage}
       showArchive={() => setOverlay({ kind: 'archive' })} showTrash={() => setOverlay({ kind: 'trash' })}
       showSettings={() => setOverlay({ kind: 'settings', section: 'general' })} />
@@ -455,6 +494,9 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
             }}><Star size={18} /></button>}
           {page && <DocumentMenu page={page} pages={available} open={pageMenu} setOpen={setPageMenu} outline={showOutline} navigate={navigate}
             setAppearance={value => setPageAppearance(page.id, value)}
+            history={() => setOverlay({ kind: 'history', pageId: page.id })}
+            exportMarkdown={() => void downloadPage(page.id)}
+            exportPdf={() => setPrint({ id: key(), page, workspace })}
             toggleCover={() => { void patchPage(page.id, value => ({ ...value, cover: !value.cover })).catch(() => inform(t('无法保存封面，请重试'), true)) }}
             addChild={() => setOverlay({ kind: 'new', parentId: page.id })} duplicate={() => duplicate(page)}
             move={!page.row && page.id !== workspace.homeId ? () => setOverlay({ kind: 'move', pageId: page.id }) : undefined}
@@ -462,7 +504,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
         </div>
       </header>
       {showOutline && page && <DocumentOutline key={`${selectedTab.id}:${page.id}`} side={pageOutlineSide(page)}
-        headings={headings} scroll={scroll} />}
+        headings={headings} scroll={scroll} reveal={revealBlock} />}
       <div className="workspace-body" id="active-page" role="tabpanel" aria-labelledby={`tab-${selectedTab.id}`} ref={scroll}
         onScroll={event => {
           const positions = scrollPositions.current.get(selectedTab.id) ?? new Map<string | null, number>()
@@ -470,7 +512,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           scrollPositions.current.set(selectedTab.id, positions)
         }}>
         {page ? <div className={`work-area ${fullWidth ? 'wide-doc' : ''}`}>
-          <article className="document" data-page-font={documentFont(page.font)} key={`${selectedTab.id}:${page.id}`}>
+          <article className="document" data-page-font={documentFont(page.font)} key={`${selectedTab.id}:${page.id}:${editorReset}`}>
             <header className={`document-header ${page.cover ? 'covered' : ''}`}>
               {page.cover && coverArtwork()}
               <div className="document-heading">
@@ -484,7 +526,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
             {page.database ? <DatabaseView database={page.database} pages={available} update={database => patchPage(page.id, value => ({ ...value, database }))} open={navigate} add={values => addRecord(page.id, values)} />
-              : <Editor page={page} pages={available} assets={workspace.assets} history={blockHistory} update={blocks => {
+              : <Editor blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
+                pages={available} assets={workspace.assets} history={blockHistory} update={blocks => {
                 session.editHistory.set(page.id, blockHistory)
                 void patchPage(page.id, value => ({ ...value, blocks }))
               }}
@@ -504,7 +547,20 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
         </div> : <div className="startup"><button className="primary" onClick={() => setOverlay({ kind: 'new', parentId: null })}>{t('新建页面')}</button></div>}
       </div>
     </main>
-    {overlay?.kind === 'search' && <SearchPanel pages={available} close={close} navigate={navigate} />}
+    {overlay?.kind === 'search' && <WorkspaceSearch key={overlay.scope} initialScope={overlay.scope} page={page}
+      workspace={workspace} space={space} spaces={catalog.spaces} loadSpace={loadSpace} close={close}
+      open={async (targetSpace, jump, gesture) => {
+        if (targetSpace === spaceId) {
+          if (!pageById.has(jump.pageId)) throw new Error(t('无法打开页面'))
+          navigate(jump.pageId, gesture, jump)
+        } else {
+          const newTab = !!(gesture?.metaKey || (gesture?.ctrlKey && !/mac/i.test(navigator.platform)))
+          const foreground = !newTab || !!gesture?.shiftKey
+          const name = await followPage(jump.pageId, newTab, foreground, targetSpace, jump)
+          if (!name) throw new Error(t('无法打开页面'))
+          if (!foreground) inform(t('已在「{0}」打开新标签', name))
+        }
+      }} />}
     {overlay?.kind === 'new' && <CreatePanel parent={available.find(item => item.id === overlay.parentId)} close={close} create={(title, database) => create(overlay.parentId, title, database)} />}
     {overlay?.kind === 'space-editor' && <SpaceEditor space={overlay.space} close={close} busy={switching}
       save={details => overlay.space ? editSpace(overlay.space.id, details) : createSpace(details)} />}
@@ -513,6 +569,15 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     {overlay?.kind === 'page-icon' && <IconPicker title={t('更改页面图标')} close={close} selected={pageById.get(overlay.pageId)?.icon}
       choose={icon => patchPage(overlay.pageId, value => ({ ...value, icon }))} />}
     {overlay?.kind === 'archive' && <ArchivePanel close={close} apply={applyImport} exportBackup={makeBackup} />}
+    {overlay?.kind === 'history' && (() => {
+      const item = pageById.get(overlay.pageId)
+      return item && <PageHistory page={item} workspace={workspace} close={close}
+        save={() => checkpointPage(item.id)} restore={version => restorePageVersion(item.id, version)} />
+    })()}
+    {print && <PagePrint key={print.id} document={print} finish={() => setPrint(undefined)} failed={() => {
+      setPrint(undefined)
+      inform(t('无法导出页面，请重试'), true)
+    }} />}
     {overlay?.kind === 'trash' && <TrashPanel pages={workspace.pages.filter(item => item.deleted && item.id !== workspace.homeId)}
       close={close} purge={purgeTrash} restore={async id => {
         await commit(latest => {
@@ -800,16 +865,21 @@ function App() {
         })
       } finally { changing.current = false }
     }}
-    followPage={async (id, newTab, foreground) => {
+    followPage={async (id, newTab, foreground, targetSpace, jump) => {
       for (const space of opened.catalog.spaces) {
-        if (space.id === opened.catalog.activeId) continue
+        if (space.id === opened.catalog.activeId || (targetSpace && targetSpace !== space.id)) continue
         const target = await getSession(space.id).catch(() => undefined)
         if (!target || !accessiblePages(target.snapshot().workspace.pages).some(page => page.id === id)) continue
         if (changing.current || activeSpace.current !== opened.catalog.activeId) throw new Error(t('正在切换项目空间'))
+        const tab = newTab ? makeTab(id) : undefined
+        if (jump) {
+          target.tabs ??= initialTabs(tab ? null : id)
+          target.searchJumps.set(tab?.id ?? activeTab(target.tabs).id, jump)
+        }
         if (!foreground) {
-          target.tabs = updateTabs(target.tabs ?? initialTabs(null), { type: 'open', tab: makeTab(id), foreground: false })
+          target.tabs = updateTabs(target.tabs ?? initialTabs(null), { type: 'open', tab: tab ?? makeTab(id), foreground: false })
         } else {
-          const entry: TabAction = newTab ? { type: 'open', tab: makeTab(id), foreground: true } : { type: 'follow', pageId: id }
+          const entry: TabAction = tab ? { type: 'open', tab, foreground: true } : { type: 'follow', pageId: id }
           if (!await activate(space, false, entry)) throw new Error(t('正在切换项目空间'))
         }
         return space.name

@@ -11,6 +11,11 @@ import './ui/theme.css'
 applyTheme(loadPreferences().theme)
 const isAbout = isDesktop && getCurrentWebviewWindow().label === 'motion-about'
 if (!isAbout) applyLanguage()
+if (isDesktop) document.addEventListener('contextmenu', event => {
+  if (!(event.target instanceof Element) || !event.target.closest('a[href], input, textarea, [contenteditable="true"]')) {
+    event.preventDefault()
+  }
+})
 createRoot(document.getElementById('root')!).render(isAbout ? <About /> : <App />)
 
 if (import.meta.env.PROD && !isDesktop && 'serviceWorker' in navigator) {

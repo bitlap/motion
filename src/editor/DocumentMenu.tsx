@@ -1,10 +1,11 @@
 import { useTranslation, getLocale } from '../i18n'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRightToLine, ChevronRight, Copy, Ellipsis, FilePlus2, Image, Link2, ListTree, Maximize2, Search, Trash2, Type } from 'lucide-react'
+import { ArrowRightToLine, ChevronRight, Copy, Ellipsis, FileDown, FilePlus2, History, Image, Link2, ListTree, Maximize2, Search, Trash2, Type } from 'lucide-react'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import { pageOutlineSide, pageRevision, titleOf, type Block, type OutlineSide, type Page, type PageAppearance, type PageFont } from '../data/model'
+import { boardText } from '../data/board'
 import { PageGlyph } from '../ui/primitives'
 import type { OpenPage } from '../workspace/tabs'
 
@@ -25,6 +26,7 @@ type DocumentActions = {
   page: Page; pages: Page[]; outline: boolean; navigate: OpenPage
   setAppearance: (value: PageAppearance) => void
   toggleCover: () => void; addChild: () => void; duplicate: () => void; move?: () => void; trash?: () => void
+  history: () => void; exportMarkdown: () => void; exportPdf: () => void
 }
 
 export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { open: boolean; setOpen: (value: boolean) => void }) {
@@ -63,7 +65,9 @@ export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { 
   </div>
 }
 
-function DocumentActionsPanel({ id, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash }: DocumentActions & {
+function DocumentActionsPanel({
+  id, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash, history, exportMarkdown, exportPdf,
+}: DocumentActions & {
   id: string; run: (action: () => void) => void
 }) {
   const t = useTranslation()
@@ -84,9 +88,11 @@ function DocumentActionsPanel({ id, run, page, pages, outline, navigate, setAppe
     { label: t('创建副本'), keywords: t('复制'), icon: Copy, action: duplicate },
     { label: t('移动页面'), keywords: t('目录 空间'), icon: ArrowRightToLine, action: move },
     { label: t('添加子页面'), keywords: t('新建'), icon: FilePlus2, action: addChild },
+    { label: t('导出 Markdown'), keywords: 'Markdown', icon: FileDown, action: exportMarkdown },
+    { label: t('导出 PDF'), keywords: 'PDF', icon: FileDown, action: exportPdf },
   ].filter(item => item.action && matches(`${item.label} ${item.keywords}`))
   const trashMatch = trash && matches(t('移入回收站 删除页面'))
-  const summaryMatch = matches(t('文档摘要 修订版本 修改时间 字数 引用此页'))
+  const summaryMatch = matches(t('文档摘要 修订版本 修改时间 字数 引用此页 页面历史'))
 
   useLayoutEffect(() => search.current?.focus(), [])
 
@@ -131,7 +137,7 @@ function DocumentActionsPanel({ id, run, page, pages, outline, navigate, setAppe
     {trashMatch && <div className="page-menu-section">
       <button type="button" className="danger" onClick={() => run(trash)}><Trash2 size={16} />{t('移入回收站')}</button>
     </div>}
-    {summaryMatch && <DocumentSummary page={page} pages={pages} navigate={navigate} run={run} />}
+    {summaryMatch && <DocumentSummary page={page} pages={pages} navigate={navigate} run={run} history={history} />}
     {!actions.length && !appearanceMatch && !trashMatch && !summaryMatch && <p className="page-menu-empty" role="status">{t('没有匹配的操作')}</p>}
   </div>
 }
@@ -152,6 +158,7 @@ function markdownText(node: MarkdownNode): string {
 function documentWordCount(title: string, blocks: Block[]) {
   const text = [title, ...blocks.flatMap(block => {
     if (block.kind === 'page' || block.kind === 'divider') return []
+    if (block.kind === 'board') return [boardText(block.board)]
     if (block.kind === 'code' || block.kind === 'file' || block.kind === 'image') return [block.text]
     return [markdownText(parser.parse(block.text)), block.kind === 'toggle' ? block.extra ?? '' : '']
   })].join(' ')
@@ -160,8 +167,8 @@ function documentWordCount(title: string, blocks: Block[]) {
   return separated.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’][\p{L}\p{N}\p{M}]+)*/gu)?.length ?? 0
 }
 
-function DocumentSummary({ page, pages, navigate, run }: {
-  page: Page; pages: Page[]; navigate: OpenPage; run: (action: () => void) => void
+function DocumentSummary({ page, pages, navigate, run, history }: {
+  page: Page; pages: Page[]; navigate: OpenPage; run: (action: () => void) => void; history: () => void
 }) {
   const t = useTranslation()
   const [showBacklinks, setShowBacklinks] = useState(false)
@@ -187,6 +194,9 @@ function DocumentSummary({ page, pages, navigate, run }: {
       <div><dt>{t('修改时间')}</dt><dd>{modified}</dd></div>
       <div><dt>{t('字数')}</dt><dd>{wordCount.toLocaleString(getLocale())}</dd></div>
     </dl>
+    <button type="button" className="summary-backlinks-toggle" onClick={() => run(history)}>
+      <History size={14} aria-hidden="true" />{t('页面历史')}
+    </button>
     <button type="button" className="page-menu-disclosure summary-backlinks-toggle" aria-expanded={showBacklinks}
       aria-controls={backlinksId} onClick={() => setShowBacklinks(value => !value)}>
       <Link2 size={14} aria-hidden="true" />{t('引用此页')}

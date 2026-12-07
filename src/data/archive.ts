@@ -3,8 +3,9 @@ import { strFromU8, strToU8, unzip, zip } from 'fflate'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import { block, isTextColor, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from './model'
-import { blobBuffer, hashAsset, readAsset, safeAssetId, writeAsset } from './storage'
+import { block, blockAssetIds, expandLegacyToggles, isListKind, isTextColor, listStart, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from './model'
+import { boardFence, emptyBoard, isBoard, parseBoard } from './board'
+import { blobBuffer, hashAsset, readAsset, safeAssetId } from './storage'
 
 const parser = unified().use(remarkParse).use(remarkGfm)
 const limit = 256 * 1024 * 1024
@@ -126,7 +127,8 @@ function documentBlocks(source: string, page: Page) {
         blocks.push(block('markdown', raw))
       }
     } else if (node.type === 'code') {
-      blocks.push({ ...block('code', node.value), extra: node.lang ?? '' })
+      const board = node.lang === boardFence ? parseBoard(node.value) : undefined
+      blocks.push(board ? { ...block('board'), board } : { ...block('code', node.value), extra: node.lang ?? '' })
     } else if (node.type === 'thematicBreak') {
       blocks.push(block('divider'))
     } else {
@@ -136,12 +138,18 @@ function documentBlocks(source: string, page: Page) {
   return blocks.length ? blocks : [block()]
 }
 
-export type ImportResult = { pages: Page[]; assets: Record<string, Asset>; documents: number; warnings: string[]; snapshot?: Workspace }
+export type ImportSource = 'standard' | 'feishu'
+type ImportedLink = { from: string; url: string; target?: string }
+export type ImportResult = {
+  pages: Page[]; assets: Record<string, Asset>; documents: number; warnings: string[]; snapshot?: Workspace
+  source: ImportSource; assetFiles: Map<string, Uint8Array>; localLinks: number; externalLinks: number; links: ImportedLink[]
+}
 
-export async function importArchive(file: File): Promise<ImportResult> {
+export async function importArchive(file: File, source: ImportSource = 'standard'): Promise<ImportResult> {
   if (file.size > limit) throw new Error('文件超过 256 MB，请分批导入')
   const input = new Uint8Array(await file.arrayBuffer())
   const files = new Map<string, Uint8Array>()
+  const assetFiles = new Map<string, Uint8Array>()
   const budget = { bytes: 0 }
 
   async function expand(bytes: Uint8Array, depth = 0) {
@@ -166,23 +174,29 @@ export async function importArchive(file: File): Promise<ImportResult> {
       if (!bytes || await hashAsset(bytes) !== id) throw new Error('Motion 备份内有缺失或损坏的附件')
       return [id, bytes] as const
     }))
-    for (const [id, bytes] of attachments) await writeAsset(id, bytes)
-    return { pages: snapshot.pages, assets: snapshot.assets, documents: snapshot.pages.length, warnings: [], snapshot }
+    for (const [id, bytes] of attachments) assetFiles.set(id, bytes)
+    return { pages: snapshot.pages, assets: snapshot.assets, documents: snapshot.pages.length, warnings: [], snapshot,
+      source, assetFiles, localLinks: 0, externalLinks: 0, links: [] }
   }
 
   const paths = Array.from(files.keys()).filter(path => /\.(md|csv)$/i.test(path))
-  if (!paths.length) throw new Error('包内没有 Markdown 或 CSV，请用 Notion 的 Markdown & CSV 格式重新导出')
+  if (!paths.length) throw new Error(source === 'feishu'
+    ? '包内没有 Markdown，请从飞书下载 Markdown 文件'
+    : '包内没有 Markdown 或 CSV，请用 Notion 的 Markdown & CSV 格式重新导出')
   const warnings = new Set<string>()
   const byPath = new Map<string, Page>()
   const byId = new Map<string, Page>()
   const byStem = new Map<string, Page>()
   const assetIds = new Map<string, string>()
   const assets: Record<string, Asset> = {}
+  const links = new Map<string, ImportedLink>()
+  let localLinks = 0
+  let externalLinks = 0
 
   for (const path of paths) {
     const csv = /\.csv$/i.test(path)
-    const original = sourceId(path)
-    const id = original ? `notion-${original}` : `import-${await hashAsset(strToU8(baseStem(path)))}`
+    const original = source === 'standard' ? sourceId(path) : undefined
+    const id = original ? `notion-${original}` : `${source === 'feishu' ? 'feishu' : 'import'}-${await hashAsset(strToU8(baseStem(path)))}`
     const existing = byId.get(id)
     const page = existing ?? { ...newPage(null, titleFromPath(path), csv ? 'database' : 'file'), id }
     if (csv) page.icon = 'database'
@@ -191,6 +205,20 @@ export async function importArchive(file: File): Promise<ImportResult> {
     byStem.set(baseStem(path), page)
   }
   const byFolder = notionFolderParents(byPath)
+  if (source === 'feishu') {
+    const folders = new Set<string>()
+    for (const path of paths) {
+      for (let folder = dirname(path); folder; folder = dirname(folder)) folders.add(folder)
+    }
+    for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
+      if (byStem.has(folder)) continue
+      const parent = byStem.get(dirname(folder))
+      const id = `feishu-folder-${await hashAsset(strToU8(folder))}`
+      const page = { ...newPage(parent?.id ?? null, basename(folder), 'folder'), id }
+      byStem.set(folder, page)
+      byId.set(id, page)
+    }
+  }
 
   for (const [path, bytes] of files) {
     if (byPath.has(path) || /(?:^|\/)index\.html$/i.test(path)) continue
@@ -199,9 +227,13 @@ export async function importArchive(file: File): Promise<ImportResult> {
     const type = types[name.split('.').at(-1)?.toLowerCase() ?? ''] ?? 'application/octet-stream'
     assetIds.set(path, id)
     if (!assets[id]) {
-      await writeAsset(id, bytes)
+      assetFiles.set(id, bytes)
       assets[id] = { name, type, size: bytes.byteLength }
     }
+  }
+
+  function recordLink(path: string, url: string, target?: string) {
+    if (source === 'feishu') links.set(JSON.stringify([path, url]), { from: path, url, target })
   }
 
   function localize(url: string, path: string, image: boolean) {
@@ -210,17 +242,35 @@ export async function importArchive(file: File): Promise<ImportResult> {
     const relative = safePath(`${dirname(path)}/${destination}`)
     if (!isRemote && destination) {
       const other = byPath.get(relative) ?? byPath.get(destination) ?? byStem.get(baseStem(relative))
-      if (other && !image) return `motion-page:${other.id}`
+      if (other && !image) {
+        localLinks++
+        recordLink(path, url, other.id)
+        if (source === 'feishu' && url.includes('#')) warnings.add(translate('链接已定位到页面，请检查标题锚点 {0}（{1}）', url, basename(path)))
+        return `motion-page:${other.id}`
+      }
       const asset = assetIds.get(relative) ?? assetIds.get(destination)
       if (asset) return `motion-asset:${asset}`
-      if (/\.(md|csv|pdf|png|jpg|jpeg|gif|webp)$/i.test(destination) || image) warnings.add(translate('找不到 {0}（{1}）', url, basename(path)))
+      if (/\.(md|csv|pdf|png|jpg|jpeg|gif|webp)$/i.test(destination) || image ||
+          (source === 'feishu' && !/^[a-z][a-z\d+.-]*:/i.test(destination))) {
+        warnings.add(translate('找不到 {0}（{1}）', url, basename(path)))
+      }
     }
     if (isRemote && /(?:^\/\/|^https?:\/\/)(?:[^/]+\.)?notion\.(?:so|site)\//i.test(url)) {
       const original = destination.match(/([a-f\d]{32})(?:\/)?$/i)?.[1]?.toLowerCase()
-      if (original && byId.has(`notion-${original}`)) return `motion-page:notion-${original}`
+      if (original && byId.has(`notion-${original}`)) {
+        localLinks++
+        return `motion-page:notion-${original}`
+      }
       warnings.add(translate('保留 Notion 链接 {0}（{1}）', url, basename(path)))
     }
     if (image && isRemote) warnings.add(translate('保留外部图片 {0}（{1}）', url, basename(path)))
+    if (isRemote) {
+      externalLinks++
+      recordLink(path, url)
+      if (!image && source === 'feishu' && /^(?:https?:)?\/\/(?:[^/]+\.)?(?:feishu\.cn|larksuite\.com)\//i.test(url)) {
+        warnings.add(translate('保留飞书链接 {0}（{1}）', url, basename(path)))
+      }
+    }
     return url
   }
 
@@ -294,7 +344,10 @@ export async function importArchive(file: File): Promise<ImportResult> {
     }
     page.database = { fields, rows, view: 'table' }
   }
-  return { pages: Array.from(byId.values()), assets, documents: paths.length, warnings: Array.from(warnings) }
+  return { pages: Array.from(byId.values()), assets, documents: paths.length, warnings: Array.from(warnings),
+    source, assetFiles, localLinks, externalLinks, links: [...links.values()].map(link => ({
+      ...link, target: link.target ? titleOf(byId.get(link.target)) : undefined,
+    })) }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -302,12 +355,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 function validBlock(value: unknown) {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.text !== 'string') return false
   const length = value.text.length
-  const { color, colors, column } = value
+  const { color, colors, column, board } = value
   return (color === undefined || isTextColor(color)) && (colors === undefined || Array.isArray(colors) && colors.every(range =>
     isRecord(range) && typeof range.from === 'number' && typeof range.to === 'number' && Number.isInteger(range.from) &&
     Number.isInteger(range.to) && range.from >= 0 && range.from < range.to && range.to <= length && isTextColor(range.color)))
     && (column === undefined || isRecord(column) && typeof column.group === 'string' && /^[\w-]+$/.test(column.group) &&
       (column.index === 0 || column.index === 1))
+    && (board === undefined || value.kind === 'board' && isBoard(board))
 }
 
 export function readSnapshot(contents: string): Workspace {
@@ -321,6 +375,10 @@ export function readSnapshot(contents: string): Workspace {
         typeof page.title !== 'string' || typeof page.updatedAt !== 'string' ||
         (page.parentId !== null && typeof page.parentId !== 'string') ||
         !Array.isArray(page.blocks) || !page.blocks.every(validBlock) ||
+        (page.versions !== undefined && (!Array.isArray(page.versions) || !page.versions.every(version =>
+          isRecord(version) && typeof version.id === 'string' && typeof version.title === 'string' &&
+          typeof version.capturedAt === 'string' && Number.isFinite(Date.parse(version.capturedAt)) &&
+          Array.isArray(version.blocks) && version.blocks.every(validBlock)))) ||
         (page.database !== undefined && (!isRecord(page.database) || !Array.isArray(page.database.rows) || !Array.isArray(page.database.fields)))) {
       throw new Error('Motion 备份中有无效页面')
     }
@@ -335,37 +393,106 @@ export function readSnapshot(contents: string): Workspace {
   return data as Workspace
 }
 
-function portableBlock(item: Block, workspace: Workspace) {
-  const text = item.text.replace(/motion-page:([\w-]+)/g, '$1.md').replace(/motion-asset:([\da-f]{64})/g, '../assets/$1')
+type MarkdownLinks = { page: (id: string) => string; asset: (id: string) => string }
+const archiveLinks: MarkdownLinks = { page: id => `${id}.md`, asset: id => `../assets/${id}` }
+const motionLinks: MarkdownLinks = { page: id => `motion-page:${id}`, asset: id => `motion-asset:${id}` }
+
+function portableBlock(item: Block, workspace: Workspace, links: MarkdownLinks, listNumber?: number) {
+  const rewrite = (value: string) => value.replace(/motion-page:([\w-]+)/g, (_, id: string) => links.page(id))
+    .replace(/motion-asset:([\da-f]{64})/g, (_, id: string) => links.asset(id))
+  const text = rewrite(item.text)
   switch (item.kind) {
     case 'h1': return `# ${text}`
     case 'h2': return `## ${text}`
     case 'h3': return `### ${text}`
-    case 'bullet': return `- ${text}`
-    case 'numbered': return `${item.extra && /^\d{1,9}$/.test(item.extra) ? item.extra : '1'}. ${text}`
-    case 'todo': return `- [${item.checked ? 'x' : ' '}] ${text}`
+    case 'bullet': return `- ${text.replaceAll('\n', '  \n  ')}`
+    case 'numbered': {
+      const marker = `${listNumber ?? listStart(item)}. `
+      return marker + text.replaceAll('\n', `  \n${' '.repeat(marker.length)}`)
+    }
+    case 'todo': return `- [${item.checked ? 'x' : ' '}] ${text.replaceAll('\n', '  \n  ')}`
     case 'quote':
     case 'callout': return text.split('\n').map(line => `> ${line}`).join('\n')
     case 'code': {
-      const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map(ticks => ticks.length + 1)))
-      return `${fence}${item.extra || ''}\n${text}\n${fence}`
+      const fence = '`'.repeat(Math.max(3, ...(item.text.match(/`+/g) ?? []).map(ticks => ticks.length + 1)))
+      return `${fence}${item.extra || ''}\n${item.text}\n${fence}`
     }
     case 'divider': return '---'
-    case 'toggle': return `<details><summary>${text}</summary>\n\n${item.extra ?? ''}\n\n</details>`
-    case 'page': return item.target ? `[${titleOf(workspace.pages.find(page => page.id === item.target))}](${item.target}.md)` : ''
-    case 'image': return item.asset ? `![${text}](../assets/${item.asset})` : ''
-    case 'file': return item.asset ? `[${text || workspace.assets[item.asset]?.name || '附件'}](../assets/${item.asset})` : ''
+    case 'board': {
+      const fence = '`'.repeat(3)
+      return `${fence}${boardFence}\n${JSON.stringify(item.board ?? emptyBoard)}\n${fence}`
+    }
+    case 'page': return item.target ? `[${titleOf(workspace.pages.find(page => page.id === item.target))}](${links.page(item.target)})` : ''
+    case 'image': return item.asset ? `![${text}](${links.asset(item.asset)})` : ''
+    case 'file': return item.asset ? `[${text || workspace.assets[item.asset]?.name || '附件'}](${links.asset(item.asset)})` : ''
     default: return text
   }
 }
 
 const csvCell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
 
+function zipFiles(files: Record<string, Uint8Array>) {
+  return new Promise<Uint8Array>((resolve, reject) => zip(files, { level: 3 }, (error, bytes) => error ? reject(error) : resolve(bytes)))
+}
+
+export function pageMarkdown(page: Page, workspace: Workspace, links: MarkdownLinks = motionLinks, includeDatabase = true) {
+  const content: string[] = []
+  let previous: Block | undefined
+  let listNumber: number | undefined
+  for (const item of expandLegacyToggles(page.blocks)) {
+    const sameColumn = item.column?.group === previous?.column?.group && item.column?.index === previous?.column?.index
+    listNumber = item.kind === 'numbered' ? sameColumn && listNumber !== undefined ? listNumber + 1 : listStart(item) : undefined
+    const text = portableBlock(item, workspace, links, listNumber)
+    if (previous && sameColumn && (previous.kind === item.kind || previous.kind !== 'numbered' && item.kind !== 'numbered') &&
+        isListKind(previous.kind) && isListKind(item.kind)) content[content.length - 1] += `\n${text}`
+    else content.push(text)
+    previous = item
+  }
+  if (includeDatabase && page.database) {
+    const { fields, rows } = page.database
+    const titles = new Map(workspace.pages.map(item => [item.id, titleOf(item)]))
+    const cell = (value: unknown) => String(value ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|')
+    const markdownRow = (values: unknown[]) => `| ${values.map(cell).join(' | ')} |`
+    content.push([
+      markdownRow([translate('名称'), ...fields.map(field => field.name)]),
+      markdownRow(Array(fields.length + 1).fill('---')),
+      ...rows.map(row => markdownRow([titles.get(row.pageId), ...fields.map(field => row.values[field.id])])),
+    ].join('\n'))
+  }
+  return `# ${titleOf(page)}\n\n${content.join('\n\n')}\n`
+}
+
+export function pageExportName(page: Page) {
+  const name = titleOf(page).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim().replace(/^[. ]+|[. ]+$/g, '').slice(0, 90)
+  return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name) ? `_${name}` : name || 'Motion'
+}
+
+export async function exportPageMarkdown(page: Page, workspace: Workspace) {
+  const files: Record<string, Uint8Array> = {}
+  const paths = new Map<string, string>()
+  for (const id of blockAssetIds(page.blocks)) {
+    const asset = workspace.assets[id]
+    if (!asset) continue
+    const extension = asset.name.match(/\.([a-z0-9]{1,10})$/i)?.[1]
+    const known = Object.keys(types).find(entry => types[entry] === asset.type)
+    const portableExtension = extension && (!known || types[extension.toLowerCase()] === asset.type) ? extension : known
+    const suffix = portableExtension ? `.${portableExtension}` : ''
+    const path = `assets/${id}${suffix}`
+    files[path] = await readAsset(id)
+    paths.set(id, path)
+  }
+  const filename = pageExportName(page)
+  const markdown = pageMarkdown(page, workspace, { ...motionLinks, asset: id => paths.get(id) ?? motionLinks.asset(id) })
+  if (!paths.size) return { filename: `${filename}.md`, blob: new Blob([markdown], { type: 'text/markdown;charset=utf-8' }) }
+  files[`${filename}.md`] = strToU8(markdown)
+  return { filename: `${filename}.zip`, blob: new Blob([blobBuffer(await zipFiles(files))], { type: 'application/zip' }) }
+}
+
 export async function exportArchive(workspace: Workspace): Promise<Blob> {
   const files: Record<string, Uint8Array> = { 'motion.json': strToU8(JSON.stringify(workspace, null, 2)) }
   const titles = new Map(workspace.pages.map(page => [page.id, titleOf(page)]))
   for (const page of workspace.pages) {
-    files[`pages/${page.id}.md`] = strToU8(`# ${titleOf(page)}\n\n${page.blocks.map(item => portableBlock(item, workspace)).join('\n\n')}\n`)
+    files[`pages/${page.id}.md`] = strToU8(pageMarkdown(page, workspace, archiveLinks, false))
     if (page.database) {
       const { fields, rows } = page.database
       const records = [['名称', ...fields.map(field => field.name)], ...rows.map(row => [titles.get(row.pageId), ...fields.map(field => row.values[field.id])])]
@@ -373,7 +500,7 @@ export async function exportArchive(workspace: Workspace): Promise<Blob> {
     }
   }
   for (const id of Object.keys(workspace.assets)) files[`assets/${id}`] = await readAsset(id)
-  const buffer = await new Promise<Uint8Array>((resolve, reject) => zip(files, { level: 3 }, (error, bytes) => error ? reject(error) : resolve(bytes)))
+  const buffer = await zipFiles(files)
   return new Blob([blobBuffer(buffer)], { type: 'application/zip' })
 }
 

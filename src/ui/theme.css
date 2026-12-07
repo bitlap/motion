@@ -43,19 +43,19 @@
 
 [data-theme="dark"] :is(.document-title, .editor, .page-link-block, .search-results button, .destination-list button, .record-card, .callout) { color: var(--ink); }
 [data-theme="dark"] .document-title::placeholder,
-[data-theme="dark"] :is(.block-placeholder, .breadcrumb svg, .list-block > span, .record-name svg, .records-table thead th, .calendar-cell.other-month, .page-link-block > svg, .soft-button, .code-language-trigger, .import-summary) { color: var(--muted); }
-[data-theme="dark"] :is(.document-icon, .callout, .block-content code, .inline-preview code) { background: var(--accent-soft); color: var(--accent); }
+[data-theme="dark"] :is(.block-placeholder, .breadcrumb svg, .record-name svg, .records-table thead th, .calendar-cell.other-month, .page-link-block > svg, .soft-button, .code-language-trigger, .import-summary) { color: var(--muted); }
+[data-theme="dark"] :is(.document-icon, .block-content code, .inline-preview code) { background: var(--accent-soft); color: var(--accent); }
+[data-theme="dark"] .block-content pre > code { background: transparent; color: inherit; }
 [data-theme="dark"] .document-icon:hover { background: #414870; }
 [data-theme="dark"] .document-icon.cover-icon { border-color: var(--canvas); }
 [data-theme="dark"] .document-title:focus-visible { box-shadow: 0 2px 0 var(--accent-soft); }
-[data-theme="dark"] .callout { border-color: var(--line); }
-[data-theme="dark"] .callout > svg { color: var(--accent); }
 [data-theme="dark"] :is(.search-field, .form-stack input, .form-stack select, .form-stack textarea) { border-color: var(--line); }
 [data-theme="dark"] :is(.search-field, .code-language-search):focus-within { border-color: var(--accent); }
 [data-theme="dark"] .search-field input { background: transparent; }
 
 [data-theme="dark"] :is(.code-block, .view-tabs, .drop-zone, .import-summary, .board-column) { background: var(--night-inset); }
-[data-theme="dark"] :is(.icon-button:hover, .block-edit textarea, .records-table thead, .calendar-day-name, .calendar-cell.other-month, .cell-input:hover, .tone-empty) { background: var(--night-raised); }
+[data-theme="dark"] { --block-edit-surface: var(--night-raised); }
+[data-theme="dark"] :is(.icon-button:hover, .records-table thead, .calendar-day-name, .calendar-cell.other-month, .cell-input:hover, .tone-empty) { background: var(--night-raised); }
 [data-theme="dark"] .code-block { color: var(--ink); }
 [data-theme="dark"] .code-block :is(.cm-cursor, .cm-dropCursor) {
   border-left-color: var(--ink);

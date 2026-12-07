@@ -8,6 +8,7 @@ import { languages } from '@codemirror/language-data'
 import { Compartment, EditorState, StateEffect, StateField, Transaction, type Range } from '@codemirror/state'
 import { Decoration, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import { writeClipboardText } from '../ui/clipboard'
 import { codeLanguages, findCodeLanguage, highlightCode, type CodeLanguage } from './code-languages'
 
 function LanguagePicker({ language, change }: { language?: string; change: (value: string) => void }) {
@@ -158,22 +159,9 @@ function tokenRanges(html: string) {
   return ranges
 }
 
-async function writeCode(source: string) {
-  try { if (navigator.clipboard) { await navigator.clipboard.writeText(source); return } }
-  catch { /* WebKit may require the legacy clipboard command for a desktop app. */ }
-  const area = document.createElement('textarea')
-  const focused = document.activeElement
-  area.className = 'visually-hidden'
-  area.value = source
-  document.body.append(area)
-  area.select()
-  try { if (!document.execCommand('copy')) throw new Error('无法复制代码') }
-  finally { area.remove(); if (focused instanceof HTMLElement) focused.focus({ preventScroll: true }) }
-}
-
 export function CodeBlock({ source, language, focus, changeSource, changeLanguage, finishFence, report }: {
   source: string; language?: string; focus: boolean; changeSource: (value: string) => void; changeLanguage: (value: string) => void
-  finishFence: (value: string) => boolean; report: (message: string) => void
+  finishFence?: (value: string) => boolean; report: (message: string) => void
 }) {
   const t = useTranslation()
   const mount = useRef<HTMLDivElement>(null)
@@ -195,7 +183,7 @@ export function CodeBlock({ source, language, focus, changeSource, changeLanguag
       keymap.of([
         { key: 'Enter', run(editor) {
           const { state } = editor
-          if (state.selection.main.empty && state.selection.main.head === state.doc.length && current.current.finishFence(state.doc.toString())) return true
+          if (state.selection.main.empty && state.selection.main.head === state.doc.length && current.current.finishFence?.(state.doc.toString())) return true
           return insertNewlineAndIndent(editor)
         } },
         indentWithTab, ...closeBracketsKeymap, ...defaultKeymap,
@@ -257,7 +245,7 @@ export function CodeBlock({ source, language, focus, changeSource, changeLanguag
     <div className="code-toolbar">
       <LanguagePicker language={language} change={changeLanguage} />
       <button type="button" className="code-copy" aria-label={copied ? t('代码已复制') : t('复制代码')} disabled={!source}
-        onClick={() => void writeCode(view.current?.state.doc.toString() ?? source).then(() => {
+        onClick={() => void writeClipboardText(view.current?.state.doc.toString() ?? source).then(() => {
           setCopied(true)
           window.clearTimeout(copyTimer.current)
           copyTimer.current = window.setTimeout(() => setCopied(false), 1700)

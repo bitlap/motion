@@ -78,7 +78,7 @@ export function WindowTabs({ native, tabs, current, pages, home, activate, close
       <SidebarToggle className="show-mobile" open={mobileOpen} toggle={toggleMobile} />
     </div>
     <div className="window-strip" data-tauri-drag-region={native || undefined}>
-      <div className="history-buttons" role="group" aria-label={t('页面历史')}>
+      <div className="history-buttons" role="group" aria-label={t('页面导航历史')}>
         <button type="button" className="icon-button" title={t('后退')} disabled={!canGoBack} onClick={() => step(-1)}><ChevronLeft size={17} /></button>
         <button type="button" className="icon-button" title={t('前进')} disabled={!canGoForward} onClick={() => step(1)}><ChevronRight size={17} /></button>
       </div>

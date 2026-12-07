@@ -227,8 +227,10 @@ export const changeDesktopDirectory = (directory: string) =>
 export const chooseDataDirectory = (current: string) =>
   open({ title: translate('选择 Motion 数据目录'), directory: true, multiple: false, defaultPath: current })
 
-export function chooseExportPath(filename: string) {
-  return save({ title: translate('导出 Motion 资料库'), defaultPath: filename, filters: [{ name: 'ZIP', extensions: ['zip'] }] })
+export function chooseExportPath(filename: string, page = false) {
+  const extension = filename.endsWith('.md') ? 'md' : 'zip'
+  return save({ title: translate(page ? '导出页面' : '导出 Motion 资料库'), defaultPath: filename,
+    filters: [{ name: extension === 'md' ? 'Markdown' : 'ZIP', extensions: [extension] }] })
 }
 
 export async function writeExport(path: string, archive: Blob) {
