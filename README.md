@@ -133,7 +133,7 @@ npm run desktop -- build --debug --bundles app
 
 本次 iCloud 同步仅面向 macOS 原生应用；在登录同一 Apple 账户的多台 Mac 上连接 iCloud，即可使用同一份云端数据。iPhone 支持留待原生 App 推出后实现。
 
-**开发和发布配置：** 已在团队 `RJRN9XZY88` 下注册 `org.bitlap.motion`，启用 iCloud 并关联 `iCloud.org.bitlap.motion`，生成 `Motion org.bitlap.motion Developer ID` 描述文件。iCloud 专用配置会使用本机钥匙串中的 `Developer ID Application: GUOBIN LI (RJRN9XZY88)` 证书，并把 `src-tauri/.signing/Motion.provisionprofile` 嵌入应用。该本地目录已加入 Git 忽略规则，不提交描述文件或签名私钥。
+**开发和发布配置：** 在 Apple Developer 后台为应用启用 iCloud，并关联对应容器。构建时使用本机钥匙串中的 Developer ID 签名身份，将匹配的描述文件放在 `src-tauri/.signing/Motion.provisionprofile`，由 iCloud 专用配置嵌入应用。该目录已加入 Git 忽略规则；账号、团队信息、证书和签名私钥不应写入公开文档。
 
 ```sh
 # 构建带 iCloud 权限和 Developer ID 签名的应用
@@ -143,7 +143,7 @@ npm run desktop:icloud
 npm run desktop:icloud -- --debug --bundles app
 ```
 
-新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载上述描述文件，放到 `src-tauri/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
+新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载与应用匹配的描述文件，放到 `src-tauri/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
 
 默认开发构建及现有 CI 的临时签名不具备 iCloud 权限。正式对外分发还需完成 Apple 公证；公证不使用普通 Apple 账户密码，需配置合适的公证凭据。上线前需要用两台登录同一 Apple 账户的 Mac 验证上传、下载、离线恢复、账户退出及冲突保留。
 
