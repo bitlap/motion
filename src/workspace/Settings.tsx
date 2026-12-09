@@ -24,7 +24,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
   const t = useTranslation()
   const language = useLocale()
   const selectedItem = useRef<HTMLButtonElement>(null)
-  const title = section === 'general' ? t('通用') : t('S3云同步')
+  const title = section === 'general' ? t('通用') : t('云同步')
   const [moving, setMoving] = useState(false)
   const [savingTheme, setSavingTheme] = useState(false)
   const [storageError, setStorageError] = useState('')
@@ -60,7 +60,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
       {isDesktop && <button type="button" className="settings-nav-parent" aria-current={section === 'sync' ? 'page' : undefined}
         aria-controls="settings-page" ref={section === 'sync' ? selectedItem : undefined}
         disabled={moving} onClick={() => select('sync')}>
-        <Cloud size={16} aria-hidden="true" /><span>{t('S3云同步')}</span>
+        <Cloud size={16} aria-hidden="true" /><span>{t('云同步')}</span>
       </button>}
     </nav>
     <section className="settings-content" id="settings-page" key={section} aria-labelledby="settings-page-title">

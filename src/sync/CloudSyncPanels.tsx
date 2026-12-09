@@ -2,7 +2,7 @@ import { useTranslation, getLocale } from '../i18n'
 import { useState } from 'react'
 import { ChevronDown, CircleCheck, Cloud, CloudAlert, Eye, EyeOff, RefreshCw } from 'lucide-react'
 import {
-  checkStorageAccess, providerLabel, revealStorageSecrets, storageError,
+  checkStorageAccess, supportsICloud, providerLabel, revealStorageSecrets, storageError,
   type StorageConfig, type StorageProfile, type StorageProvider,
 } from './objectStorage'
 import { SettingRow } from '../ui/SettingRow'
@@ -15,7 +15,7 @@ export function CloudSyncStatus({ cloud, open }: { cloud: CloudSync; open: () =>
     : cloud.error || cloud.result?.errors.length ? { state: 'error', label: t('同步失败'), Icon: CloudAlert }
     : cloud.result?.conflicts.length ? { state: 'error', label: t('同步冲突'), Icon: CloudAlert }
     : cloud.pending ? { state: 'idle', label: t('待同步'), Icon: Cloud }
-    : { state: 'success', label: t('已同步'), Icon: CircleCheck }
+    : { state: 'success', label: t(cloud.config?.provider === 'icloud' ? '已写入 iCloud' : '已同步'), Icon: CircleCheck }
   const title = [status.label, cloud.lastSync && t('上次同步 {0}', new Date(cloud.lastSync).toLocaleTimeString(getLocale()))].filter(Boolean).join('\n')
 
   return <button type="button" className="cloud-sync-status" data-state={status.state} title={title}
@@ -160,16 +160,50 @@ function StorageSettingsForm({ provider, cloud, pending, setPending }: {
   </form>
 }
 
+function ICloudSettings({ cloud, pending, setPending }: { cloud: CloudSync; pending: boolean; setPending: (value: boolean) => void }) {
+  const t = useTranslation()
+  const [error, setError] = useState('')
+  const status = cloud.connections.icloudStatus
+  const active = cloud.connections.active === 'icloud'
+  async function run(action: () => Promise<void>) {
+    setPending(true); setError('')
+    try { await action() }
+    catch (failure) { setError(storageError(failure, '无法连接 iCloud')) }
+    finally { setPending(false) }
+  }
+  return <div className="form-stack storage-config-form">
+    <SettingRow label="iCloud" description={<span role="status">{t(status.message)}</span>}>
+      <button type="button" className="soft-button" disabled={pending || cloud.busy}
+        onClick={() => void run(() => cloud.refreshConnections())}>{t('重新检查')}</button>
+    </SettingRow>
+    <p className="storage-feedback">{t('使用系统 Apple 账户，无需填写密钥。请开启 iCloud 云盘，并允许 Motion 使用 iCloud。')}</p>
+    <p className="storage-feedback">{t('连接后默认自动同步文档、项目空间和附件。本机保留离线副本，iCloud 负责后台上传；其他设备收到文件可能需要一些时间。')}</p>
+    <p className="storage-feedback">{t('在登录同一 Apple 账户的 Mac 上连接 iCloud，即可同步 Motion 数据。')}</p>
+    {error && <p className="form-error" role="alert">{t(error)}</p>}
+    {cloud.configError && <p className="form-error" role="alert">{t(cloud.configError)}</p>}
+    <div className="modal-actions storage-config-actions">
+      {(active || status.selected) && <button type="button" className="soft-button" disabled={pending || cloud.busy}
+        onClick={() => void run(() => cloud.disconnect('icloud'))}>{t('断开配置')}</button>}
+      {!active && <button type="button" className="primary" disabled={pending || cloud.busy || !status.available}
+          onClick={() => void run(async () => {
+            const config = cloud.connections.icloud
+            if (!config) throw new Error(status.message)
+            await cloud.save({ ...config, secretId: '', secretKey: '', token: '' })
+          })}>{t('连接 iCloud')}</button>}
+    </div>
+  </div>
+}
+
 export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
   const t = useTranslation()
   const [selectedProvider, setSelectedProvider] = useState<StorageProvider>()
   const [pending, setPending] = useState(false)
   const activeProvider = cloud.connections.active
-  const provider = selectedProvider ?? activeProvider ?? (cloud.connections.s3 && !cloud.connections.cos ? 's3' : 'cos')
+  const provider = selectedProvider ?? activeProvider ?? ((cloud.connections.icloudStatus.selected || cloud.connections.icloudStatus.available) ? 'icloud' : cloud.connections.s3 && !cloud.connections.cos ? 's3' : 'cos')
   const active = activeProvider === provider
   const { conflicts = [], errors = [], uploaded = 0, downloaded = 0 } = cloud.result ?? {}
   const time = cloud.lastSync ? new Date(cloud.lastSync).toLocaleTimeString(getLocale()) : ''
-  const latest = uploaded || downloaded ? t('上传 {0} 个版本，更新 {1} 个空间', uploaded, downloaded) : t('已是最新版本')
+  const latest = activeProvider === 'icloud' ? t('已写入 iCloud 云盘，系统将在后台上传') : uploaded || downloaded ? t('上传 {0} 个版本，更新 {1} 个空间', uploaded, downloaded) : t('已是最新版本')
   let state = time ? `${latest} · ${time}` : latest
   if (cloud.busy) state = t('正在同步…')
   else if (conflicts.length) state = t('有同步冲突')
@@ -187,6 +221,7 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
         <div className="settings-select">
           <select id="sync-provider" aria-describedby="sync-provider-status" value={provider} disabled={pending || cloud.busy}
             onChange={event => setSelectedProvider(event.target.value as StorageProvider)}>
+            {supportsICloud && <option value="icloud">iCloud</option>}
             <option value="cos">{t(providerLabel.cos)}</option>
             <option value="s3">{t(providerLabel.s3)}</option>
           </select>
@@ -194,7 +229,8 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
         </div>
       </SettingRow>
     </div>
-    <StorageSettingsForm key={provider} cloud={cloud} provider={provider} pending={pending} setPending={setPending} />
+    {provider === 'icloud' ? <ICloudSettings cloud={cloud} pending={pending} setPending={setPending} />
+      : <StorageSettingsForm key={provider} cloud={cloud} provider={provider} pending={pending} setPending={setPending} />}
     {active && <div className="settings-sync-controls">
       <SettingRow label={t('自动同步')} htmlFor="settings-auto-sync">
         <input id="settings-auto-sync" className="settings-switch" type="checkbox" role="switch" disabled={pending}

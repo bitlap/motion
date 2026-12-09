@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "macOS": {
+      "entitlements": "Entitlements.icloud.plist",
+      "infoPlist": "Info.icloud.plist",
+      "signingIdentity": "Developer ID Application: GUOBIN LI (RJRN9XZY88)",
+      "files": {
+        "embedded.provisionprofile": ".signing/Motion.provisionprofile"
+      }
+    }
+  }
+}

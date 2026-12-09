@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { blobBuffer } from '../data/storage'
+import { blobBuffer, isDesktop } from '../data/storage'
 import type { SyncStore } from './sync-spaces'
 
-export type StorageProvider = 'cos' | 's3'
+export type StorageProvider = 'cos' | 's3' | 'icloud'
 export type StorageConfig = {
   provider: StorageProvider
   bucket: string
@@ -12,16 +12,54 @@ export type StorageConfig = {
   pathStyle: boolean
 }
 export type StorageProfile = StorageConfig & { secretId: string; secretKey: string; token: string }
-export type StorageConnections = { active: StorageProvider | null; cos: StorageConfig | null; s3: StorageConfig | null }
+export type StorageConnections = { active: StorageProvider | null; cos: StorageConfig | null; s3: StorageConfig | null; icloud: StorageConfig | null; icloudStatus: ICloudStatus }
 type ListPage = { items: string[]; next: string | null }
 
-export const providerLabel = { cos: '腾讯云 COS', s3: '自定义 S3' }
-export const loadStorageConnections = () => invoke<StorageConnections>('storage_connections')
-export const saveStorageConfig = (profile: StorageProfile) => invoke<StorageConnections>('storage_save_config', { profile })
-export const disconnectStorage = (provider: StorageProvider) => invoke<StorageConnections>('storage_disconnect', { provider })
+export type ICloudStatus = { available: boolean; scope: string | null; message: string; selected?: boolean }
+export const supportsICloud = isDesktop && /mac/i.test(navigator.platform)
+const selectedICloud = 'motion-icloud-account'
+const selectedProvider = 'motion-sync-provider'
+export const providerLabel = { cos: '腾讯云 COS', s3: '自定义 S3', icloud: 'iCloud' }
+export async function loadStorageConnections(): Promise<StorageConnections> {
+  const [connections, status] = await Promise.all([
+    invoke<Omit<StorageConnections, 'icloud' | 'icloudStatus'>>('storage_connections'),
+    supportsICloud ? invoke<ICloudStatus>('icloud_status') : Promise.resolve<ICloudStatus>({ available: false, scope: null, message: '' }),
+  ])
+  const preference = supportsICloud ? localStorage.getItem(selectedProvider) : null
+  const selected = preference === 'icloud' ? localStorage.getItem(selectedICloud) : null
+  const icloud: StorageConfig | null = status.available && status.scope ? {
+    provider: 'icloud', endpoint: status.scope, bucket: '', region: '', prefix: '', pathStyle: false,
+  } : null
+  const changed = !!selected && !!status.scope && selected !== status.scope
+  return { ...connections, icloud, icloudStatus: { ...status, selected: preference === 'icloud', ...(changed ? { message: 'iCloud 账户已更改，请重新连接 iCloud 同步' } : {}) },
+    active: preference === 'none' ? null : preference === 'icloud' ? (selected && icloud && !changed ? 'icloud' : null) : connections.active }
+}
+export async function saveStorageConfig(profile: StorageProfile): Promise<StorageConnections> {
+  if (profile.provider === 'icloud') {
+    if (!supportsICloud) throw new Error('iCloud 同步仅支持 macOS 原生应用。')
+    const status = await invoke<ICloudStatus>('icloud_status')
+    if (!status.available || !status.scope) throw new Error(status.message)
+    if (status.scope !== profile.endpoint) throw new Error('iCloud 账户已更改，请重新连接 iCloud 同步')
+    localStorage.setItem(selectedICloud, status.scope)
+    localStorage.setItem(selectedProvider, 'icloud')
+  } else {
+    await invoke('storage_save_config', { profile })
+    localStorage.removeItem(selectedICloud)
+    localStorage.removeItem(selectedProvider)
+  }
+  return loadStorageConnections()
+}
+export async function disconnectStorage(provider: StorageProvider): Promise<StorageConnections> {
+  if (provider === 'icloud') {
+    localStorage.setItem(selectedProvider, 'none')
+    localStorage.removeItem(selectedICloud)
+  }
+  else await invoke('storage_disconnect', { provider })
+  return loadStorageConnections()
+}
 export const storageTarget = ({ provider, bucket, region, prefix, endpoint, pathStyle }: StorageConfig) =>
-  provider === 'cos' ? `${bucket}/${region}/${prefix}` : `s3:${JSON.stringify([endpoint, bucket, region, prefix, pathStyle])}`
-// Keep the existing COS baseline and separate each S3 destination.
+  provider === 'icloud' ? `icloud:${endpoint}` : provider === 'cos' ? `${bucket}/${region}/${prefix}` : `s3:${JSON.stringify([endpoint, bucket, region, prefix, pathStyle])}`
+// 保留既有 COS 同步基线，并为每个 S3 目标分别保存同步记录。
 export const storageSyncScope = (config: StorageConfig) => `${storageTarget(config)}/space-id-v1`
 export const revealStorageSecrets = (config: StorageConfig) => invoke<Pick<StorageProfile, 'secretId' | 'secretKey'>>(
   'storage_reveal_secrets', { provider: config.provider, target: storageTarget(config) },
@@ -46,6 +84,26 @@ async function listKeys(target: string, space?: string) {
 
 export function storageSyncStore(config: StorageConfig): SyncStore {
   const target = storageTarget(config)
+  if (config.provider === 'icloud') {
+    const scope = config.endpoint
+    const get = async (key: string) => {
+      try {
+        const bytes = await invoke<ArrayBuffer | number[]>('icloud_sync_get', { scope, key })
+        return bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : Uint8Array.from(bytes)
+      } catch (failure) {
+        if (failure && typeof failure === 'object' && 'objectMissing' in failure && failure.objectMissing === true) return undefined
+        throw new Error(storageError(failure, '无法读取 iCloud 同步对象'))
+      }
+    }
+    return {
+      listHeads: () => invoke<string[]>('icloud_sync_list', { scope }),
+      get,
+      put: (key, bytes) => invoke<void>('icloud_sync_put', blobBuffer(bytes), { headers: {
+        'x-motion-scope': scope, 'x-motion-key': encodeURIComponent(key),
+      } }),
+      hasAsset: async key => !!(await get(key)),
+    }
+  }
   return {
     async listHeads() {
       const spaces = await listKeys(target)
