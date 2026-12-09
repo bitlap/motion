@@ -17,10 +17,7 @@ static PROFILE_LOCK: Mutex<Option<File>> = Mutex::new(None);
 
 pub(crate) fn release_profile_lock() {
     // Tauri can start the replacement process before the current process exits.
-    PROFILE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
+    PROFILE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -46,26 +43,6 @@ struct StoragePaths {
 
 fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
-}
-
-fn legacy_library(current: PathBuf) -> Result<PathBuf, String> {
-    let has_library = |directory: &Path| -> Result<bool, String> {
-        for item in ["workspace.json", "spaces.json"] {
-            if exists(&directory.join(item)).map_err(error)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    };
-    if !has_library(&current)? {
-        if let Some(parent) = current.parent() {
-            let previous = parent.join("app.motionworkspace.local");
-            if has_library(&previous)? {
-                return Ok(previous);
-            }
-        }
-    }
-    Ok(current)
 }
 
 fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
@@ -158,12 +135,12 @@ impl StoragePaths {
         let library = self.default_directory.join(LIBRARY);
         if !exists(&library).map_err(error)? {
             let source = if exists(&self.default_directory.join("workspace.json")).map_err(error)? {
-                self.default_directory.clone()
+                &self.default_directory
             } else {
-                legacy_library(self.legacy_library.clone())?
+                &self.legacy_library
             };
-            recover_workspace_move(&source)?;
-            copy_library(&source, &self.default_directory)?;
+            recover_workspace_move(source)?;
+            copy_library(source, &self.default_directory)?;
         }
         let settings = StorageSettings {
             data_directory: self.default_directory.clone(),
@@ -302,40 +279,6 @@ mod tests {
             default_directory: root.join("Documents/motion"),
             legacy_library: root.join("legacy"),
         }
-    }
-
-    #[test]
-    fn imports_the_previous_bundle_ids_library_without_removing_it() {
-        let temp = tempfile::tempdir().unwrap();
-        let previous = temp.path().join("app.motionworkspace.local");
-        let current = temp.path().join("org.bitlap.motion");
-        save_file(previous.join("workspace.json"), b"old workspace").unwrap();
-        save_file(previous.join("assets/image"), b"old image").unwrap();
-        let mut paths = fixture(temp.path());
-        paths.legacy_library = current;
-        let library = paths.load(Theme::System).unwrap().library().unwrap();
-        assert_eq!(
-            fs::read(library.join("workspace.json")).unwrap(),
-            b"old workspace"
-        );
-        assert_eq!(
-            fs::read(library.join("assets/image")).unwrap(),
-            b"old image"
-        );
-        assert!(previous.join("workspace.json").is_file());
-    }
-
-    #[test]
-    fn prefers_the_current_bundle_ids_library_when_both_exist() {
-        let temp = tempfile::tempdir().unwrap();
-        let current = temp.path().join("org.bitlap.motion");
-        save_file(current.join("spaces.json"), b"current catalog").unwrap();
-        save_file(
-            temp.path().join("app.motionworkspace.local/workspace.json"),
-            b"old workspace",
-        )
-        .unwrap();
-        assert_eq!(legacy_library(current.clone()).unwrap(), current);
     }
 
     #[test]

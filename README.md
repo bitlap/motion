@@ -129,8 +129,6 @@ npm run desktop -- build --debug --bundles app
 
 在 **设置 → 云同步 → 服务商 → iCloud** 中点击「连接 iCloud」。用户只需在系统设置中登录 Apple 账户、开启 iCloud 云盘并允许 Motion 使用 iCloud，无需填写访问密钥。连接后默认开启自动同步，重启后保留连接；可以关闭自动同步或断开连接，已有本地及云端数据不会删除。
 
-Bundle ID 已统一为 `org.bitlap.motion`，继续使用原有的 `.motion/settings.json` 和 Documents 资料库。导入早期应用数据时，也会检查旧标识 `app.motionworkspace.local` 对应的目录。
-
 文档、项目空间和附件通过独立快照同步，本地资料库继续用于离线编辑。iCloud 由系统异步上传和下载；「已写入 iCloud」表示已交给系统，并不表示其他设备已经收到。多设备编辑沿用同步冲突检测和「保留两份并继续」。切换 Apple 账户后暂停同步，必须重新连接，避免自动向新账户上传。
 
 本次 iCloud 同步仅面向 macOS 原生应用；在登录同一 Apple 账户的多台 Mac 上连接 iCloud，即可使用同一份云端数据。iPhone 支持留待原生 App 推出后实现。

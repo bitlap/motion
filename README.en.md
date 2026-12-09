@@ -124,8 +124,6 @@ To change the location, open **Settings → General**. Motion copies the library
 
 Choose **Settings → Cloud Sync → iCloud → Connect iCloud**. Sign in to your system Apple Account, enable iCloud Drive, and allow Motion to use iCloud. No access keys are needed. Automatic sync is enabled by default and the connection survives app restarts. Disconnecting does not delete local or cloud data.
 
-The `org.bitlap.motion` Bundle ID preserves the existing `.motion/settings.json` and Documents library. When importing a legacy app-data library, Motion also checks the previous `app.motionworkspace.local` directory.
-
 Motion retains an offline library and syncs snapshots, project spaces, and attachments with the existing conflict handling. “Saved to iCloud Drive” means the files are handed to the OS; it does not confirm upload or delivery to another device. An Apple Account change pauses syncing until you reconnect.
 
 This implementation targets the native macOS app. Connect iCloud on Macs signed in to the same Apple Account to use the same cloud data. iPhone support is deferred until a native app is available.
