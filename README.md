@@ -80,7 +80,7 @@ npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-`npm run build` 会先运行 iCloud 适配与配置检查，再进行类型检查和打包。也可用 `npm run test:icloud` 单独运行这些检查。
+`npm run build` 在 macOS 上会先运行 iCloud 适配与配置检查，再进行类型检查和打包。也可用 `npm run test:icloud` 单独运行这些检查；非 macOS 平台不加载或运行 iCloud 测试。Windows 不显示 iCloud 入口，也不编译或注册 iCloud 后端命令，继续使用 COS / S3 同步。
 
 在 macOS 上构建本地调试版。
 

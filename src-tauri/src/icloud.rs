@@ -1,5 +1,5 @@
-//! iCloud uses the same immutable snapshots and per-device heads as S3. The live
-//! library remains local: iCloud never replaces an open database beneath us.
+//! iCloud 复用 S3 的不可变快照和设备版本记录。
+//! 工作资料库保留在本地，避免系统同步替换正在使用的数据文件。
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -10,8 +10,6 @@ use std::{
 use tauri::ipc::{InvokeBody, Request, Response};
 
 const LIMIT: usize = 256 * 1024 * 1024;
-#[cfg(not(target_os = "macos"))]
-const UNSUPPORTED: &str = "iCloud 同步仅支持 macOS 原生应用。";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +19,6 @@ pub struct Status {
     message: String,
 }
 
-#[cfg(target_os = "macos")]
 mod native {
     use super::*;
     use block2::RcBlock;
@@ -38,8 +35,8 @@ mod native {
         let token = manager
             .ubiquityIdentityToken()
             .ok_or("请在系统设置中登录 Apple 账户，并开启 iCloud 云盘。")?;
-        // Apple's identity token conforms to NSCoding. Archive rather than use
-        // its process-specific pointer/hash; the digest namespaces local ledgers.
+        // Apple 身份令牌支持 NSCoding；归档后取摘要，为本地同步记录区分账户。
+        // 不使用只在当前进程有效的指针或哈希。
         let identity = unsafe {
             NSKeyedArchiver::archivedDataWithRootObject_requiringSecureCoding_error(&token, false)
         }
@@ -65,7 +62,7 @@ mod native {
         let coordinator = NSFileCoordinator::new();
         let result = RefCell::new(None);
         let accessor = RcBlock::new(|value: std::ptr::NonNull<NSURL>| {
-            // NSFileCoordinator lends this URL for the synchronous accessor.
+            // 此 URL 仅在 NSFileCoordinator 的同步回调期间有效。
             let coordinated = unsafe { value.as_ref() }.path();
             *result.borrow_mut() = Some(
                 coordinated
@@ -107,14 +104,7 @@ mod native {
 }
 
 fn container() -> Result<(PathBuf, String), String> {
-    #[cfg(target_os = "macos")]
-    {
-        objc2::rc::autoreleasepool(|_| native::container())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Err(UNSUPPORTED.into())
-    }
+    objc2::rc::autoreleasepool(|_| native::container())
 }
 
 fn coordinate<T>(
@@ -122,15 +112,7 @@ fn coordinate<T>(
     write: bool,
     action: impl Fn(&Path) -> Result<T, String>,
 ) -> Result<T, String> {
-    #[cfg(target_os = "macos")]
-    {
-        objc2::rc::autoreleasepool(|_| native::coordinate(path, write, action))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (path, write, action);
-        Err(UNSUPPORTED.into())
-    }
+    objc2::rc::autoreleasepool(|_| native::coordinate(path, write, action))
 }
 
 fn placeholder(path: &Path) -> PathBuf {
@@ -200,7 +182,7 @@ fn list_heads(root: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         let id = space.file_name().to_string_lossy().into_owned();
-        // Validate before touching the devices subdirectory.
+        // 访问 devices 子目录前先校验同步对象路径。
         let probe = checked_path(root, &format!("{id}/devices/probe.json"));
         if probe.is_err() {
             continue;
@@ -322,8 +304,8 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn native_availability_is_readable_and_account_scope_is_stable() {
-        // This does not create files or connect/sync any user library. Unsigned
-        // test binaries normally report no container; signed builds can access it.
+        // 这里只读取可用状态，不创建文件，也不连接或同步用户资料库。
+        // 未签名的测试程序通常无法访问容器，正确签名后才能访问。
         match container() {
             Ok((path, scope)) => {
                 let (second_path, second_scope) = container().unwrap();

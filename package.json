@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "desktop": "tauri",
-    "test:icloud": "node --test scripts/icloud-sync.test.mjs",
+    "test:icloud": "node scripts/test-icloud.mjs",
     "desktop:icloud": "tauri build --config src-tauri/tauri.icloud.conf.json"
   },
   "dependencies": {

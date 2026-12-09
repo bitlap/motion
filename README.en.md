@@ -75,7 +75,7 @@ npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-`npm run build` runs the iCloud adapter and configuration checks before type checking and bundling. Run `npm run test:icloud` to execute those checks separately.
+`npm run build` runs the iCloud adapter and configuration checks on macOS before type checking and bundling. Run `npm run test:icloud` to execute those checks separately; other platforms do not load or run iCloud tests. Windows hides the iCloud option and does not compile or register the iCloud backend commands; COS / S3 remain available.
 
 Build a local macOS debug app.
 

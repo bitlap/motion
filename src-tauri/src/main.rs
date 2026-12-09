@@ -2,6 +2,7 @@
 
 mod app_update;
 mod local_storage;
+#[cfg(target_os = "macos")]
 mod icloud;
 #[cfg(target_os = "macos")]
 mod macos_chrome;
@@ -242,9 +243,13 @@ fn main() {
             local_storage::change_data_directory,
             local_storage::read_asset,
             local_storage::write_asset,
+            #[cfg(target_os = "macos")]
             icloud::icloud_status,
+            #[cfg(target_os = "macos")]
             icloud::icloud_sync_list,
+            #[cfg(target_os = "macos")]
             icloud::icloud_sync_get,
+            #[cfg(target_os = "macos")]
             icloud::icloud_sync_put,
             object_storage::storage_connections,
             object_storage::storage_check_config,

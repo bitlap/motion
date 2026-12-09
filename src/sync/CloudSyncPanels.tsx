@@ -2,7 +2,7 @@ import { useTranslation, getLocale } from '../i18n'
 import { useState } from 'react'
 import { ChevronDown, CircleCheck, Cloud, CloudAlert, Eye, EyeOff, RefreshCw } from 'lucide-react'
 import {
-  checkStorageAccess, providerLabel, revealStorageSecrets, storageError,
+  checkStorageAccess, supportsICloud, providerLabel, revealStorageSecrets, storageError,
   type StorageConfig, type StorageProfile, type StorageProvider,
 } from './objectStorage'
 import { SettingRow } from '../ui/SettingRow'
@@ -221,7 +221,7 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
         <div className="settings-select">
           <select id="sync-provider" aria-describedby="sync-provider-status" value={provider} disabled={pending || cloud.busy}
             onChange={event => setSelectedProvider(event.target.value as StorageProvider)}>
-            <option value="icloud">iCloud</option>
+            {supportsICloud && <option value="icloud">iCloud</option>}
             <option value="cos">{t(providerLabel.cos)}</option>
             <option value="s3">{t(providerLabel.s3)}</option>
           </select>

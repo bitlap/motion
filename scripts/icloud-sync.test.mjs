@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 
-// Bundle the actual adapter, replacing only native IPC and local blob helpers.
+// 打包实际同步适配器，仅替换原生 IPC 和本地二进制数据辅助函数。
 const bundled = await build({
   entryPoints: ['src/sync/objectStorage.ts'], bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'native-fixture', setup(build) {
@@ -11,9 +11,10 @@ const bundled = await build({
     build.onResolve({ filter: /data\/storage$/ }, () => ({ path: 'blob', namespace: 'fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: path === 'ipc'
       ? 'export const invoke = (...args) => globalThis.nativeInvoke(...args)'
-      : 'export const blobBuffer = bytes => new Uint8Array(bytes).buffer' }))
+      : 'export const isDesktop = true; export const blobBuffer = bytes => new Uint8Array(bytes).buffer' }))
   } }],
 })
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'MacIntel' } })
 const adapter = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
 let account = 'account-a', available = true, calls
 const memory = new Map()
@@ -34,14 +35,14 @@ async function connect() {
   await adapter.saveStorageConfig({ ...connections.icloud, secretId: '', secretKey: '', token: '' })
 }
 
-test('connect persists iCloud selection, and disconnect never resumes an old S3/COS profile', async () => {
+test('连接后保留 iCloud 选择，断开后不自动恢复旧的 COS / S3 配置', async () => {
   reset(); await connect()
   assert.equal((await adapter.loadStorageConnections()).active, 'icloud')
   assert.equal((await adapter.disconnectStorage('icloud')).active, null)
   assert.equal((await adapter.loadStorageConnections()).active, null)
   assert.ok(!calls.some(c => /icloud_sync_(put|get|list)/.test(c.command)))
 })
-test('account change and sign-out pause sync without deleting the remembered account', async () => {
+test('切换或退出账户时暂停同步，并保留原账户记录', async () => {
   reset(); await connect(); account = 'account-b'
   const changed = await adapter.loadStorageConnections()
   assert.equal(changed.active, null)
@@ -53,13 +54,13 @@ test('account change and sign-out pause sync without deleting the remembered acc
   available = true; account = 'account-a'
   assert.equal((await adapter.loadStorageConnections()).active, 'icloud')
 })
-test('account changing during connect is rejected', async () => {
+test('连接过程中切换账户时拒绝连接', async () => {
   reset()
   const connections = await adapter.loadStorageConnections(); account = 'account-b'
   await assert.rejects(adapter.saveStorageConfig({ ...connections.icloud }), /账户已更改/)
   assert.equal((await adapter.loadStorageConnections()).active, 'cos')
 })
-test('iCloud adapter routes binary data, keys and account scope exclusively to native iCloud IPC', async () => {
+test('通过原生 iCloud 命令传递二进制数据、对象标识和账户范围', async () => {
   reset(); await connect()
   const config = (await adapter.loadStorageConnections()).icloud
   const store = adapter.storageSyncStore(config)
@@ -73,7 +74,7 @@ test('iCloud adapter routes binary data, keys and account scope exclusively to n
   assert.equal(adapter.storageTarget(config), 'icloud:account-a')
   assert.ok(!calls.some(c => c.command.startsWith('storage_sync_')))
 })
-test('only explicit missing-object errors are treated as absent; download failures propagate', async () => {
+test('仅将明确的对象不存在错误视为缺失，下载错误继续抛出', async () => {
   reset()
   const store = adapter.storageSyncStore((await adapter.loadStorageConnections()).icloud)
   globalThis.nativeInvoke = async () => { throw { objectMissing: true } }
@@ -82,7 +83,7 @@ test('only explicit missing-object errors are treated as absent; download failur
   await assert.rejects(store.get('assets/key'), /Download pending/)
 })
 
-test('saving COS explicitly switches away from iCloud and preserves COS IPC routing', async () => {
+test('保存 COS 配置时切换服务商并继续调用 COS 命令', async () => {
   reset(); await connect()
   const saved = await adapter.saveStorageConfig({ ...cos, secretId: 'fixture-id', secretKey: 'fixture-key', token: '' })
   assert.equal(saved.active, 'cos')
@@ -93,7 +94,7 @@ test('saving COS explicitly switches away from iCloud and preserves COS IPC rout
   assert.ok(calls.some(call => call.command === 'storage_sync_put'))
 })
 
-test('an unavailable iCloud account cannot replace the active COS connection', async () => {
+test('iCloud 不可用时不能替换正在使用的 COS 连接', async () => {
   reset()
   const profile = (await adapter.loadStorageConnections()).icloud
   available = false
@@ -101,7 +102,7 @@ test('an unavailable iCloud account cannot replace the active COS connection', a
   assert.equal((await adapter.loadStorageConnections()).active, 'cos')
 })
 
-test('iCloud also accepts serialized binary IPC responses and separates account ledgers', async () => {
+test('兼容序列化二进制响应，并按账户隔离同步记录', async () => {
   reset()
   const config = (await adapter.loadStorageConnections()).icloud
   const store = adapter.storageSyncStore(config)
@@ -110,7 +111,7 @@ test('iCloud also accepts serialized binary IPC responses and separates account 
   assert.notEqual(adapter.storageSyncScope(config), adapter.storageSyncScope({ ...config, endpoint: 'account-b' }))
 })
 
-test('Bundle ID, native container, entitlements, and build metadata stay consistent', async () => {
+test('Bundle ID、原生容器、权限和构建配置保持一致', async () => {
   const [config, signing, entitlements, info, native, ignore] = await Promise.all([
     readFile('src-tauri/tauri.conf.json', 'utf8').then(JSON.parse),
     readFile('src-tauri/tauri.icloud.conf.json', 'utf8').then(JSON.parse),
@@ -135,5 +136,5 @@ test('Bundle ID, native container, entitlements, and build metadata stay consist
   assert.ok(info.includes(`<key>${container}</key>`))
   assert.ok(native.includes(`const CONTAINER: &str = "${container}"`))
   assert.equal(signing.bundle.macOS.files['embedded.provisionprofile'], '.signing/Motion.provisionprofile')
-  assert.ok(ignore.split('\n').includes('src-tauri/.signing/'))
+  assert.ok(ignore.split(/\r?\n/).includes('src-tauri/.signing/'))
 })
