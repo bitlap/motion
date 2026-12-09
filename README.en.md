@@ -12,7 +12,7 @@
   <a href="#license">GPL-3.0</a>
 </p>
 
-Motion keeps your documents, notes, and project materials on your devices. Import from Notion or Feishu, organize documents and whiteboards in workspaces, and optionally sync between desktop devices using your own Tencent Cloud COS or S3-compatible storage.
+Motion keeps your documents, notes, and project materials on your devices. Import from Notion or Feishu, organize documents and whiteboards in workspaces, and optionally sync between desktop devices using iCloud on macOS or your own Tencent Cloud COS or S3-compatible storage.
 
 ## Screenshots
 
@@ -41,7 +41,7 @@ Check for updates under **Settings → General → Software update**. On macOS, 
 - **Page history and export** let you compare or restore earlier versions under **Document summary → Page history** in the page menu. The menu also offers **Export Markdown** and **Export PDF**. Markdown exports with attachments come as a ZIP.
 - **Databases** include table, board, and calendar views with field-based filtering and sorting.
 - **Local import and backup** support Notion exports, Feishu Markdown, and Motion ZIP backups of a workspace and its attachments.
-- **Optional cloud sync** uses your private COS or S3-compatible bucket for documents, databases, and attachments. If versions conflict, you can keep both.
+- **Optional cloud sync** uses iCloud on signed macOS builds or your private COS or S3-compatible bucket for documents, databases, and attachments. If versions conflict, you can keep both.
 - **Interface language** can be set to Simplified Chinese or English under **Settings → General → Language**.
 
 ## Development
@@ -75,13 +75,15 @@ npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
+`npm run build` runs the iCloud adapter and configuration checks before type checking and bundling. Run `npm run test:icloud` to execute those checks separately.
+
 Build a local macOS debug app.
 
 ```sh
 npm run desktop -- build --debug --bundles app
 ```
 
-The bundle is at `src-tauri/target/debug/bundle/macos/Motion.app`. To sign the debug build for local use, run `codesign --force --sign - src-tauri/target/debug/bundle/macos/Motion.app`.
+The bundle is at `src-tauri/target/debug/bundle/macos/Motion.app`. To sign the debug build for local use, run `codesign --force --sign - src-tauri/target/debug/bundle/macos/Motion.app`. This ad-hoc signature cannot access iCloud; use the dedicated signed build described below to verify iCloud.
 
 ### Publish in-app updates
 
@@ -118,7 +120,23 @@ The desktop client stores its data directory and theme in `.motion/settings.json
 
 To change the location, open **Settings → General**. Motion copies the library to the new directory and keeps a copy at the original location. Use **Import and export** to create a ZIP backup of the current workspace. Restoring a Motion backup replaces the contents of the selected workspace.
 
-To sync, open **Settings → S3 Cloud Sync** and choose a provider. Saving activates the selected provider. Use the same provider, bucket, region, and prefix on each device. Credentials are kept in memory for the current app session.
+### iCloud (native macOS app)
+
+Choose **Settings → Cloud Sync → iCloud → Connect iCloud**. Sign in to your system Apple Account, enable iCloud Drive, and allow Motion to use iCloud. No access keys are needed. Automatic sync is enabled by default and the connection survives app restarts. Disconnecting does not delete local or cloud data.
+
+The `org.bitlap.motion` Bundle ID preserves the existing `.motion/settings.json` and Documents library. When importing a legacy app-data library, Motion also checks the previous `app.motionworkspace.local` directory.
+
+Motion retains an offline library and syncs snapshots, project spaces, and attachments with the existing conflict handling. “Saved to iCloud Drive” means the files are handed to the OS; it does not confirm upload or delivery to another device. An Apple Account change pauses syncing until you reconnect.
+
+This implementation targets the native macOS app. Connect iCloud on Macs signed in to the same Apple Account to use the same cloud data. iPhone support is deferred until a native app is available.
+
+The project uses team `RJRN9XZY88` and the App ID `org.bitlap.motion` linked to `iCloud.org.bitlap.motion`, with a `Motion org.bitlap.motion Developer ID` provisioning profile. Run `npm run desktop:icloud` to use the iCloud configuration, or add `-- --debug --bundles app` for local verification. This configuration uses `Developer ID Application: GUOBIN LI (RJRN9XZY88)` from the local keychain and embeds `src-tauri/.signing/Motion.provisionprofile`. The signing directory is ignored by Git; do not commit provisioning profiles or signing private keys.
+
+On another development machine, install the matching signing identity and download this profile from Apple Developer into that local path. A different developer team must update the Bundle ID, container ID, signing identity, and team/application entitlements and generate its own matching profile. Default development and ad-hoc CI builds do not have iCloud access. Public distribution also requires notarization using suitable notarization credentials. Verify delivery, offline recovery, account changes, and conflicts on two signed-in Macs before release.
+
+### COS / S3
+
+To sync, open **Settings → Cloud Sync** and choose a provider. Saving activates the selected provider. Use the same provider, bucket, region, and prefix on each device. Credentials are kept in memory for the current app session.
 
 - **Tencent Cloud COS** requires the full bucket name with APPID, a region, a prefix, and access keys. Private buckets need `cos:GetBucket`, plus `cos:GetObject`, `cos:HeadObject`, and `cos:PutObject` for the sync prefix.
 - **Custom S3** requires an endpoint, bucket, signing region, prefix, and access keys. The endpoint can include a port or a proxy path. Path-style addressing is the default, and virtual-hosted addressing is available. Private buckets need `s3:ListBucket`, plus `s3:GetObject` and `s3:PutObject` for the sync prefix.

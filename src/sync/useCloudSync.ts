@@ -11,12 +11,12 @@ function autoKey(config: StorageConfig) {
 }
 
 function readAutomatic(config: StorageConfig | null) {
-  try { return !!config && localStorage.getItem(autoKey(config)) === 'true' }
+  try { return !!config && (localStorage.getItem(autoKey(config)) ?? (config.provider === 'icloud' ? 'true' : 'false')) === 'true' }
   catch { return false }
 }
 
 export function useCloudSync(repository: SyncRepository, ready: boolean, localVersion: RefObject<number>) {
-  const [connections, setConnections] = useState<StorageConnections>({ active: null, cos: null, s3: null })
+  const [connections, setConnections] = useState<StorageConnections>({ active: null, cos: null, s3: null, icloud: null, icloudStatus: { available: false, scope: null, message: '正在检查 iCloud…' } })
   const config = connections.active ? connections[connections.active] : null
   const [configError, setConfigError] = useState('')
   const [automatic, setAutomatic] = useState(false)
@@ -99,6 +99,17 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
         setAutomatic(value)
         setError('')
       } catch { setError('无法保存自动同步设置') }
+    },
+    async refreshConnections() {
+      if (running.current || configuring.current) return
+      configuring.current = true
+      try {
+        const next = await loadStorageConnections()
+        const nextConfig = next.active ? next[next.active] : null
+        installConnections(next, (config ? storageTarget(config) : '') !== (nextConfig ? storageTarget(nextConfig) : ''))
+      }
+      catch (failure) { setConfigError(storageError(failure, '无法读取云同步配置')); throw failure }
+      finally { configuring.current = false }
     },
     async save(profile: StorageProfile) {
       if (running.current) throw new Error('正在同步，请稍后再修改配置')

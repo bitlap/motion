@@ -12,7 +12,7 @@
   <a href="#许可证">GPL-3.0</a>
 </p>
 
-Motion 把文档、笔记和项目资料保存在你的设备上。可以导入 Notion 或飞书的资料，在项目空间中整理文档和画板，并按需使用自己的腾讯云 COS 或 S3 兼容存储在桌面设备间同步。
+Motion 把文档、笔记和项目资料保存在你的设备上。可以导入 Notion 或飞书的资料，在项目空间中整理文档和画板，并按需使用 iCloud（macOS）或自己的腾讯云 COS、S3 兼容存储在桌面设备间同步。
 
 ## 界面预览
 
@@ -41,7 +41,7 @@ Motion 把文档、笔记和项目资料保存在你的设备上。可以导入 
 - **页面历史与导出**可在右上角页面菜单的 **文档摘要 → 页面历史** 中比较或恢复历史版本。页面菜单也提供 **导出 Markdown** 和 **导出 PDF**。含附件的 Markdown 导出会打包成 ZIP。
 - **数据库**提供表格、看板和日历三种视图，支持按字段筛选和排序。
 - **本地导入与备份**支持 Notion 导出包、飞书 Markdown，以及包含当前空间和附件的 Motion 备份 ZIP。
-- **可选的云同步**可通过私有 COS 或 S3 兼容存储桶同步文档、数据库和附件。发生冲突时可保留两份。
+- **可选的云同步**可通过已签名 macOS 应用的 iCloud 或私有 COS、S3 兼容存储桶同步文档、数据库和附件。发生冲突时可保留两份。
 - **界面语言**可在 **设置 → 通用 → 语言** 切换简体中文或 English。
 
 ## 开发
@@ -80,13 +80,15 @@ npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
+`npm run build` 会先运行 iCloud 适配与配置检查，再进行类型检查和打包。也可用 `npm run test:icloud` 单独运行这些检查。
+
 在 macOS 上构建本地调试版。
 
 ```sh
 npm run desktop -- build --debug --bundles app
 ```
 
-生成的应用在 `src-tauri/target/debug/bundle/macos/Motion.app`。如需为本机构建的调试版添加临时签名，运行 `codesign --force --sign - src-tauri/target/debug/bundle/macos/Motion.app`。
+生成的应用在 `src-tauri/target/debug/bundle/macos/Motion.app`。如需为本机构建的调试版添加临时签名，运行 `codesign --force --sign - src-tauri/target/debug/bundle/macos/Motion.app`。此临时签名不支持 iCloud；验证 iCloud 请使用下方专用签名构建命令。
 
 ### 发布应用内更新
 
@@ -123,7 +125,33 @@ npm run desktop -- build --debug --bundles app
 
 在 **设置 → 通用** 可以更改位置。Motion 复制完整资料库后切换到新目录，原目录保留一份副本。已有旧版资料的桌面环境会在首次启动时复制到新位置。左下角的 **导入与导出** 可以生成当前空间的备份 ZIP。恢复 Motion 备份会替换当前空间的内容。
 
-打开 **设置 → S3云同步**，在服务商下拉框中选择「腾讯云 COS」或「自定义 S3」。保存后，只有所选服务会用于同步。不同设备应使用相同的服务、存储桶、地域和目录前缀。凭据仅在当前应用进程中有效，退出后需重新填写。
+### iCloud（macOS 原生应用）
+
+在 **设置 → 云同步 → 服务商 → iCloud** 中点击「连接 iCloud」。用户只需在系统设置中登录 Apple 账户、开启 iCloud 云盘并允许 Motion 使用 iCloud，无需填写访问密钥。连接后默认开启自动同步，重启后保留连接；可以关闭自动同步或断开连接，已有本地及云端数据不会删除。
+
+Bundle ID 已统一为 `org.bitlap.motion`，继续使用原有的 `.motion/settings.json` 和 Documents 资料库。导入早期应用数据时，也会检查旧标识 `app.motionworkspace.local` 对应的目录。
+
+文档、项目空间和附件通过独立快照同步，本地资料库继续用于离线编辑。iCloud 由系统异步上传和下载；「已写入 iCloud」表示已交给系统，并不表示其他设备已经收到。多设备编辑沿用同步冲突检测和「保留两份并继续」。切换 Apple 账户后暂停同步，必须重新连接，避免自动向新账户上传。
+
+本次 iCloud 同步仅面向 macOS 原生应用；在登录同一 Apple 账户的多台 Mac 上连接 iCloud，即可使用同一份云端数据。iPhone 支持留待原生 App 推出后实现。
+
+**开发和发布配置：** 已在团队 `RJRN9XZY88` 下注册 `org.bitlap.motion`，启用 iCloud 并关联 `iCloud.org.bitlap.motion`，生成 `Motion org.bitlap.motion Developer ID` 描述文件。iCloud 专用配置会使用本机钥匙串中的 `Developer ID Application: GUOBIN LI (RJRN9XZY88)` 证书，并把 `src-tauri/.signing/Motion.provisionprofile` 嵌入应用。该本地目录已加入 Git 忽略规则，不提交描述文件或签名私钥。
+
+```sh
+# 构建带 iCloud 权限和 Developer ID 签名的应用
+npm run desktop:icloud
+
+# 本机验证时可构建调试版应用包
+npm run desktop:icloud -- --debug --bundles app
+```
+
+新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载上述描述文件，放到 `src-tauri/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
+
+默认开发构建及现有 CI 的临时签名不具备 iCloud 权限。正式对外分发还需完成 Apple 公证；公证不使用普通 Apple 账户密码，需配置合适的公证凭据。上线前需要用两台登录同一 Apple 账户的 Mac 验证上传、下载、离线恢复、账户退出及冲突保留。
+
+### COS / S3
+
+打开 **设置 → 云同步**，在服务商下拉框中选择「腾讯云 COS」或「自定义 S3」。保存后，只有所选服务会用于同步。不同设备应使用相同的服务、存储桶、地域和目录前缀。凭据仅在当前应用进程中有效，退出后需重新填写。
 
 - **腾讯云 COS** · 填写包含 APPID 的桶名、地域、目录前缀和访问密钥。私有桶需要 `cos:GetBucket`，以及同步前缀下的 `cos:GetObject`、`cos:HeadObject` 和 `cos:PutObject`。
 - **自定义 S3** · 填写服务的 Endpoint、桶名、签名地域、目录前缀和访问密钥。Endpoint 支持 HTTPS 和 HTTP，自建服务可以包含端口或代理路径。路径式寻址为默认选项，也可以选择虚拟主机式。私有桶需要 `s3:ListBucket`，以及同步前缀下的 `s3:GetObject` 和 `s3:PutObject`。

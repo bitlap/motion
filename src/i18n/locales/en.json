@@ -699,5 +699,20 @@
   "魔法棒": "Magic wand",
   "默认": "Default",
   "默认空间无法删除": "The default workspace cannot be deleted",
-  "（当前）": "(current)"
+  "（当前）": "(current)",
+  "云同步": "Cloud Sync",
+  "连接 iCloud": "Connect iCloud",
+  "重新检查": "Check again",
+  "正在检查 iCloud…": "Checking iCloud…",
+  "iCloud 云盘可用": "iCloud Drive is available",
+  "请在系统设置中登录 Apple 账户，并开启 iCloud 云盘。": "Sign in to your Apple Account in System Settings and enable iCloud Drive.",
+  "无法访问 Motion 的 iCloud 容器，请确认应用已配置 iCloud 权限并正确签名。": "Motion’s iCloud container is unavailable. Verify that the app has iCloud entitlements and valid signing.",
+  "iCloud 同步仅支持 macOS 原生应用。": "iCloud sync requires the native macOS app.",
+  "使用系统 Apple 账户，无需填写密钥。请开启 iCloud 云盘，并允许 Motion 使用 iCloud。": "Use your system Apple Account without access keys. Enable iCloud Drive and allow Motion to use iCloud.",
+  "连接后默认自动同步文档、项目空间和附件。本机保留离线副本，iCloud 负责后台上传；其他设备收到文件可能需要一些时间。": "Documents, project spaces, and attachments sync automatically after connecting. An offline copy stays on this device. iCloud uploads in the background; delivery to other devices may take time.",
+  "在登录同一 Apple 账户的 Mac 上连接 iCloud，即可同步 Motion 数据。": "Connect iCloud on Macs signed in to the same Apple Account to sync Motion data.",
+  "iCloud 账户已更改，请重新连接 iCloud 同步": "Your iCloud account changed. Reconnect iCloud sync.",
+  "已写入 iCloud": "Saved to iCloud Drive",
+  "已写入 iCloud 云盘，系统将在后台上传": "Saved to iCloud Drive; the system will upload in the background",
+  "无法连接 iCloud": "Unable to connect to iCloud"
 }
