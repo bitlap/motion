@@ -163,9 +163,10 @@ pub fn build_status_item(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     TrayIconBuilder::with_id("motion-status")
-        .icon_templated(tauri::image::Image::from_bytes(include_bytes!(
-            "../icons/status-bar.png"
-        ))?)
+        .icon_templated(tauri::image::Image::from_bytes(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/icons/status-bar.png"
+        )))?)
         .tooltip("Motion")
         .menu(&menu)
         .show_menu_on_left_click(true)

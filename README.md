@@ -109,6 +109,8 @@ npm run desktop -- build --debug --bundles app
 | [`src/ui`](./src/ui/) | 通用组件、主题和样式 |
 | [`src-tauri`](./src-tauri/) | 桌面壳、本机存储和对象存储请求 |
 
+Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状态、插件和 IPC 命令。`storage/` 管理本地资料库与工作区事务，`sync/` 管理云同步、共用对象校验及服务商协议，`platform/` 隔离平台专属功能。COS / S3 的配置、网络传输和命令分别位于 `sync/object_storage/` 的独立模块；新增服务商应复用 `sync/keys.rs`，避免依赖其他服务商的实现。内部模块保持私有，仅公开启动入口和必要的 crate 内接口。
+
 新增界面语言时，在 `src/i18n/locales` 添加翻译文件，并在 `src/i18n/index.ts` 注册。
 
 ## 导入

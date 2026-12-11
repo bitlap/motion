@@ -1,4 +1,8 @@
-use crate::{load_document, recover_workspace_move, save_document, save_file, SAVE_LOCK};
+use super::{
+    files::{load_document, save_document, save_file},
+    workspace_store::recover_workspace_move,
+    SAVE_LOCK,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -16,8 +20,11 @@ const LIBRARY_ITEMS: [&str; 4] = ["workspace.json", "spaces.json", "spaces", "as
 static PROFILE_LOCK: Mutex<Option<File>> = Mutex::new(None);
 
 pub(crate) fn release_profile_lock() {
-    // Tauri can start the replacement process before the current process exits.
-    PROFILE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    // Tauri 可能在当前进程退出前启动替代进程，因此需先释放配置锁。
+    PROFILE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -48,7 +55,7 @@ fn error(error: impl std::fmt::Display) -> String {
 fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
     let resolver = app.path();
     let home = resolver.home_dir().map_err(error)?;
-    // Tauri resolves Windows Known Folders and Linux XDG user directories.
+    // 通过 Tauri 解析 Windows 已知文件夹和 Linux XDG 用户目录。
     let documents = resolver.document_dir();
     #[cfg(target_os = "linux")]
     let documents = documents.or_else(|_| Ok::<_, tauri::Error>(home.join("Documents")));
