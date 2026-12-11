@@ -1,4 +1,4 @@
-use crate::object_storage::{encoded, hex};
+use super::encoding::{encoded, hex};
 use hmac::{Hmac, Mac};
 use reqwest::{Method, Url};
 use sha2::{Digest, Sha256};

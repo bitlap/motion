@@ -117,7 +117,7 @@ test('Bundle ID、原生容器、权限和构建配置保持一致', async () =>
     readFile('src-tauri/tauri.icloud.conf.json', 'utf8').then(JSON.parse),
     readFile('src-tauri/Entitlements.icloud.plist', 'utf8'),
     readFile('src-tauri/Info.icloud.plist', 'utf8'),
-    readFile('src-tauri/src/icloud.rs', 'utf8'),
+    readFile('src-tauri/src/sync/icloud.rs', 'utf8'),
     readFile('.gitignore', 'utf8'),
   ])
   const container = `iCloud.${config.identifier}`

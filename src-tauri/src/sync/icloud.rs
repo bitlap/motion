@@ -123,7 +123,7 @@ fn placeholder(path: &Path) -> PathBuf {
 }
 
 fn checked_path(root: &Path, key: &str) -> Result<PathBuf, String> {
-    if !crate::object_storage::head_key(key) && crate::object_storage::blob_hash(key).is_none() {
+    if !super::keys::head_key(key) && super::keys::blob_hash(key).is_none() {
         return Err("iCloud 同步对象标识无效".into());
     }
     let mut path = root.to_path_buf();
@@ -144,11 +144,11 @@ fn validate_bytes(key: &str, bytes: &[u8]) -> Result<(), String> {
     if bytes.len() > LIMIT {
         return Err("iCloud 同步对象超过大小限制".into());
     }
-    if let Some(hash) = crate::object_storage::blob_hash(key) {
+    if let Some(hash) = super::keys::blob_hash(key) {
         if format!("{:x}", Sha256::digest(bytes)) != hash {
             return Err("iCloud 同步对象校验失败".into());
         }
-    } else if !crate::object_storage::head_key(key)
+    } else if !super::keys::head_key(key)
         || serde_json::from_slice::<serde_json::Value>(bytes).is_err()
     {
         return Err("iCloud 同步记录格式无效".into());
@@ -204,7 +204,7 @@ fn list_heads(root: &Path) -> Result<Vec<String>, String> {
                 .and_then(|v| v.strip_suffix(".icloud"))
                 .unwrap_or(&name);
             let key = format!("{id}/devices/{name}");
-            if crate::object_storage::head_key(&key) {
+            if super::keys::head_key(&key) {
                 heads.push(key);
             }
         }

@@ -104,6 +104,8 @@ Pushes to `master` run desktop CI. To publish, set the same project version in `
 | [`src/ui`](./src/ui/) | Shared components, themes, and styles |
 | [`src-tauri`](./src-tauri/) | Desktop shell, local storage, and object storage requests |
 
+The Rust backend starts through `main.rs → lib.rs → app.rs`; `app.rs` registers state, plugins, and IPC commands. `storage/` owns the local library and workspace transactions, `sync/` owns cloud adapters, shared object validation, and provider protocols, and `platform/` isolates platform-specific integration. COS / S3 configuration, HTTP transport, and commands live in separate `sync/object_storage/` modules. New providers should reuse `sync/keys.rs` without depending on another provider. Internal modules remain private, exposing only startup and the required crate-local interfaces.
+
 To add an interface language, add a catalog under `src/i18n/locales` and register it in `src/i18n/index.ts`.
 
 ## Importing from Notion or Feishu

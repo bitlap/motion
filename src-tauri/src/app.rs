@@ -1,0 +1,85 @@
+//! Tauri 插件、状态、命令和平台生命周期的统一组装入口。
+use crate::{
+    app_update,
+    storage::{local, workspace},
+    sync::object_storage,
+};
+#[cfg(target_os = "macos")]
+use crate::{platform::macos, sync::icloud};
+
+#[tauri::command]
+fn print_document(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|error| error.to_string())
+}
+
+pub(crate) fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .manage(macos::menu::WindowState::default())
+        .menu(macos::menu::build)
+        .setup(|app| {
+            macos::menu::build_status_item(app.handle())?;
+            Ok(())
+        })
+        .on_menu_event(macos::menu::handle_event)
+        .on_window_event(macos::menu::handle_window_event);
+
+    builder
+        .manage(app_update::UpdateState::default())
+        .manage(object_storage::StorageState::new())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![
+            print_document,
+            app_update::check_motion_update,
+            app_update::install_motion_update,
+            app_update::open_motion_releases,
+            workspace::load_workspace,
+            workspace::save_workspace,
+            workspace::save_workspace_pair,
+            workspace::load_spaces,
+            workspace::save_spaces,
+            workspace::delete_empty_space,
+            #[cfg(target_os = "macos")]
+            macos::menu::macos_window_ready,
+            #[cfg(target_os = "macos")]
+            macos::chrome::macos_close_button_center,
+            #[cfg(target_os = "macos")]
+            macos::menu::about_details,
+            #[cfg(target_os = "macos")]
+            macos::menu::complete_macos_close,
+            local::load_storage_settings,
+            local::save_theme,
+            local::change_data_directory,
+            local::read_asset,
+            local::write_asset,
+            #[cfg(target_os = "macos")]
+            icloud::icloud_status,
+            #[cfg(target_os = "macos")]
+            icloud::icloud_sync_list,
+            #[cfg(target_os = "macos")]
+            icloud::icloud_sync_get,
+            #[cfg(target_os = "macos")]
+            icloud::icloud_sync_put,
+            object_storage::storage_connections,
+            object_storage::storage_check_config,
+            object_storage::storage_reveal_secrets,
+            object_storage::storage_save_config,
+            object_storage::storage_disconnect,
+            object_storage::storage_sync_list,
+            object_storage::storage_sync_has_asset,
+            object_storage::storage_sync_get,
+            object_storage::storage_sync_put
+        ])
+        .build(tauri::generate_context!())
+        .expect("Motion failed to launch")
+        .run(|_app, _event| {
+            if matches!(_event, tauri::RunEvent::Exit) {
+                local::release_profile_lock();
+            }
+            #[cfg(target_os = "macos")]
+            macos::menu::handle_run_event(_app, _event);
+        });
+}
