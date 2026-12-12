@@ -52,7 +52,7 @@ Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状
 
 `scripts/desktop.mjs` 通过 Tauri 的 `TAURI_APP_PATH` 指定原生工程，通过 `TAURI_FRONTEND_PATH` 指定运行 npm 构建命令的仓库根目录。请使用 `npm run desktop -- …`，避免依赖默认目录发现。Vite 根据模式分别输出根目录的 `dist/` 和 `dist-ios/`。移动端脚本、CI 和发布脚本同样使用 `native/`，生成工程不手工维护。
 
-新增界面语言时，在 `frontend/src/shared/i18n/locales` 添加翻译文件，并在 `frontend/src/shared/i18n/locale.ts` 注册。语言状态与解析不依赖 React，组件通过 `index.ts` 订阅；系统语言变化和同源窗口的语言变更会更新界面，用户内容不随语言切换重写。使用 `npm run test:i18n` 验证默认语言、持久选择及跨语言资料库行为。
+新增界面语言时，在 `frontend/src/shared/i18n/locales` 添加翻译文件，并在 `frontend/src/shared/i18n/locale.ts` 注册。语言状态与解析不依赖 React，组件通过 `index.ts` 订阅；系统语言变化和同源窗口的语言变更会更新界面。仅保留 `starter` 标记的初始示例随语言切换，首次用户编辑后移除标记，不再重写内容。使用 `npm run test:i18n` 验证默认语言、持久选择及跨语言资料库行为。
 
 ## 后端约束
 

@@ -206,7 +206,7 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
           const date = new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() + index)
           const id = dateKey(date)
           return <div key={id} className={`calendar-cell ${date.getMonth() !== month.getMonth() ? 'other-month' : ''}`}>
-            <div><span className={id === dateKey(new Date()) ? 'today' : ''}>{date.getDate()}</span><button className="icon-button" title={t('在 {0} 新增记录', id)} onClick={() => add({ [dateField.id]: id })}><Plus size={13} /></button></div>
+            <div className="calendar-day-heading"><span className={id === dateKey(new Date()) ? 'today' : ''}>{date.getDate()}</span><button className="icon-button" title={t('在 {0} 新增记录', id)} onClick={() => add({ [dateField.id]: id })}><Plus size={13} /></button></div>
             {rows.filter(row => row.values[dateField.id] === id).map(card)}
           </div>
         })}

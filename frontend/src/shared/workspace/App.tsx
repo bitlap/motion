@@ -119,6 +119,10 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     onSettingsOpened()
   }, [settingsRequested, onSettingsOpened])
   const [notice, setNotice] = useState<Notice>()
+  useEffect(() => {
+    // 首次示例随界面语言切换；正常编辑仍由 session 移除 starter 标记。
+    void session.localizeStarter().catch(() => setNotice({ id: key(), message: t('无法保存，请重试'), error: true }))
+  }, [session, t])
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(defaultSidebarWidth)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -511,7 +515,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           positions.set(active, event.currentTarget.scrollTop)
           scrollPositions.current.set(selectedTab.id, positions)
         }}>
-        {page ? <div className={`work-area ${fullWidth ? 'wide-doc' : ''}`}>
+        {page ? <div className={`work-area ${fullWidth ? 'wide-doc' : ''} ${page.database ? 'database-page' : ''}`}>
           <article className="document" data-page-font={documentFont(page.font)} key={`${selectedTab.id}:${page.id}:${editorReset}`}>
             <header className={`document-header ${page.cover ? 'covered' : ''}`}>
               {page.cover && coverArtwork()}

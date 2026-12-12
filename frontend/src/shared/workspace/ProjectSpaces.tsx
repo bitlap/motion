@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronsUpDown, Pencil, Plus, Trash2 } from 'lucide-react'
 import { IconPicker } from '../ui/IconPicker'
 import { isPageIcon, type PageIcon } from '../ui/icons'
-import { defaultSpaceId, type ProjectSpace, type SpaceCatalog, type SpaceDetails } from '../data/model'
+import { defaultSpaceId, isDefaultSpaceName, type ProjectSpace, type SpaceCatalog, type SpaceDetails } from '../data/model'
 import { Modal, PageGlyph } from '../ui/primitives'
 
 export function SpaceIcon({ space }: { space: ProjectSpace }) {
@@ -19,6 +19,7 @@ export function SpaceSwitcher({ catalog, busy, select, create, edit, remove }: {
 }) {
   const t = useTranslation()
   const current = catalog.spaces.find(space => space.id === catalog.activeId)!
+  const nameOf = (space: ProjectSpace) => space.id === defaultSpaceId && isDefaultSpaceName(space.name) ? t('默认空间') : space.name
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -45,9 +46,9 @@ export function SpaceSwitcher({ catalog, busy, select, create, edit, remove }: {
       closeMenu()
     }
   }}>
-    <button ref={trigger} className="space-switcher-trigger" type="button" aria-label={t('切换项目空间，当前为 {0}', current.name)}
+    <button ref={trigger} className="space-switcher-trigger" type="button" aria-label={t('切换项目空间，当前为 {0}', nameOf(current))}
       aria-expanded={open} aria-controls={open ? 'project-spaces' : undefined} disabled={busy} onClick={() => setOpen(!open)}>
-      <SpaceIcon space={current} /><strong>{current.name}</strong><ChevronsUpDown size={15} aria-hidden="true" />
+      <SpaceIcon space={current} /><strong>{nameOf(current)}</strong><ChevronsUpDown size={15} aria-hidden="true" />
     </button>
     {open && <div id="project-spaces" className="space-switcher-panel popover-enter" role="group" aria-label={t('项目空间')}>
       <div className="space-switcher-list">
@@ -55,7 +56,7 @@ export function SpaceSwitcher({ catalog, busy, select, create, edit, remove }: {
           <button type="button" aria-current={space.id === current.id ? 'true' : undefined} onClick={() => {
             closeMenu()
             if (space.id !== current.id) select(space.id)
-          }}><SpaceIcon space={space} /><span>{space.name}</span>{space.id === current.id && <Check size={15} aria-hidden="true" />}</button>
+          }}><SpaceIcon space={space} /><span>{nameOf(space)}</span>{space.id === current.id && <Check size={15} aria-hidden="true" />}</button>
           <button type="button" className="space-switcher-edit" title={t('编辑项目空间')}
             aria-label={t('编辑项目空间 {0}', space.name)} onClick={() => { closeMenu(); edit(space) }}><Pencil size={14} aria-hidden="true" /></button>
           {space.id !== defaultSpaceId && <button type="button" className="space-switcher-remove" title={t('删除项目空间')}

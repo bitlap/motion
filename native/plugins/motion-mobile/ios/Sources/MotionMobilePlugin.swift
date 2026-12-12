@@ -5,6 +5,7 @@ import WebKit
 private struct ShareArgs: Decodable { let path: String }
 private struct URLArgs: Decodable { let url: String }
 private struct CloudArgs: Decodable { let root: String }
+private struct ThemeArgs: Decodable { let theme: String }
 
 final class MotionMobilePlugin: Plugin {
     private weak var webview: WKWebView?
@@ -41,6 +42,26 @@ final class MotionMobilePlugin: Plugin {
         DispatchQueue.main.async {
             let insets = self.webview?.safeAreaInsets ?? self.manager.viewController?.view.safeAreaInsets ?? .zero
             invoke.resolve(["top": insets.top, "right": insets.right, "bottom": insets.bottom, "left": insets.left])
+        }
+    }
+
+    @objc func setTheme(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(ThemeArgs.self)
+        let style: UIUserInterfaceStyle
+        switch args.theme {
+        case "system": style = .unspecified
+        case "light": style = .light
+        case "dark": style = .dark
+        default: invoke.reject("主题设置无效"); return
+        }
+        DispatchQueue.main.async {
+            // 设置窗口外观，让状态栏和随后弹出的系统面板使用同一主题。
+            let controller = self.manager.viewController
+            controller?.view.window?.overrideUserInterfaceStyle = style
+            controller?.overrideUserInterfaceStyle = style
+            self.webview?.overrideUserInterfaceStyle = style
+            controller?.setNeedsStatusBarAppearanceUpdate()
+            invoke.resolve()
         }
     }
 

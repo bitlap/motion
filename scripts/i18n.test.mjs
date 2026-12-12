@@ -88,3 +88,23 @@ test('示例和新数据库使用当前语言，已有资料及跨语言空白�
   assert.ok(app.isDefaultSpaceName('Default space'))
   assert.ok(!app.isDefaultSpaceName('My notes'))
 })
+
+test('未编辑示例随语言切换且保留引用，用户编辑后不再自动翻译', () => {
+  const app = launch({ languages: ['zh-CN'] })
+  const original = { ...app.createWorkspace(), starter: true }
+  app.setLocale('en')
+  const english = app.localizeStarterWorkspace(original)
+  assert.doesNotMatch(JSON.stringify(english), /[\u3400-\u9fff]/)
+  assert.equal(english.pages[0].title, 'Home')
+  assert.equal(english.homeId, original.homeId)
+  assert.deepEqual(Array.from(english.pages, page => page.id), Array.from(original.pages, page => page.id))
+  assert.deepEqual(Array.from(english.pages[0].blocks, item => item.target), Array.from(original.pages[0].blocks, item => item.target))
+  const database = english.pages.find(page => page.database).database
+  assert.equal(database.fields[0].name, 'Status')
+  assert.equal(database.rows[0].values[database.fields[0].id], 'In progress')
+  assert.equal(app.localizeStarterWorkspace(english), english)
+  app.setLocale('zh-CN')
+  assert.equal(app.localizeStarterWorkspace(english).pages[0].title, '工作台')
+  const edited = { ...english, starter: undefined }
+  assert.equal(app.localizeStarterWorkspace(edited), edited)
+})

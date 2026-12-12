@@ -1,4 +1,4 @@
-import { createWorkspace, defaultSpaceId, type Workspace } from '../data/model'
+import { createWorkspace, defaultSpaceId, localizeStarterWorkspace, type Workspace } from '../data/model'
 import { transferPages } from './page-tree'
 import { loadWorkspace, saveWorkspace, saveWorkspacePair } from '../data/storage'
 import type { TabsState } from './tabs'
@@ -51,13 +51,14 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
     void write.then(() => finish(), cause => finish({ cause }))
   }
 
-  function commit(change: (latest: Workspace) => Workspace, remote = false): Promise<void> {
+  function commit(change: (latest: Workspace) => Workspace, remote = false, keepStarter = false): Promise<void> {
     if (removed) return Promise.reject(new Error('项目空间已删除'))
-    if (reserved) return reserved.then(() => commit(change, remote))
+    if (reserved) return reserved.then(() => commit(change, remote, keepStarter))
     const previous = state.workspace
     const next = change(previous)
     if (next === previous && state.saveStatus !== 'error') return queued || writing ? flush() : lastWrite
-    const { starter: _, ...updated } = next
+    const { starter: _, ...edited } = next
+    const updated = keepStarter ? next : edited
     const batch: SaveBatch = queued ??= { since: performance.now(), workspace: updated, waiters: [] }
     batch.workspace = updated
     const complete = new Promise<void>((resolve, reject) => batch.waiters.push({ resolve, reject }))
@@ -87,6 +88,7 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
       return () => { listeners.delete(listener) }
     },
     commit,
+    localizeStarter: () => commit(localizeStarterWorkspace, false, true),
     flush,
     async settle() {
       while (reserved) await reserved

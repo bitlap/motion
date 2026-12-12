@@ -166,6 +166,32 @@ Denies the safe_area command without any pre-configured scope.
 <tr>
 <td>
 
+`motion-mobile:allow-set-theme`
+
+</td>
+<td>
+
+Enables the set_theme command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`motion-mobile:deny-set-theme`
+
+</td>
+<td>
+
+Denies the set_theme command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `motion-mobile:allow-share-file`
 
 </td>
