@@ -128,8 +128,22 @@
   .board-zoom { inset: 11px auto auto 10px; }
   .board-colors { top: 11px; right: 10px; }
 }
+/* 手机白板占满可视区域，工具分行，避免原生 44px 触控区域互相覆盖。 */
+@media (max-width: 640px) {
+  .modal.board-dialog, :root[data-platform="ios"] .modal.board-dialog {
+    inset: 0; width: 100%; height: var(--motion-viewport-height, 100dvh); max-height: none;
+    margin: 0; border: 0; border-radius: 0;
+    padding: var(--motion-safe-top, env(safe-area-inset-top, 0px)) var(--motion-safe-right, env(safe-area-inset-right, 0px)) var(--motion-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--motion-safe-left, env(safe-area-inset-left, 0px));
+  }
+  .board-dialog[open] { grid-template-rows: auto minmax(0, 1fr); }
+  .board-header { flex-wrap: wrap; gap: 4px; padding: 6px 12px; }
+  .board-header-actions { margin-left: auto; }
+  .board-dialog :is(.icon-button, .board-swatch, .board-done, .board-menu summary) { min-width: 44px; min-height: 44px; }
+  .board-colors { inset: 72px 10px auto auto; }
+  .board-tools { gap: 2px; }
+}
 @media (max-width: 345px) {
-  .board-colors { top: 53px; }
+  .board-colors { top: 72px; }
 }
 
 .board-header { position: relative; z-index: 2; }
@@ -190,4 +204,8 @@
 }
 @media (max-width: 660px), (max-height: 520px) {
   .board-context-feedback { bottom: 57px; }
+}
+@media (max-width: 640px) {
+  .board-selection-actions { top: 140px; width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
+  .board-context-feedback { bottom: 124px; }
 }

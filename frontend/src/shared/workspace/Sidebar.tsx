@@ -142,7 +142,7 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
       <div className={`nav-row ${current === page.id ? 'nav-current' : ''}`} style={{ '--depth': depth } as CSSProperties}
         data-tree-id={nested ? page.id : undefined} data-drop={nested && drop?.id === page.id ? drop.position : undefined}
         onContextMenu={event => { event.preventDefault(); setMenu({ page, x: event.clientX, y: event.clientY, origin: event.target instanceof Element ? event.target.closest('button') ?? event.currentTarget : event.currentTarget }) }}>
-        {isMobile && <button type="button" className="nav-mobile-menu" aria-label={t('页面操作：{0}', titleOf(page))}
+        {(isMobile || compact) && <button type="button" className="nav-mobile-menu" aria-label={t('页面操作：{0}', titleOf(page))}
           onClick={event => {
             const box = event.currentTarget.getBoundingClientRect()
             setMenu({ page, x: box.left, y: box.bottom, origin: event.currentTarget })
@@ -219,10 +219,17 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
     </aside>
   return <>
     {compact ? <dialog ref={mobileDialog} className="mobile-navigation" tabIndex={-1} aria-label={t('工作区侧栏')}
-      onCancel={event => { event.preventDefault(); closeMobile() }}>{sidebar}</dialog> : sidebar}
+      onCancel={event => { event.preventDefault(); closeMobile() }}
+      onClick={event => {
+        // 原生 dialog 的遮罩点击仍指向 dialog；只关闭抽屉外部的点击。
+        if (event.target !== event.currentTarget) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeMobile()
+      }}>{sidebar}</dialog> : sidebar}
     {menu && createPortal(<div className="tree-context-menu popover" role="menu" aria-label={t('目录树操作')} ref={menuRef} onContextMenu={event => event.preventDefault()}
       onKeyDown={event => {
         if (event.key === 'Escape' || event.key === 'Tab') {
+          if (event.key === 'Escape') event.preventDefault()
           event.stopPropagation(); setMenu(undefined); menu.origin.focus()
           return
         }

@@ -7,6 +7,7 @@ fn main() {
         "register_listener",
         "remove_listener",
         "safe_area",
+        "set_theme",
     ])
     .ios_path("ios")
     .build();

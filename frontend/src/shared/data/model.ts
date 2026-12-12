@@ -1,4 +1,4 @@
-import { translate } from '../i18n/locale'
+import { message, getLocale, translate } from '../i18n/locale'
 import type { PageIcon } from '../ui/icons'
 import { boardAssetIds, type Board } from './board'
 
@@ -174,4 +174,29 @@ export function createWorkspace(): Workspace {
     { ...block('page'), target: inbox.id },
   ]
   return { version: 1, pages: [home, notes, projects, inbox, firstNote, ...records], assets: {}, homeId: home.id }
+}
+
+export function localizeStarterWorkspace(workspace: Workspace): Workspace {
+  // starter 在首次用户编辑时移除；只翻译尚未编辑的内置示例，绝不扫描用户文档。
+  if (!workspace.starter) return workspace
+  const sources = ['工作台', '笔记', '收件箱', '项目库', '状态', '日期', '待处理', '进行中', '已完成',
+    '整理 Notion 里的旧笔记', '先导出一个包含子页面和附件的目录，检查内链和图片。', '建立阅读清单',
+    '把接下来想读的文章放进收件箱。', '创建个人工作台', '把常用页面收藏，点击星标可以取消收藏。',
+    '阅读笔记', '这周读什么', '读完《设计心理学》第二章', '把值得回看的段落摘录下来']
+  const translations = new Map(sources.flatMap(source => [source, message('en', source, [])]
+    .map(value => [value, message(getLocale(), source, [])] as const)))
+  const text = (value: string) => translations.get(value) ?? value
+  let changed = false
+  const pages = workspace.pages.map(page => {
+    const next: Page = { ...page, title: text(page.title), blocks: page.blocks.map(item => ({ ...item, text: text(item.text) })) }
+    if (page.database) next.database = { ...page.database,
+      fields: page.database.fields.map(field => ({ ...field, name: text(field.name), options: field.options?.map(text) })),
+      rows: page.database.rows.map(row => ({ ...row, values: Object.fromEntries(Object.entries(row.values)
+        .map(([id, value]) => [id, typeof value === 'string' ? text(value) : value])) })),
+    }
+    if (JSON.stringify(next) === JSON.stringify(page)) return page
+    changed = true
+    return revisePage(page, next)
+  })
+  return changed ? { ...workspace, pages } : workspace
 }
