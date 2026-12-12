@@ -878,11 +878,11 @@ export default function BoardEditor({ board, change, close, assets, images, addI
       ]} />}
     {propertiesId && (() => { const shape = shapes.find(shape => shape.id === propertiesId); return shape && isBoardBox(shape) && !shape.locked
       ? <BoardPropertiesSheet shape={shape} close={() => setPropertiesId(undefined)} save={value => patch([{ ...value, rotation: normalizeRotation(value.rotation ?? 0) }])} /> : null })()}
-    {pasteOpen && <Modal title={t('粘贴到画板')} presentation="sheet" fitContent className="board-paste-dialog" close={() => { setPasteOpen(false); setPasteText('') }}>
-      <form className="form-stack" onSubmit={event => { event.preventDefault(); pasteContent(pasteText); setPasteOpen(false); setPasteText('') }}>
+    {pasteOpen && <Modal title={t('粘贴到画板')} presentation="sheet" fitContent className="board-paste-dialog" close={() => { setPasteOpen(false); setPasteText('') }}>{dismiss => <>
+      <form className="form-stack" onSubmit={event => { event.preventDefault(); pasteContent(pasteText); dismiss() }}>
         <label>{t('长按输入框并选择系统“粘贴”，然后点插入。')}<textarea rows={4} aria-label={t('粘贴内容')} value={pasteText} onChange={event => setPasteText(event.target.value)} /></label>
         <button className="primary" type="submit" disabled={!pasteText.trim()}>{t('插入')}</button>
       </form>
-    </Modal>}
+    </>}</Modal>}
   </dialog>
 }

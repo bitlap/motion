@@ -80,18 +80,32 @@ export function DeleteSpacePanel({ space, close, remove, busy }: {
   const t = useTranslation()
   const cancel = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState('')
-  return <Modal title={t('删除项目空间')} close={() => { if (!busy) close() }} initialFocus={cancel}>
-    <p className="modal-description">{t('删除本机的「{0}」？云端副本会保留。', space.name)}</p>
-    {error && <p className="form-error" role="alert">{t(error)}</p>}
-    <div className="modal-actions">
-      <button ref={cancel} type="button" className="soft-button" disabled={busy} onClick={close}>{t('取消')}</button>
-      <button type="button" className="soft-button destructive-button" disabled={busy} onClick={async () => {
-        setError('')
-        try { await remove(); close() }
-        catch (failure) { setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('无法删除项目空间')) }
-      }}>{busy ? t('正在删除…') : t('删除空间')}</button>
-    </div>
-  </Modal>
+  const [confirmation, setConfirmation] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const pending = busy || deleting
+  const confirmed = space.id !== defaultSpaceId && confirmation === space.name
+  useEffect(() => { setConfirmation(''); setError('') }, [space.id, space.name])
+  return <Modal presentation="sheet" fitContent title={t('删除项目空间')} dismissDisabled={pending} close={close} initialFocus={cancel}>{dismiss => <>
+    <form className="form-stack" onSubmit={async event => {
+      event.preventDefault()
+      if (pending || !confirmed) return
+      setDeleting(true)
+      setError('')
+      try { await remove(); dismiss() }
+      catch (failure) { setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('无法删除项目空间')) }
+      finally { setDeleting(false) }
+    }}>
+      <p className="modal-description">{t('将从本机永久删除「{0}」及其中的所有页面、附件和回收站内容。云端副本会保留。', space.name)}</p>
+      <p className="modal-description">{t('此操作无法恢复。请输入「{0}」确认删除。', space.name)}</p>
+      <label>{t('工作空间名称')}<input value={confirmation} disabled={pending || space.id === defaultSpaceId}
+        autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={event => setConfirmation(event.target.value)} /></label>
+      {error && <p className="form-error" role="alert">{t(error)}</p>}
+      <div className="modal-actions">
+        <button ref={cancel} type="button" className="soft-button" disabled={pending} onClick={dismiss}>{t('取消')}</button>
+        <button type="submit" className="soft-button destructive-button" disabled={pending || !confirmed}>{pending ? t('正在删除…') : t('删除空间')}</button>
+      </div>
+    </form>
+  </>}</Modal>
 }
 
 export function SpaceEditor({ space, close, save, busy }: {
@@ -110,7 +124,7 @@ export function SpaceEditor({ space, close, save, busy }: {
   const iconName = trimmedName || space?.name || t('新建空间')
 
   return <>
-    <Modal title={space ? t('编辑项目空间') : t('新建项目空间')} close={() => { if (!pending) close() }} initialFocus={field}>
+    <Modal title={space ? t('编辑项目空间') : t('新建项目空间')} dismissDisabled={pending} close={close} initialFocus={field}>{dismiss => <>
       <form className="form-stack" onSubmit={async event => {
         event.preventDefault()
         if (!canSave || pending) return
@@ -118,7 +132,7 @@ export function SpaceEditor({ space, close, save, busy }: {
         setError('')
         try {
           await save({ name: trimmedName, icon })
-          close()
+          dismiss()
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('无法保存项目空间，请重试。'))
         } finally { setSaving(false) }
@@ -132,13 +146,13 @@ export function SpaceEditor({ space, close, save, busy }: {
         </div>
         {error && <p className="form-error" role="alert">{t(error)}</p>}
         <div className="modal-actions">
-          <button type="button" className="soft-button" onClick={close} disabled={pending}>{t('取消')}</button>
+          <button type="button" className="soft-button" onClick={dismiss} disabled={pending}>{t('取消')}</button>
           <button type="submit" className="primary" disabled={!canSave || pending}>
             {pending ? t('正在保存…') : space ? t('保存') : t('创建空间')}
           </button>
         </div>
       </form>
-    </Modal>
+    </>}</Modal>
     {picking && <IconPicker title={t('更改空间图标')} selected={icon} close={() => setPicking(false)}
       choose={setIcon} reset={icon ? () => setIcon(undefined) : undefined} />}
   </>

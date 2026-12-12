@@ -135,7 +135,7 @@ h1, h2, p { margin: 0; }
 .workspace[data-sidebar-resizing] { cursor: ew-resize; user-select: none; }
 .workspace[data-sidebar-drag-hidden] .sidebar { visibility: hidden; }
 @media (min-width: 641px) {
-  .sidebar-collapsed:not([data-sidebar-resizing]) .sidebar { display: none; }
+  .sidebar-collapsed:not([data-sidebar-resizing]) .sidebar { visibility: hidden; pointer-events: none; }
 }
 .sidebar {
   grid-area: 2 / 1; z-index: 12; position: relative; display: flex; min-height: 0; min-width: 0; overflow: hidden; flex-direction: column;
@@ -822,6 +822,13 @@ textarea.document-title { resize: none; overflow: hidden; }
 }
 .search-results { margin-top: 11px; max-height: 54dvh; overflow: auto; }
 .search-label, .quiet-empty { color: var(--muted); font-size: 11px; padding: 7px; }
+.trash-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: clamp(112px, 20dvh, 160px); padding: 24px 12px; color: var(--muted); text-align: center; }
+.trash-empty p { margin: 0; color: var(--ink); font-size: 14px; font-weight: 550; }
+.trash-empty span { font-size: 12px; line-height: 1.5; }
+.trash-empty:focus { outline: none; }
+.document-conflict-label { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 8px 0 16px; }
+.restore-conflict-actions { flex-wrap: wrap; }
+.restore-conflict-actions > button { white-space: normal; overflow-wrap: anywhere; }
 .search-results button, .destination-list button { display: flex; width: 100%; min-height: 41px; align-items: center; gap: 9px; text-align: left; padding: 6px 8px; border-radius: 7px; color: #4f5978; font-size: 12px; }
 .search-results button.highlight, .destination-list button:not(:disabled):hover { background: var(--accent-soft); color: var(--accent); }
 .search-results button > span { display: grid; gap: 2px; min-width: 0; flex: 1; }
@@ -938,18 +945,16 @@ textarea.document-title { resize: none; overflow: hidden; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .cloud-sync-status[data-state="busy"] svg { animation: cloud-sync-spin 1.2s linear infinite; }
-  .popover-enter { transform-origin: top left; animation: reveal-popover 125ms var(--ease-out) both; }
+  .popover-enter { animation: reveal-popover 140ms var(--ease-out) both; }
   .view-selection-moving { transition: transform 150ms var(--ease-out); }
   .favorite-pulse svg { animation: favorite-pulse 220ms var(--ease-out); }
 }
 @keyframes cloud-sync-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   .block-handles { transition: opacity 100ms var(--ease-out); }
-  .primary:not(:disabled) { transition: transform 150ms var(--ease-out); }
-  .primary:not(:disabled):active { transform: scale(.97); transition-duration: 60ms; }
 }
 @keyframes reveal-popover {
-  from { opacity: .55; transform: scale(.96); }
+  from { opacity: 0; transform: translateY(-3px) scale(.98); }
 }
 @keyframes favorite-pulse {
   46% { transform: scale(1.2); }
@@ -1148,3 +1153,102 @@ textarea.document-title { resize: none; overflow: hidden; }
 @media (max-width: 640px) {
   .storage-secret-input input { padding-right: 54px; }
 }
+
+/* 与 iAssets 的底部面板统一节奏；只移动面板，遮罩独立淡入淡出。 */
+@media (prefers-reduced-motion: no-preference) {
+  .modal[data-motion="sheet"][open] {
+    animation: motion-sheet-in 260ms cubic-bezier(.2, .8, .2, 1) both;
+  }
+  .modal[data-motion="sheet"][open]::backdrop {
+    animation: motion-sheet-backdrop-in 260ms ease-out both;
+  }
+  .modal[data-motion="sheet"][data-closing="true"][open] {
+    animation: motion-sheet-out 220ms cubic-bezier(.4, 0, 1, 1) both;
+  }
+  .modal[data-motion="sheet"][data-closing="true"][open]::backdrop {
+    animation: motion-sheet-backdrop-out 220ms ease-in both;
+  }
+}
+@keyframes motion-sheet-in {
+  from { transform: translateY(calc(100% + 48px)); }
+  to { transform: translateY(0); }
+}
+@keyframes motion-sheet-out {
+  from { transform: var(--motion-exit-transform, translateY(0)); }
+  to { transform: translateY(calc(100% + 48px)); }
+}
+@keyframes motion-sheet-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes motion-sheet-backdrop-out {
+  from { opacity: var(--motion-exit-backdrop-opacity, 1); }
+  to { opacity: 0; }
+}
+
+/* 操作反馈只作用于控件和新挂载的容器，不动画正文排版或打字过程。 */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.primary, .soft-button, .icon-button, .settings-nav button, .template-choices button, .touch-action-list button) {
+    transition: scale 140ms cubic-bezier(.2, .8, .2, 1), background-color 140ms ease, color 140ms ease;
+  }
+  :is(.primary, .soft-button, .icon-button, .settings-nav button, .template-choices button, .touch-action-list button):not(:disabled):not([aria-disabled="true"]):active {
+    scale: .98; transition-duration: 90ms;
+  }
+  :is(.nav-row, .window-tab, .settings-nav button, .view-tabs button) { transition: background-color 140ms ease, color 140ms ease; }
+  :is(.nav-chevron, .page-menu-disclosure) svg { transition: transform 160ms var(--ease-out); }
+  :is(.document, .settings-content, .nav-children) { animation: motion-content-in 160ms ease-out; }
+  .toast { animation: motion-notice-in 180ms var(--ease-out); }
+  :is(.space-switcher-panel, .tree-context-menu) { transform-origin: top left; }
+  .modal[data-motion="dialog"][open] { animation: motion-dialog-in 180ms var(--ease-out) both; }
+  .modal[data-motion="page"][open] { animation: motion-content-in 180ms ease-out both; }
+  .mobile-navigation[data-motion="drawer"][open] { animation: motion-drawer-in 260ms cubic-bezier(.2, .8, .2, 1) both; }
+  :is(.modal[data-motion="dialog"], .modal[data-motion="page"], .mobile-navigation[data-motion="drawer"])[open]::backdrop {
+    animation: motion-sheet-backdrop-in 180ms ease-out both;
+  }
+  .mobile-navigation[data-motion="drawer"][open]::backdrop { animation-duration: 260ms; }
+  .modal[data-motion="dialog"][data-closing="true"][open] { animation: motion-dialog-out 140ms ease-in both; }
+  .modal[data-motion="page"][data-closing="true"][open] { animation: motion-page-out 140ms ease-in both; }
+  .mobile-navigation[data-motion="drawer"][data-closing="true"][open] { animation: motion-drawer-out 220ms cubic-bezier(.4, 0, 1, 1) both; }
+  :is(.modal[data-motion="dialog"], .modal[data-motion="page"], .mobile-navigation[data-motion="drawer"])[data-closing="true"][open]::backdrop {
+    animation: motion-sheet-backdrop-out 140ms ease-in both;
+  }
+  .mobile-navigation[data-motion="drawer"][data-closing="true"][open]::backdrop { animation-duration: 220ms; }
+}
+@keyframes motion-content-in { from { opacity: .65; } to { opacity: 1; } }
+@keyframes motion-notice-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes motion-dialog-in { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes motion-dialog-out {
+  from { opacity: var(--motion-exit-opacity, 1); transform: var(--motion-exit-transform, none); }
+  to { opacity: 0; transform: translateY(4px) scale(.98); }
+}
+@keyframes motion-page-out { from { opacity: var(--motion-exit-opacity, 1); } to { opacity: 0; } }
+@keyframes motion-drawer-in { from { transform: translateX(calc(-100% - 48px)); } to { transform: translateX(0); } }
+@keyframes motion-drawer-out {
+  from { transform: var(--motion-exit-transform, translateX(0)); }
+  to { transform: translateX(calc(-100% - 48px)); }
+}
+
+/* 桌面收展同步正文、标签栏和拖动边界；手动调整宽度时直接跟随指针。 */
+@media (min-width: 641px) and (prefers-reduced-motion: no-preference) {
+  .workspace:not([data-sidebar-resizing]) { transition: grid-template-columns 200ms var(--ease-out); }
+  .workspace:not([data-sidebar-resizing]) > .window-titlebar { transition: grid-template-columns 200ms var(--ease-out); }
+  .workspace:not([data-sidebar-resizing]) > .sidebar-resizer { transition: left 200ms var(--ease-out); }
+  .workspace:not([data-sidebar-resizing]) > .sidebar {
+    transition: opacity 140ms ease, transform 200ms var(--ease-out), visibility 0s;
+  }
+  .workspace.sidebar-collapsed:not([data-sidebar-resizing]) > .sidebar {
+    opacity: 0; transform: translateX(-8px); transition-delay: 0s, 0s, 200ms;
+  }
+  .window-controls { transition: background-color 140ms ease, color 140ms ease; }
+  .window-tab { animation: motion-tab-in 160ms var(--ease-out); }
+  .window-tab-close { transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
+  .window-tab-label { transition: color 140ms ease, background-color 140ms ease; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  :is(.sidebar-search, .space-switcher-trigger, .space-switcher-panel button, .page-menu button, .tree-context-menu button, .view-tabs button, .board-menu-list button) {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .sidebar-resizer::after { content: ''; position: absolute; inset: 0 auto 0 3px; width: 2px; background: #7b82e1; opacity: 0; transition: opacity 120ms ease; pointer-events: none; }
+  .sidebar-resizer:is(:hover, :focus-visible)::after, [data-sidebar-resizing] .sidebar-resizer::after { opacity: 1; }
+}
+@keyframes motion-tab-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }

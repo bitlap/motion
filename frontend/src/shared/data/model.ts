@@ -27,6 +27,7 @@ export type Page = {
   favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; fullWidth?: boolean
   font?: PageFont; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
   database?: Database; row?: boolean; versions?: PageVersion[]
+  syncConflict?: { pageId: string; version: string }
 }
 export type PageAppearance = Pick<Page, 'font' | 'fullWidth' | 'showOutline' | 'outlineSide'>
 export const pageOutlineSide = (page: Page): OutlineSide => page.outlineSide === 'right' ? 'right' : 'left'
@@ -44,7 +45,10 @@ export const key = () => typeof crypto.randomUUID === 'function'
   ? crypto.randomUUID()
   : Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 export const now = () => new Date().toISOString()
-export const titleOf = (page?: Page) => page?.title.trim() || translate('未命名页面')
+export const titleOf = (page?: Page) => {
+  const title = page?.title.trim() || translate('未命名页面')
+  return page?.syncConflict ? translate('{0}（同步冲突）', title) : title
+}
 export function pageRevision(page: Page) {
   const revision = page.revision ?? 1
   return Number.isSafeInteger(revision) && revision > 0 ? revision : 1

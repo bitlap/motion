@@ -4,7 +4,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { openDB } from 'idb'
-import { defaultSpaceId, defaultSpaceName, isEmptyWorkspace, key, type SpaceDetails, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
+import { defaultSpaceId, defaultSpaceName, key, type SpaceDetails, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
 import type { Theme } from '../ui/preferences'
 
 import { isNative } from '../../platform/runtime'
@@ -135,14 +135,18 @@ export function selectProjectSpace(activeId: string, newSpace?: ProjectSpace) {
   }))
 }
 
-export async function deleteEmptySpace(spaceId: string): Promise<SpaceCatalog> {
+export async function deleteProjectSpace(spaceId: string, expected: Workspace, expectedName: string): Promise<SpaceCatalog> {
   if (spaceId === defaultSpaceId) throw new Error('默认空间无法删除')
   function remove(catalog: SpaceCatalog, saved: unknown): SpaceCatalog {
     const space = catalog.spaces.find(item => item.id === spaceId)
     if (!space) throw new Error('找不到项目空间')
+    if (space.name !== expectedName) throw new Error('空间名称已变化，请重新打开后确认删除。')
     const workspace = parseWorkspace(saved)
     if (!workspace) throw new Error('找不到项目空间的资料库')
-    if (!isEmptyWorkspace(workspace)) throw new Error('空间里还有文档或附件，请先移走。回收站里的文档也计入。')
+    // 删除范围扩大到完整空间后，重试也不能接受用户确认后新写入的资料。
+    if (JSON.stringify(workspace) !== JSON.stringify(expected)) throw new Error('项目空间已被其他窗口修改，请重新打开后重试')
+    // 删除整个本地空间，不要求先清空不可移除的首页；同步冲突副本同样按空间 ID 删除。
+    // 记录同步身份，防止下次同步又把保留的云端副本拉回本机。
     return {
       ...catalog,
       activeId: catalog.activeId === spaceId ? defaultSpaceId : catalog.activeId,
@@ -156,7 +160,7 @@ export async function deleteEmptySpace(spaceId: string): Promise<SpaceCatalog> {
       const previous = await invoke<string | null>('load_spaces')
       const workspace = await invoke<string | null>('load_workspace', { spaceId })
       const next = remove(parseSpaces(previous), workspace)
-      const removed = await invoke<boolean>('delete_empty_space', {
+      const removed = await invoke<boolean>('delete_project_space', {
         spaceId, previous, workspace, contents: JSON.stringify(next, null, 2),
       })
       if (removed) return next

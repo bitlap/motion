@@ -224,23 +224,24 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
   else if (cloud.error || errors.length) state = t('同步失败')
   else if (cloud.pending) state = time ? t('待同步 · 上次同步 {0}', time) : t('待同步')
 
+  const targetChange = cloud.targetChange
   return <>
-    {cloud.targetChange && <Modal presentation="sheet" fitContent
-      title={t(cloud.targetChange.to ? '切换同步源' : '断开同步源')} close={cloud.cancelTargetChange}>
+    {targetChange && <Modal presentation="sheet" fitContent
+      title={t(targetChange.to ? '切换同步源' : '断开同步源')} close={cloud.cancelTargetChange}>{dismiss => <>
       <div className="form-stack">
-        <p>{t('当前同步源：{0}', t(providerLabel[cloud.targetChange.from.provider]))}
-          {cloud.targetChange.from.provider !== 'icloud' && <span> · {cloud.targetChange.from.bucket} / {cloud.targetChange.from.prefix}</span>}</p>
-        {cloud.targetChange.to && <p>{t('新的同步源：{0}', t(providerLabel[cloud.targetChange.to.provider]))}
-          {cloud.targetChange.to.provider !== 'icloud' && <span> · {cloud.targetChange.to.bucket} / {cloud.targetChange.to.prefix}</span>}</p>}
+        <p>{t('当前同步源：{0}', t(providerLabel[targetChange.from.provider]))}
+          {targetChange.from.provider !== 'icloud' && <span> · {targetChange.from.bucket} / {targetChange.from.prefix}</span>}</p>
+        {targetChange.to && <p>{t('新的同步源：{0}', t(providerLabel[targetChange.to.provider]))}
+          {targetChange.to.provider !== 'icloud' && <span> · {targetChange.to.bucket} / {targetChange.to.prefix}</span>}</p>}
         <p>{t('本机副本和原云端资料都会保留，原云端独有的资料不会自动迁移。')}</p>
-        {cloud.targetChange.unsynced && <p role="status">{t('本机资料可能尚未上传到当前同步源。可取消后先同步，也可确认后使用本机副本继续。')}</p>}
-        {cloud.targetChange.to && <p>{t('新同步源首次同步时会检查版本；有冲突的空间暂停同步，由你选择是否保留两份并继续。')}</p>}
+        {targetChange.unsynced && <p role="status">{t('本机资料可能尚未上传到当前同步源。可取消后先同步，也可确认后使用本机副本继续。')}</p>}
+        {targetChange.to && <p>{t('新同步源首次同步时会检查版本；有冲突的空间暂停同步，由你选择是否保留两份并继续。')}</p>}
         <div className="modal-actions">
-          <button type="button" className="soft-button" onClick={cloud.cancelTargetChange}>{t('取消')}</button>
-          <button type="button" className="primary" onClick={cloud.confirmTargetChange}>{t(cloud.targetChange.to ? '确认切换' : '确认断开')}</button>
+          <button type="button" className="soft-button" onClick={dismiss}>{t('取消')}</button>
+          <button type="button" className="primary" onClick={cloud.confirmTargetChange}>{t(targetChange.to ? '确认切换' : '确认断开')}</button>
         </div>
       </div>
-    </Modal>}
+    </>}</Modal>}
     <div className="settings-sync-provider">
       <SettingRow label={t('服务商')} htmlFor="sync-provider" description={
         <span className="sync-provider-status" id="sync-provider-status" role="status">
@@ -271,7 +272,7 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
           <RefreshCw size={15} />{cloud.busy ? t('正在同步…') : t('立即同步')}
         </button>
       </SettingRow>
-      {conflicts.length > 0 && <SettingRow label={t('同步冲突')} description={<span role="status">{t('本机与云端都有改动，已暂停同步 {0}。', new Intl.ListFormat(getLocale()).format(conflicts))}</span>}>
+      {conflicts.length > 0 && <SettingRow label={t('同步冲突')} description={<span role="status">{t('本机与云端都有改动，已暂停同步 {0}。', new Intl.ListFormat(getLocale()).format(conflicts))}<br />{t('在原空间内保留冲突文档的两个版本，不创建新空间。')}</span>}>
         <button type="button" className="primary" disabled={pending || cloud.busy}
           onClick={() => void cloud.run('resolve')}>{t('保留两份并继续')}</button>
       </SettingRow>}

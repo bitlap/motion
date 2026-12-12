@@ -56,7 +56,7 @@ pub(crate) fn run() {
             workspace::save_workspace_pair,
             workspace::load_spaces,
             workspace::save_spaces,
-            workspace::delete_empty_space,
+            workspace::delete_project_space,
             #[cfg(target_os = "macos")]
             macos::menu::macos_window_ready,
             #[cfg(target_os = "macos")]

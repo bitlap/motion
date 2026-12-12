@@ -37,6 +37,16 @@ test('首次启动按系统语言顺序选择中英文，其余语言回退英�
   }
 })
 
+test('冲突文档标记随界面语言显示，不修改保存的文档标题或副本身份', () => {
+  const app = launch({ languages: ['en-US'] })
+  const page = { ...app.createEmptyWorkspace().pages[0], title: 'Project', syncConflict: { pageId: 'original', version: 'a'.repeat(64) } }
+  assert.equal(app.titleOf(page), 'Project (Sync conflict)')
+  app.setLocale('zh-CN')
+  assert.equal(app.titleOf(page), 'Project（同步冲突）')
+  assert.equal(page.title, 'Project')
+  assert.equal(page.syncConflict.pageId, 'original')
+})
+
 test('显式选择当前语言也会保存，重启及系统语言改变后仍然保留', () => {
   const app = launch({ languages: ['en-US'] })
   app.setLocale('en')
