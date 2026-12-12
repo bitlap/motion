@@ -66,14 +66,6 @@ npm run desktop -- dev
 
 浏览器预览使用 `npm run dev`。iPhone 与 iPad 的构建步骤见 [iOS 指南](./docs/ios.md)。
 
-## 文档
-
-- [使用与备份](./docs/usage.md)
-- [云同步](./docs/sync.md)
-- [开发与架构](./docs/development.md)
-- [iOS 开发](./docs/ios.md)
-- [统一版本与发布](./docs/releases.md)
-
 ## 参与贡献
 
 欢迎提交问题和 PR。开发检查、中文注释及 PR 约定见[贡献指南](./CONTRIBUTING.md)。项目由 [bitlap](https://github.com/bitlap) 与[开源贡献者](https://github.com/bitlap/motion/graphs/contributors)维护。
