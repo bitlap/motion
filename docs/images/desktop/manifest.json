@@ -1,0 +1,26 @@
+{
+  "capturedOn": "2026-12-12",
+  "platform": "桌面布局（浏览器预览）",
+  "theme": "light",
+  "content": "真实共享前端界面与演示资料；保留原始截图，未合成或重绘。",
+  "images": [
+    {
+      "file": "desktop-document.jpg",
+      "title": "文档编辑",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "file": "desktop-database.jpg",
+      "title": "数据库看板",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "file": "desktop-whiteboard.jpg",
+      "title": "画板编辑",
+      "width": 1280,
+      "height": 720
+    }
+  ]
+}

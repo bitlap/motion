@@ -33,13 +33,15 @@ Motion 将文档、数据库与画板放在同一工作台。资料保存在本�
 
 ## 界面预览
 
-**桌面 · macOS**
+**桌面 · 浅色主题**
 
-| 浅色 | 深色 |
-| --- | --- |
-| [![macOS 浅色工作区](./docs/images/motion-light.png)](./docs/images/motion-light.png) | [![macOS 深色工作区](./docs/images/motion-dark.png)](./docs/images/motion-dark.png) |
+以下为共享前端的桌面布局浏览器预览，使用演示资料；[截图清单](./docs/images/desktop/manifest.json)记录来源与尺寸。
 
-**移动端 · iOS**
+| 文档编辑 | 数据库看板 | 画板编辑 |
+| --- | --- | --- |
+| [<img src="./docs/images/desktop/desktop-document.jpg" width="280" alt="文档编辑">](./docs/images/desktop/desktop-document.jpg) | [<img src="./docs/images/desktop/desktop-database.jpg" width="280" alt="数据库看板">](./docs/images/desktop/desktop-database.jpg) | [<img src="./docs/images/desktop/desktop-whiteboard.jpg" width="280" alt="画板编辑">](./docs/images/desktop/desktop-whiteboard.jpg) |
+
+**移动端 · iOS · 浅色主题**
 
 以下为真实 iPhone 模拟器界面，使用演示资料；[截图清单](./docs/images/ios/manifest.json)记录采集日期与原始尺寸。
 
