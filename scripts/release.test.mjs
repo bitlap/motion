@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -29,4 +31,21 @@ test('拒绝旧 iOS 标签、平台后缀以及不完整版本', () => {
   for (const tag of ['ios-v1.0.0', 'v1.0.0-ios', 'v1.0.0-macOS', 'v1.0', 'v1.0.0-rc.1']) {
     assert.throws(() => prepareRelease({ tag, repository: 'bitlap/motion' }), /发布标签/)
   }
+})
+
+// 在当前系统模拟 Git 的 CRLF 检出，不依赖 Windows runner 才发现版本误判。
+test('CRLF 检出的所有版本文件可校验，真实版本差异仍被拒绝', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'motion-versions-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  mkdirSync(join(directory, 'native'))
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  for (const file of ['package.json', 'package-lock.json', 'native/Cargo.toml', 'native/Cargo.lock', 'native/tauri.conf.json', 'native/tauri.ios.conf.json']) {
+    writeFileSync(join(directory, file), readFileSync(join(root, file), 'utf8').replace(/\r?\n/g, '\r\n'))
+  }
+  const version = JSON.parse(readFileSync(join(directory, 'package.json'))).version
+  const check = () => spawnSync(process.execPath, [join(root, 'scripts/check-release.mjs'), 'desktop'], { cwd: directory, env: { ...process.env, RELEASE_TAG: `v${version}` }, encoding: 'utf8' })
+  assert.equal(check().status, 0)
+  const ios = join(directory, 'native/tauri.ios.conf.json')
+  writeFileSync(ios, JSON.stringify({ version: '999.0.0' }))
+  assert.notEqual(check().status, 0)
 })
