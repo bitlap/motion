@@ -1,6 +1,6 @@
 import { translate } from '../i18n'
 import { readSnapshot } from '../data/archive'
-import { defaultSpaceId, defaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
+import { defaultSpaceId, isDefaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
 
 export type SyncStore = {
@@ -134,7 +134,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   const defaultSpace = [...localSpaces.values()].find(space => space.id === defaultSpaceId)
   if (defaultSpace && !remoteSpaces.has(syncIdOf(defaultSpace))) {
     const workspace = await repo.load(defaultSpace.id).catch(() => undefined)
-    const pristine = workspace?.starter && defaultSpace.name === defaultSpaceName && !defaultSpace.icon
+    const pristine = workspace?.starter && isDefaultSpaceName(defaultSpace.name) && !defaultSpace.icon
     const adopt = pristine && [...remoteSpaces].filter(([id, heads]) => !localSpaces.has(id) &&
       heads.some(head => head.originDefault)).map(([id]) => id).sort()[0]
     if (adopt) {
@@ -211,7 +211,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
       const space = localSpaces.get(id)
       const workspace = space ? await repo.load(space.id) : undefined
       const local = space && workspace ? { space, workspace } : undefined
-      const pristine = local?.space.id === defaultSpaceId && local.workspace.starter && local.space.name === defaultSpaceName && !local.space.icon
+      const pristine = local?.space.id === defaultSpaceId && local.workspace.starter && isDefaultSpaceName(local.space.name) && !local.space.icon
       const bytes = workspace ? encode({ ...workspace, starter: undefined }) : undefined
       const document = bytes ? await hashAsset(bytes) : undefined
       const state = space && document ? stateOf({ space, document }) : undefined

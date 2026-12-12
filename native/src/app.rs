@@ -60,6 +60,8 @@ pub(crate) fn run() {
             #[cfg(target_os = "macos")]
             macos::menu::macos_window_ready,
             #[cfg(target_os = "macos")]
+            macos::menu::set_macos_language,
+            #[cfg(target_os = "macos")]
             macos::chrome::macos_close_button_center,
             #[cfg(target_os = "macos")]
             macos::menu::complete_macos_close,

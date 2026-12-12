@@ -1,18 +1,24 @@
-name: iOS CI and Release
+name: iOS CI and Build
 
 on:
   pull_request:
     branches: [master]
   push:
     branches: [master]
-    tags: ['ios-v*']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 由统一发布流水线传入版本标签
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
 
 env:
-  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+  RELEASE_TAG: ${{ inputs.release_tag || '' }}
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -38,7 +44,8 @@ jobs:
           rustup target add --toolchain stable x86_64-apple-ios aarch64-apple-ios
           bash scripts/setup-ios-ci.sh
       - run: npm ci
-      - name: 检查独立 iOS 版本
+      - run: npm run test:i18n
+      - name: 检查统一版本
         run: node scripts/check-release.mjs ios
       - name: 构建模拟器应用及真机 Rust 后端
         run: |
@@ -54,16 +61,16 @@ jobs:
           retention-days: 7
 
   release:
-    name: Archive and publish iOS
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'ios-v')
+    name: Archive and upload TestFlight
+    if: inputs.release_tag != '' && github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: macos-15-intel
     timeout-minutes: 45
     environment: ios-release
     permissions:
-      contents: write
+      contents: read
     env:
-      # 与桌面版本、构建次数分离，重跑同一任务不产生新的构建号。
+      # Apple 构建号独立于营销版本；重跑同一发布任务保持不变。
       MOTION_BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,6 +87,7 @@ jobs:
           rustup target add --toolchain stable aarch64-apple-ios
           bash scripts/setup-ios-ci.sh
       - run: npm ci
+      - run: npm run test:i18n
       - run: node scripts/check-release.mjs ios
       - name: 配置临时分发签名
         env:
@@ -98,9 +106,7 @@ jobs:
           npm run ios:archive
           xcodebuild -exportArchive -archivePath native/target/ios/Motion.xcarchive -exportOptionsPlist "$RUNNER_TEMP/motion-ios-export.plist" -exportPath native/target/ios/export
           mkdir release
-          cp native/target/ios/export/Motion.ipa "release/motion-${RELEASE_TAG#ios-v}-ios.ipa"
-          cd release
-          shasum -a 256 ./*.ipa > SHA256SUMS.txt
+          cp native/target/ios/export/Motion.ipa "release/motion-${RELEASE_TAG#v}-ios.ipa"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-distribution
@@ -112,12 +118,6 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: node scripts/ios-testflight.mjs upload
-      - name: 发布独立 iOS Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          node scripts/publish-ios.mjs
       - name: 清理临时 API 密钥
         if: always()
         run: node scripts/ios-testflight.mjs cleanup

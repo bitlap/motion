@@ -43,11 +43,11 @@ npm run ios:dev -- --device=SIMULATOR_UDID
 npm run ios:test -- --device=SIMULATOR_UDID
 ```
 
-iOS 独立营销版本由 `native/tauri.ios.conf.json` 的 `version` 提供，关于页、Tauri 和 Info.plist 使用同一版本；不与桌面版本绑定。
+iOS 营销版本由 `native/tauri.ios.conf.json` 的 `version` 提供，必须与桌面和仓库的统一版本一致；关于页、Tauri 和 Info.plist 显示相同的纯数字版本。
 
 `ios:init` 从 `native/ios/project.yml` 生成 `native/gen/apple/motion.xcodeproj`。原生插件通过 Cargo 和 Swift Package 构建，不需要 CocoaPods。`ios:build` 调用标准 `xcodebuild`，在编译阶段链接 Rust 静态库。模拟器产物位于 `native/target/ios/Build/Products/Debug-iphonesimulator/Motion.app`。开发命令使用打包后的前端资源，修改后重新执行即可。iOS 前端独立输出到 `dist-ios/`，桌面仍使用 `dist/`，避免两种构建互相覆盖。构建号可通过 `MOTION_BUILD_NUMBER` 配置。
 
-真机构建先在本机配置 `APPLE_DEVELOPMENT_TEAM`，再执行 `npm run ios:build`。`--debug` 可生成真机调试构建，`--no-sign` 仅用于编译检查，生成的未签名应用不能直接安装到设备。`npm run ios:archive` 可生成真机归档。独立 CI、分发签名、`ios-vX.Y.Z` 标签与 IPA 发布见 [独立发布说明](releases.md)；仅推送 `ios-vX.Y.Z` 标签才构建 IPA 并上传 App Store Connect / TestFlight，普通 PR 和手动运行只检查构建；不自动提交商店审核。
+真机构建先在本机配置 `APPLE_DEVELOPMENT_TEAM`，再执行 `npm run ios:build`。`--debug` 可生成真机调试构建，`--no-sign` 仅用于编译检查，生成的未签名应用不能直接安装到设备。`npm run ios:archive` 可生成真机归档。分平台 CI、分发签名、`vX.Y.Z` 标签与 IPA 发布见 [统一发布说明](releases.md)；仅推送统一版本标签才构建 IPA 并上传 App Store Connect / TestFlight，普通 PR 和手动运行只检查构建；不自动提交商店审核。
 
 ## iCloud 与签名
 
@@ -77,3 +77,9 @@ iOS 独立营销版本由 `native/tauri.ios.conf.json` 的 `version` 提供，�
 ## 调试启动兼容
 
 iOS 保留 Tauri 的 `start_app` C 入口及 panic 边界，直接进入应用启动逻辑，不安装上游存在递归风险的 stdout/stderr 重定向；日志继续由 Xcode 和系统接管，避免与 `OS_ACTIVITY_DT_MODE` 日志镜像形成死锁。UI 测试显式携带该变量验证启动与重新启动。参见 [Tauri 上游问题 #16482](https://github.com/tauri-apps/tauri/issues/16482)。
+
+## 图标与语言
+
+iOS 图标从与桌面界面共用的 `frontend/public/motion.svg` 生成，保持紫色底和白色 Motion 标记，移除背景预绘圆角和 Alpha 通道；iOS 负责应用系统遮罩。`npm run icons:ios` 更新所有 iPhone、iPad 与 App Store 图标，iOS 初始化和构建时也会自动执行，避免品牌源图与打包资源不一致。
+
+应用声明英文与简体中文本地化；系统权限提示由对应 `InfoPlist.strings` 提供。共享界面首次启动跟随系统语言，手动选择及恢复跟随系统的规则见 [语言与外观](usage.md#语言与外观)。

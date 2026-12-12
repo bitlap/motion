@@ -1,7 +1,9 @@
 use objc2_foundation::NSLocale;
 use std::{process::Command, sync::Mutex};
 use tauri::{
-    menu::{Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem},
+    menu::{
+        Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
+    },
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window,
     WindowEvent,
@@ -19,6 +21,7 @@ const CHECK_FOR_UPDATES: &str = "motion-check-for-updates";
 const ISSUES_PAGE: &str = "https://github.com/bitlap/motion/issues";
 
 struct Strings {
+    chinese: bool,
     about: &'static str,
     check_update: &'static str,
     open: &'static str,
@@ -28,6 +31,7 @@ struct Strings {
 }
 
 const ENGLISH: Strings = Strings {
+    chinese: false,
     about: "About Motion",
     check_update: "Check for Updates…",
     open: "Open Motion",
@@ -37,6 +41,7 @@ const ENGLISH: Strings = Strings {
 };
 
 const SIMPLIFIED: Strings = Strings {
+    chinese: true,
     about: "关于 Motion",
     check_update: "检查更新…",
     open: "打开 Motion",
@@ -46,6 +51,7 @@ const SIMPLIFIED: Strings = Strings {
 };
 
 const TRADITIONAL: Strings = Strings {
+    chinese: true,
     about: "關於 Motion",
     check_update: "檢查更新…",
     open: "開啟 Motion",
@@ -79,26 +85,119 @@ fn system_strings() -> &'static Strings {
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(application)) = menu.items()?.first() {
-        let items = application.items()?;
-        let labels = system_strings();
-        if let Some(MenuItemKind::Predefined(about)) = items.first() {
-            application.remove(about)?;
-            let about = MenuItem::with_id(app, ABOUT, labels.about, true, None::<&str>)?;
-            application.insert(&about, 0)?;
-        }
-        let update = MenuItem::with_id(app, CHECK_UPDATE, labels.check_update, true, None::<&str>)?;
-        application.insert_items(&[&update, &PredefinedMenuItem::separator(app)?], 2)?;
+    build_menu(app, system_strings())
+}
 
-        // 退出菜单和 Cmd+Q 沿用窗口现有的保存后关闭流程。
-        if let Some(MenuItemKind::Predefined(quit)) = items.last() {
-            let guarded = MenuItem::with_id(app, QUIT, quit.text()?, true, Some("Cmd+Q"))?;
-            application.remove(quit)?;
-            application.append(&guarded)?;
-        }
+fn build_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wry>> {
+    let chinese = labels.chinese;
+    let text = |zh, en| if chinese { zh } else { en };
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                "Motion",
+                true,
+                &[
+                    &MenuItem::with_id(app, ABOUT, labels.about, true, None::<&str>)?,
+                    &MenuItem::with_id(app, CHECK_UPDATE, labels.check_update, true, None::<&str>)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, SETTINGS, labels.settings, true, Some("Cmd+,"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::services(app, Some(text("服务", "Services")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::hide(app, Some(text("隐藏 Motion", "Hide Motion")))?,
+                    &PredefinedMenuItem::hide_others(
+                        app,
+                        Some(text("隐藏其他应用", "Hide Others")),
+                    )?,
+                    &PredefinedMenuItem::show_all(app, Some(text("显示全部", "Show All")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, QUIT, labels.quit, true, Some("Cmd+Q"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                text("文件", "File"),
+                true,
+                &[&PredefinedMenuItem::close_window(
+                    app,
+                    Some(text("关闭窗口", "Close Window")),
+                )?],
+            )?,
+            &Submenu::with_items(
+                app,
+                text("编辑", "Edit"),
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, Some(text("撤销", "Undo")))?,
+                    &PredefinedMenuItem::redo(app, Some(text("重做", "Redo")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::cut(app, Some(text("剪切", "Cut")))?,
+                    &PredefinedMenuItem::copy(app, Some(text("复制", "Copy")))?,
+                    &PredefinedMenuItem::paste(app, Some(text("粘贴", "Paste")))?,
+                    &PredefinedMenuItem::select_all(app, Some(text("全选", "Select All")))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                text("显示", "View"),
+                true,
+                &[&PredefinedMenuItem::fullscreen(
+                    app,
+                    Some(text("切换全屏", "Toggle Full Screen")),
+                )?],
+            )?,
+            &Submenu::with_id_and_items(
+                app,
+                WINDOW_SUBMENU_ID,
+                text("窗口", "Window"),
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(app, Some(text("最小化", "Minimize")))?,
+                    &PredefinedMenuItem::maximize(app, Some(text("缩放", "Zoom")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::close_window(app, Some(text("关闭窗口", "Close Window")))?,
+                ],
+            )?,
+            &Submenu::with_id_and_items(
+                app,
+                HELP_SUBMENU_ID,
+                text("帮助", "Help"),
+                true,
+                &[&MenuItem::with_id(
+                    app,
+                    FEEDBACK,
+                    labels.feedback,
+                    true,
+                    None::<&str>,
+                )?],
+            )?,
+        ],
+    )
+}
+
+// 界面解析系统默认或显式语言后，同步菜单栏、状态栏和独立关于窗口。
+#[tauri::command]
+pub fn set_macos_language(app: AppHandle, locale: String) -> Result<(), String> {
+    if !matches!(locale.as_str(), "en" | "zh-CN") {
+        return Err("Unsupported language".into());
     }
-    Ok(menu)
+    let labels = strings_for(&locale);
+    app.set_menu(build_menu(&app, labels).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    if let Some(tray) = app.tray_by_id("motion-status") {
+        tray.set_menu(Some(
+            status_menu(&app, labels).map_err(|error| error.to_string())?,
+        ))
+        .map_err(|error| error.to_string())?;
+    }
+    if let Some(window) = app.get_webview_window(ABOUT) {
+        window
+            .set_title(labels.about)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn handle_event(app: &AppHandle, event: MenuEvent) {
@@ -132,9 +231,8 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-pub fn build_status_item(app: &AppHandle) -> tauri::Result<()> {
-    let labels = system_strings();
-    let menu = Menu::with_items(
+fn status_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wry>> {
+    Menu::with_items(
         app,
         &[
             &MenuItem::with_id(app, OPEN, labels.open, true, None::<&str>)?,
@@ -146,7 +244,11 @@ pub fn build_status_item(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, QUIT, labels.quit, true, None::<&str>)?,
         ],
-    )?;
+    )
+}
+
+pub fn build_status_item(app: &AppHandle) -> tauri::Result<()> {
+    let menu = status_menu(app, system_strings())?;
     TrayIconBuilder::with_id("motion-status")
         .icon_templated(tauri::image::Image::from_bytes(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),

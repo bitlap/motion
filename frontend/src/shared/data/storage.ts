@@ -80,7 +80,7 @@ export async function saveWorkspacePair(updates: [WorkspaceUpdate, WorkspaceUpda
 }
 
 function parseSpaces(saved: unknown): SpaceCatalog {
-  if (saved == null) return { activeId: defaultSpaceId, spaces: [{ id: defaultSpaceId, name: defaultSpaceName }] }
+  if (saved == null) return { activeId: defaultSpaceId, spaces: [{ id: defaultSpaceId, name: translate(defaultSpaceName) }] }
   const catalog = (typeof saved === 'string' ? JSON.parse(saved) : saved) as SpaceCatalog
   if (!catalog || !Array.isArray(catalog.spaces) || catalog.spaces.some(space => !space ||
     typeof space.id !== 'string' || !/^[\w-]{1,64}$/.test(space.id) || typeof space.name !== 'string' || !space.name.trim() ||
