@@ -40,7 +40,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add x86_64-apple-ios aarch64-apple-ios
+          rustup target add --toolchain stable x86_64-apple-ios aarch64-apple-ios
           bash scripts/setup-ios-ci.sh
       - run: npm ci
       - name: 检查独立 iOS 版本
@@ -82,7 +82,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add aarch64-apple-ios
+          rustup target add --toolchain stable aarch64-apple-ios
           bash scripts/setup-ios-ci.sh
       - run: npm ci
       - run: node scripts/check-release.mjs ios

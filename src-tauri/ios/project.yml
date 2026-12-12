@@ -47,7 +47,7 @@ targets:
       - name: Build Rust Backend
         script: |
           cd "$SRCROOT/../../.."
-          export PATH="$HOME/.cargo/bin:/usr/local/bin:$PATH"
+          export PATH="$PATH:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
           node scripts/ios-rust.mjs
         basedOnDependencyAnalysis: false
   MotionUITests:
