@@ -3,8 +3,7 @@
 <p align="center">本地优先的开源知识工作台</p>
 <p align="center"><a href="./README.en.md">English</a> · <a href="https://github.com/bitlap/motion/releases/latest">下载</a> · <a href="./docs/README.md">文档</a></p>
 <p align="center">
-  <a href="https://github.com/bitlap/motion/actions/workflows/desktop.yml"><img src="https://github.com/bitlap/motion/actions/workflows/desktop.yml/badge.svg?branch=master" alt="桌面持续集成"></a>
-  <a href="https://github.com/bitlap/motion/actions/workflows/ios.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ios.yml/badge.svg?branch=master" alt="iOS 持续集成"></a>
+  <a href="https://github.com/bitlap/motion/actions/workflows/ci.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ci.yml/badge.svg?branch=master" alt="持续集成"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
 

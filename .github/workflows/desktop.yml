@@ -1,13 +1,13 @@
 name: Desktop CI and Build
 
 on:
-  pull_request:
-    branches: [master]
-  push:
-    branches: [master]
   workflow_dispatch:
   workflow_call:
     inputs:
+      frontend_artifact:
+        description: 同一次 CI 已验证的前端产物，手动或发布构建留空
+        default: ''
+        type: string
       release_tag:
         description: 由统一发布流水线传入版本标签
         required: false
@@ -68,15 +68,30 @@ jobs:
           if [[ -n "$RUST_TARGET" ]]; then
             rustup target add "$RUST_TARGET"
           fi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native -> target
+          key: desktop-${{ matrix.platform }}-${{ inputs.release_tag != '' && 'release' || 'debug' }}
+          cache-bin: false
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: npm ci
-      - name: Check language behavior
-        if: runner.os != 'Windows'
+        if: inputs.frontend_artifact == '' || matrix.platform == 'macos-x64'
+      - run: npm run test:icloud
+        if: matrix.platform == 'macos-x64' && env.RELEASE_TAG == ''
+      - name: 检查手动构建的前端
+        if: inputs.frontend_artifact == '' && env.RELEASE_TAG == ''
         run: npm run test:i18n
-      - name: Build the frontend and test the desktop backend
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.frontend_artifact != ''
+        with:
+          name: ${{ inputs.frontend_artifact }}
+      - name: 构建手动检查所需的前端
+        if: inputs.frontend_artifact == '' && env.RELEASE_TAG == ''
+        run: npm run build
+      - name: Check and test the desktop backend
         if: env.RELEASE_TAG == ''
         shell: bash
         run: |
-          npm run build
           if [[ -n "$RUST_TARGET" ]]; then
             cargo check --locked --target "$RUST_TARGET" --manifest-path native/Cargo.toml
           else

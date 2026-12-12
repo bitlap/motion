@@ -1,13 +1,21 @@
 name: iOS CI and Build
 
 on:
-  pull_request:
-    branches: [master]
-  push:
-    branches: [master]
   workflow_dispatch:
+    inputs:
+      upload_simulator:
+        description: 保存 iOS 模拟器应用供下载
+        default: false
+        type: boolean
   workflow_call:
     inputs:
+      frontend_artifact:
+        description: 同一次 CI 已验证的前端产物，手动或发布构建留空
+        default: ''
+        type: string
+      upload_simulator:
+        default: false
+        type: boolean
       release_tag:
         description: 由统一发布流水线传入版本标签
         required: false
@@ -21,12 +29,13 @@ env:
   RELEASE_TAG: ${{ inputs.release_tag || '' }}
 
 concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ios-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.release_tag }}
 
 jobs:
   build:
     name: iOS simulator and device
+    if: inputs.release_tag == ''
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
@@ -43,17 +52,35 @@ jobs:
           rustup default stable
           rustup target add --toolchain stable x86_64-apple-ios aarch64-apple-ios
           bash scripts/setup-ios-ci.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native -> target
+          key: ios-simulator-and-device-debug
+          cache-bin: false
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: npm ci
       - run: npm run test:i18n
+        if: inputs.frontend_artifact == ''
+      - run: npm run test:icloud
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.frontend_artifact != ''
+        with:
+          name: ${{ inputs.frontend_artifact }}
       - name: 检查统一版本
         run: node scripts/check-release.mjs ios
       - name: 构建模拟器应用及真机 Rust 后端
+        env:
+          FRONTEND_ARTIFACT: ${{ inputs.frontend_artifact }}
         run: |
-          npm run ios:build -- --simulator
+          args=(--simulator)
+          if [[ -n "$FRONTEND_ARTIFACT" ]]; then args+=(--skip-frontend); fi
+          npm run ios:build -- "${args[@]}"
           cargo check --locked --lib --target aarch64-apple-ios --manifest-path native/Cargo.toml
       - name: 打包模拟器应用
+        if: inputs.upload_simulator
         run: ditto -c -k --sequesterRsrc --keepParent native/target/ios/Build/Products/Debug-iphonesimulator/Motion.app Motion-ios-simulator.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.upload_simulator
         with:
           name: ios-simulator
           path: Motion-ios-simulator.zip
@@ -63,7 +90,6 @@ jobs:
   release:
     name: Archive and upload TestFlight
     if: inputs.release_tag != '' && github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
     runs-on: macos-26-intel
     timeout-minutes: 45
     environment: ios-release
@@ -86,8 +112,13 @@ jobs:
           rustup default stable
           rustup target add --toolchain stable aarch64-apple-ios
           bash scripts/setup-ios-ci.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native -> target
+          key: ios-device-release
+          cache-bin: false
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: npm ci
-      - run: npm run test:i18n
       - run: node scripts/check-release.mjs ios
       - name: 配置临时分发签名
         env:

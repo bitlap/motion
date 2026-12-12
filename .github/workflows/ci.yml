@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      upload_ios_simulator:
+        description: 保存 iOS 模拟器应用供下载
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: 检查改动范围
+    runs-on: ubuntu-24.04
+    outputs:
+      frontend: ${{ steps.scope.outputs.frontend }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+      ios: ${{ steps.scope.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - id: scope
+        run: node scripts/ci-changes.mjs
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.sha }}
+
+  frontend:
+    name: 共享前端检查与构建
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --test scripts/ci-changes.test.mjs scripts/release.test.mjs
+      - run: npm run test:i18n
+      # build 已包含平台测试与 TypeScript 检查；iOS 只需额外生成对应模式的产物。
+      - run: npm run build
+      - run: npm exec -- vite build --config frontend/vite.config.ts --mode ios
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-frontend
+          path: |
+            dist/
+            dist-ios/
+          retention-days: 1
+          if-no-files-found: error
+
+  desktop:
+    needs: [changes, frontend]
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop.yml
+    with:
+      frontend_artifact: ci-frontend
+
+  ios:
+    needs: [changes, frontend]
+    if: needs.changes.outputs.ios == 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      frontend_artifact: ci-frontend
+      upload_simulator: ${{ inputs.upload_ios_simulator || false }}

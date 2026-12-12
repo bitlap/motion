@@ -1,0 +1,55 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync, renameSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ciScope, changedPaths } from './ci-changes.mjs'
+
+const all = { frontend: true, desktop: true, ios: true }
+test('文档不启动编译，共享和未知文件检查全部平台', () => {
+  assert.deepEqual(ciScope(['README.md', 'README.en.md', 'CONTRIBUTING.md', 'docs/images/ios/sample.png']), { frontend: false, desktop: false, ios: false })
+  for (const path of ['native/src/shared/sync/mod.rs', 'native/Cargo.lock', 'native/tauri.conf.json', 'frontend/src/shared/editor/Editor.tsx', 'frontend/vite.config.ts', 'package-lock.json', '.github/workflows/ci.yml', 'unknown-file']) {
+    assert.deepEqual(ciScope([path]), all, path)
+  }
+})
+
+test('平台专属修改仍检查共享前端，混合修改覆盖双方', () => {
+  for (const path of ['native/src/platform/desktop/update.rs', 'native/src/platform/macos/menu.rs', 'frontend/src/platform/desktop/SoftwareUpdate.tsx', 'native/tauri.icloud.conf.json', 'scripts/desktop.mjs']) {
+    assert.deepEqual(ciScope([path]), { frontend: true, desktop: true, ios: false }, path)
+  }
+  for (const path of ['native/ios/project.yml', 'native/plugins/motion-mobile/ios/Sources/Plugin.swift', 'frontend/src/platform/ios/App.tsx', 'native/tauri.ios.conf.json', 'scripts/ios-rust.mjs', 'scripts/setup-ios-ci.sh']) {
+    assert.deepEqual(ciScope([path]), { frontend: true, desktop: false, ios: true }, path)
+  }
+  assert.deepEqual(ciScope(['native/ios/project.yml', 'scripts/desktop.mjs']), all)
+})
+
+test('手动执行、首次推送及缺失历史采用完整检查', () => {
+  const fail = () => { throw new Error('missing history') }
+  assert.equal(changedPaths({ event: 'workflow_dispatch' }), null)
+  assert.equal(changedPaths({ base: '000000', event: 'push' }), null)
+  assert.equal(changedPaths({ event: 'push' }), null)
+  assert.equal(changedPaths({ base: 'missing', event: 'push' }, fail), null)
+})
+
+test('Git 比较覆盖多提交推送、删除、跨平台重命名及 PR merge base', t => {
+  const root = mkdtempSync(join(tmpdir(), 'motion-ci-scope-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+  git(['init', '-b', 'master'])
+  git(['config', 'user.email', 'ci@example.invalid'])
+  git(['config', 'user.name', 'CI test'])
+  const commit = message => { git(['add', '-A']); git(['commit', '-qm', message]); return git(['rev-parse', 'HEAD']).trim() }
+  writeFileSync(join(root, 'old.txt'), 'first')
+  const base = commit('base')
+  git(['checkout', '-qb', 'feature'])
+  renameSync(join(root, 'old.txt'), join(root, 'new.txt'))
+  commit('rename')
+  writeFileSync(join(root, 'second.txt'), 'second')
+  const head = commit('second')
+  assert.deepEqual(changedPaths({ base, head, event: 'push' }, git).sort(), ['new.txt', 'old.txt', 'second.txt'])
+  git(['checkout', '-q', 'master'])
+  writeFileSync(join(root, 'base-only.txt'), 'base changed')
+  const updatedBase = commit('advance base')
+  assert.deepEqual(changedPaths({ base: updatedBase, head, event: 'pull_request' }, git).sort(), ['new.txt', 'old.txt', 'second.txt'])
+})
