@@ -1,7 +1,7 @@
 node_modules/
 dist/
-src-tauri/target/
-src-tauri/gen/schemas/
+native/target/
+native/gen/schemas/
 .DS_Store
 *.local
 .env
@@ -10,18 +10,18 @@ src-tauri/gen/schemas/
 /Motion-*.zip
 /*_Export-*.zip
 
-# Local Apple provisioning profiles
-src-tauri/.signing/
+# 本机 Apple 描述文件
+native/.signing/
 
-# Generated iOS build projects and local Swift package artifacts
-src-tauri/gen/apple/
-src-tauri/gen/ios-icons/
-src-tauri/plugins/motion-mobile/ios/.build/
-src-tauri/plugins/motion-mobile/ios/.tauri/
-src-tauri/plugins/motion-mobile/ios/Package.resolved
+# 生成的 iOS 工程和本机 Swift 包产物
+native/gen/apple/
+native/gen/ios-icons/
+native/plugins/motion-mobile/ios/.build/
+native/plugins/motion-mobile/ios/.tauri/
+native/plugins/motion-mobile/ios/Package.resolved
 dist-ios/
 
 # Cargo 为 Swift 插件复制的 Tauri API，不作为应用源代码维护
-src-tauri/plugins/motion-mobile/.tauri/
+native/plugins/motion-mobile/.tauri/
 /Motion-ios-simulator.zip
 /release/

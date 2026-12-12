@@ -5,13 +5,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "dev": "vite --config frontend/vite.config.ts --host 127.0.0.1 --port 1420 --strictPort",
     "prebuild": "npm run test:mobile && npm run test:icloud",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1",
-    "desktop": "tauri",
+    "build": "tsc --project frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts",
+    "preview": "vite preview --config frontend/vite.config.ts --host 127.0.0.1",
+    "desktop": "node scripts/desktop.mjs",
     "test:icloud": "node scripts/test-icloud.mjs",
-    "desktop:icloud": "tauri build --config src-tauri/tauri.icloud.conf.json",
+    "desktop:icloud": "node scripts/desktop.mjs build --config native/tauri.icloud.conf.json",
     "ios:init": "node scripts/ios.mjs init",
     "ios:dev": "node scripts/ios.mjs run",
     "ios:build": "node scripts/ios.mjs build",
@@ -19,7 +19,7 @@
     "notices:generate": "node scripts/generate-notices.mjs",
     "ios:test": "node scripts/ios.mjs test",
     "prebuild:ios": "npm run test:mobile && npm run test:icloud",
-    "build:ios": "tsc --noEmit && vite build --mode ios --outDir dist-ios",
+    "build:ios": "tsc --project frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts --mode ios",
     "ios:archive": "node scripts/ios.mjs archive"
   },
   "dependencies": {

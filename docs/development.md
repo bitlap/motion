@@ -17,36 +17,42 @@ Web 预览使用 `npm run dev`，访问终端输出的本地地址（默认 `htt
 
 ```sh
 npm run build
-cargo test --locked --manifest-path src-tauri/Cargo.toml
-cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo test --locked --manifest-path native/Cargo.toml
+cargo fmt --manifest-path native/Cargo.toml -- --check
 ```
 
 `npm run build` 先检查平台能力，再执行类型检查与打包；macOS 还运行 iCloud 检查，其他平台不加载 iCloud 检查。Windows 不编译或注册 iCloud 后端命令。
 
-macOS 调试应用可用 `npm run desktop -- build --debug --bundles app` 构建，产物位于 `src-tauri/target/debug/bundle/macos/Motion.app`。默认开发及 CI 临时签名不具备 iCloud 权限。
+macOS 调试应用可用 `npm run desktop -- build --debug --bundles app` 构建，产物位于 `native/target/debug/bundle/macos/Motion.app`。默认开发及 CI 临时签名不具备 iCloud 权限。
 
 ## 代码结构
 
+仓库按职责划分为 `frontend/`（React 界面）和 `native/`（Rust 后端及原生工程）。前端入口、静态资源和 Vite / TypeScript 配置集中在 `frontend/`；根目录保留依赖管理和统一命令。Rust 内部保留 Cargo 标准的 `src/` 目录。
+
 | 路径 | 内容 |
 | --- | --- |
-| [`src/shared/workspace`](../src/shared/workspace/) | 项目空间、页面树、标签、搜索、页面历史和设置 |
-| [`src/shared/editor`](../src/shared/editor/) | 文档编辑、代码块、大纲和画板 |
-| [`src/shared/database`](../src/shared/database/) | 表格、看板和日历 |
-| [`src/shared/data`](../src/shared/data/) | 数据模型、持久化、导入与备份 |
-| [`src/shared/sync`](../src/shared/sync/) | 云存储配置、同步和冲突处理 |
-| [`src/shared/i18n`](../src/shared/i18n/) | 界面语言资源与语言切换 |
-| [`src/shared/ui`](../src/shared/ui/) | 通用组件、主题和样式 |
-| [`src/platform`](../src/platform/) | 构建目标与能力判断；`desktop/` 管理更新、关于窗口和 macOS 标题栏，`ios/` 管理原生桥接、安全区域及系统样式 |
-| [`src-tauri/src/shared`](../src-tauri/src/shared/) | 桌面与 iOS 共用的本机存储、工作区事务和云同步后端 |
-| [`src-tauri/src/platform`](../src-tauri/src/platform/) | 按目标编译的桌面更新、macOS 集成、Apple iCloud 适配和 iOS 启动入口 |
-| [`src-tauri/ios`](../src-tauri/ios/) | iOS Swift / C++ 入口、工程规格、资源、权限及原生 UI 检查 |
-| [`src-tauri/plugins/motion-mobile`](../src-tauri/plugins/motion-mobile/) | iOS 分享、打印、生命周期与 iCloud 元数据桥接 |
+| [`frontend/src/shared/workspace`](../frontend/src/shared/workspace/) | 项目空间、页面树、标签、搜索、页面历史和设置 |
+| [`frontend/src/shared/editor`](../frontend/src/shared/editor/) | 文档编辑、代码块、大纲和画板 |
+| [`frontend/src/shared/database`](../frontend/src/shared/database/) | 表格、看板和日历 |
+| [`frontend/src/shared/data`](../frontend/src/shared/data/) | 数据模型、持久化、导入与备份 |
+| [`frontend/src/shared/sync`](../frontend/src/shared/sync/) | 云存储配置、同步和冲突处理 |
+| [`frontend/src/shared/i18n`](../frontend/src/shared/i18n/) | 界面语言资源与语言切换 |
+| [`frontend/src/shared/ui`](../frontend/src/shared/ui/) | 通用组件、主题和样式 |
+| [`frontend/src/platform`](../frontend/src/platform/) | 构建目标、能力判断和外链适配；`desktop/` 管理更新、关于窗口和 macOS 标题栏，`ios/` 管理原生桥接、安全区域及系统样式 |
+| [`native/src/shared`](../native/src/shared/) | 桌面与 iOS 共用的本机存储、工作区事务和云同步后端 |
+| [`native/src/platform`](../native/src/platform/) | 按目标编译的桌面更新、macOS 集成、Apple iCloud 适配和 iOS 启动入口 |
+| [`native/ios`](../native/ios/) | iOS Swift / C++ 入口、工程规格、资源、权限及原生 UI 检查 |
+| [`native/plugins/motion-mobile`](../native/plugins/motion-mobile/) | iOS 分享、打印、生命周期与 iCloud 元数据桥接 |
 
 Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状态、插件和 IPC 命令。`shared/storage/` 管理本地资料库与工作区事务，`shared/sync/` 管理云同步、共用对象校验及服务商协议，`platform/` 隔离平台专属功能。COS / S3 的配置、网络传输和命令分别位于 `shared/sync/object_storage/` 的独立模块；新增服务商应复用 `shared/sync/keys.rs`，避免依赖其他服务商的实现。内部模块保持私有，仅公开启动入口和必要的 crate 内接口。
 
-共享业务放在 `src/shared/` 和 Rust `shared/` 中，平台系统调用放在 `src/platform/`、Rust `platform/` 或原生插件中。共享界面按能力调用适配器，不复制一套移动编辑器。各平台复用相同的数据格式；平台发布流程不改变同步协议。
+共享业务放在 `frontend/src/shared/` 和 Rust `shared/` 中，平台系统调用放在 `frontend/src/platform/`、Rust `platform/` 或原生插件中。共享界面按能力调用适配器，不复制一套移动编辑器。各平台复用相同的数据格式；平台发布流程不改变同步协议。
 
-新增界面语言时，在 `src/shared/i18n/locales` 添加翻译文件，并在 `src/shared/i18n/index.ts` 注册。
+桌面设置、macOS 独立关于窗口与 iOS 关于页统一复用 `AppInformation`，包括平台对应版本、bitlap 维护者信息、GPL 许可、第三方声明、隐私与帮助。平台容器只处理窗口或页面布局；外链统一通过 `platform/links.ts` 调用系统浏览器。
+
+`scripts/desktop.mjs` 通过 Tauri 的 `TAURI_APP_PATH` 指定原生工程，通过 `TAURI_FRONTEND_PATH` 指定运行 npm 构建命令的仓库根目录。请使用 `npm run desktop -- …`，避免依赖默认目录发现。Vite 根据模式分别输出根目录的 `dist/` 和 `dist-ios/`。移动端脚本、CI 和发布脚本同样使用 `native/`，生成工程不手工维护。
+
+新增界面语言时，在 `frontend/src/shared/i18n/locales` 添加翻译文件，并在 `frontend/src/shared/i18n/index.ts` 注册。
 
 ## 后端约束
 
@@ -62,7 +68,7 @@ Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状
 
 ## iCloud 签名
 
-**开发和发布配置：** 在 Apple Developer 后台为应用启用 iCloud，并关联对应容器。构建时使用本机钥匙串中的 Developer ID 签名身份，将匹配的描述文件放在 `src-tauri/.signing/Motion.provisionprofile`，由 iCloud 专用配置嵌入应用。该目录已加入 Git 忽略规则；账号、团队信息、证书和签名私钥不应写入公开文档。
+**开发和发布配置：** 在 Apple Developer 后台为应用启用 iCloud，并关联对应容器。构建时使用本机钥匙串中的 Developer ID 签名身份，将匹配的描述文件放在 `native/.signing/Motion.provisionprofile`，由 iCloud 专用配置嵌入应用。该目录已加入 Git 忽略规则；账号、团队信息、证书和签名私钥不应写入公开文档。
 
 ```sh
 # 构建带 iCloud 权限和 Developer ID 签名的应用
@@ -72,7 +78,7 @@ npm run desktop:icloud
 npm run desktop:icloud -- --debug --bundles app
 ```
 
-新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载与应用匹配的描述文件，放到 `src-tauri/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
+新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载与应用匹配的描述文件，放到 `native/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
 
 默认开发构建及现有 CI 的临时签名不具备 iCloud 权限。正式对外分发还需完成 Apple 公证；公证不使用普通 Apple 账户密码，需配置合适的公证凭据。上线前需要用两台登录同一 Apple 账户的 Mac 验证上传、下载、离线恢复、账户退出及冲突保留。
 

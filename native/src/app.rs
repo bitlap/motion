@@ -44,6 +44,8 @@ pub(crate) fn run() {
             #[cfg(desktop)]
             print_document,
             #[cfg(desktop)]
+            crate::platform::desktop::links::open_project_url,
+            #[cfg(desktop)]
             app_update::check_motion_update,
             #[cfg(desktop)]
             app_update::install_motion_update,
@@ -59,8 +61,6 @@ pub(crate) fn run() {
             macos::menu::macos_window_ready,
             #[cfg(target_os = "macos")]
             macos::chrome::macos_close_button_center,
-            #[cfg(target_os = "macos")]
-            macos::menu::about_details,
             #[cfg(target_os = "macos")]
             macos::menu::complete_macos_close,
             local::load_storage_settings,

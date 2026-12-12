@@ -15,8 +15,3 @@ export async function listenLifecycle(callback: (active: boolean) => void) {
   const listener = await addPluginListener<{ state: 'active' | 'inactive' }>('motion-mobile', 'lifecycle', event => callback(event.state === 'active'))
   return () => { void listener.unregister() }
 }
-
-export async function openProjectURL(url: string) {
-  if (isIOS) await invoke('plugin:motion-mobile|open_url', { url })
-  else window.open(url, '_blank', 'noopener,noreferrer')
-}

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
-import license from '../../../LICENSE?raw'
+import license from '../../../../LICENSE?raw'
 import { useTranslation } from '../i18n'
-import { openProjectURL } from '../../platform/ios/bridge'
+import { openProjectURL } from '../../platform/links'
 
 type Notice = { name: string; version: string; license: string; source: string; texts: { name: string; text: string }[] }
 

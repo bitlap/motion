@@ -1,10 +1,7 @@
 //! 桌面版本发现与签名更新安装。iOS 独立发布，不使用此安装器。
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use std::{
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 use tauri::{async_runtime::Mutex, ipc::Channel, AppHandle, State};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -156,17 +153,7 @@ pub async fn install_motion_update(
 
 #[tauri::command]
 pub fn open_motion_releases() -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let program = "/usr/bin/open";
-    #[cfg(target_os = "windows")]
-    let program = "explorer.exe";
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let program = "xdg-open";
-    Command::new(program)
-        .arg(RELEASE_PAGE)
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    super::links::open_project_url(RELEASE_PAGE.into())
 }
 
 #[cfg(test)]

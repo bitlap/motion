@@ -4,7 +4,7 @@
 
 ## 开发
 
-环境、运行命令和目录结构见 [开发指南](docs/development.md)。共享业务放在 `src/shared/` 和 Rust `shared/`，系统调用与生命周期放在平台适配器或原生插件中。新增功能优先复用数据模型和同步协议。
+环境、运行命令和目录结构见 [开发指南](docs/development.md)。共享业务放在 `frontend/src/shared/` 和 Rust `shared/`，系统调用与生命周期放在平台适配器或原生插件中。新增功能优先复用数据模型和同步协议。
 
 ## 注释与文档
 
@@ -21,8 +21,8 @@
 
 ```sh
 npm run build
-cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo fmt --manifest-path native/Cargo.toml -- --check
+cargo test --locked --manifest-path native/Cargo.toml
 ```
 
 iOS 改动另见 [iOS 构建与验证](docs/ios.md)。纯文档或注释改动检查链接、格式和注释是否符合实现；无需为其新增行为测试。生成内容需要通过对应生成器更新。

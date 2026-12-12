@@ -6,8 +6,8 @@
 
 | 渠道 | 版本来源 | 标签 | 分发产物与安装方式 |
 | --- | --- | --- | --- |
-| 桌面 | `package.json`、npm lock、Cargo manifest / lock、`src-tauri/tauri.conf.json` 保持一致 | `vX.Y.Z` | macOS DMG、Windows EXE、签名更新包与 `latest.json` |
-| iOS | `src-tauri/tauri.ios.conf.json` 的 `version` | `ios-vX.Y.Z` | App Store Connect 签名 IPA；用户通过开放后的 TestFlight / App Store 安装 |
+| 桌面 | `package.json`、npm lock、Cargo manifest / lock、`native/tauri.conf.json` 保持一致 | `vX.Y.Z` | macOS DMG、Windows EXE、签名更新包与 `latest.json` |
+| iOS | `native/tauri.ios.conf.json` 的 `version` | `ios-vX.Y.Z` | App Store Connect 签名 IPA；用户通过开放后的 TestFlight / App Store 安装 |
 
 iOS 的营销版本不随桌面版本变动；`MOTION_BUILD_NUMBER` 控制 iOS 构建号，发布 CI 使用 iOS 工作流自己的运行编号。关于页面读取对应构建的版本。iOS 不生成桌面更新清单，发布时明确设置 `--latest=false`，不会改变桌面更新器依赖的 GitHub latest release。
 

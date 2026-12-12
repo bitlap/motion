@@ -1,12 +1,10 @@
-use crate::platform::desktop::update::RELEASE_PAGE;
 use objc2_foundation::NSLocale;
-use serde::Serialize;
 use std::{process::Command, sync::Mutex};
 use tauri::{
     menu::{Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    Window, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 
 const QUIT: &str = "motion-quit";
@@ -18,55 +16,42 @@ const SETTINGS: &str = "motion-settings";
 const SAVE_BEFORE_CLOSE: &str = "motion-save-before-close";
 const OPEN_SETTINGS: &str = "motion-open-settings";
 const CHECK_FOR_UPDATES: &str = "motion-check-for-updates";
-const PROJECT_PAGE: &str = "https://github.com/bitlap/motion";
 const ISSUES_PAGE: &str = "https://github.com/bitlap/motion/issues";
 
 struct Strings {
-    locale: &'static str,
     about: &'static str,
-    description: &'static str,
     check_update: &'static str,
     open: &'static str,
     feedback: &'static str,
     settings: &'static str,
     quit: &'static str,
-    show_release: &'static str,
 }
 
 const ENGLISH: Strings = Strings {
-    locale: "en",
     about: "About Motion",
-    description: "Motion is an open-source, local-first knowledge base for documents, notes, and project materials.",
     check_update: "Check for Updates…",
     open: "Open Motion",
     feedback: "Send Feedback",
     settings: "Settings",
     quit: "Quit Motion",
-    show_release: "View Release",
 };
 
 const SIMPLIFIED: Strings = Strings {
-    locale: "zh-Hans",
     about: "关于 Motion",
-    description: "Motion 是一款本地优先的开源知识库，用来整理文档、笔记和项目资料。",
     check_update: "检查更新…",
     open: "打开 Motion",
     feedback: "反馈",
     settings: "设置",
     quit: "退出 Motion",
-    show_release: "查看发布页",
 };
 
 const TRADITIONAL: Strings = Strings {
-    locale: "zh-Hant",
     about: "關於 Motion",
-    description: "Motion 是一款本機優先的開源知識庫，用來整理文件、筆記和專案資料。",
     check_update: "檢查更新…",
     open: "開啟 Motion",
     feedback: "意見回饋",
     settings: "設定",
     quit: "結束 Motion",
-    show_release: "查看發佈頁",
 };
 
 fn strings_for(locale: &str) -> &'static Strings {
@@ -182,61 +167,13 @@ fn show_about(app: &AppHandle) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, ABOUT, WebviewUrl::App("index.html".into()))
         .title(system_strings().about)
-        .inner_size(425.0, 292.0)
+        .inner_size(640.0, 720.0)
+        .min_inner_size(380.0, 400.0)
         .center()
-        .resizable(false)
+        .resizable(true)
         .minimizable(false)
-        .on_navigation(|url| {
-            if let Some(page) = [PROJECT_PAGE, ISSUES_PAGE, RELEASE_PAGE]
-                .into_iter()
-                .find(|page| *page == url.as_str())
-            {
-                open_web_page(page);
-                false
-            } else {
-                true
-            }
-        })
         .build()?;
     Ok(())
-}
-
-#[derive(Serialize)]
-pub struct AboutDetails {
-    locale: &'static str,
-    version: String,
-    description: &'static str,
-    links: [AboutLink; 3],
-}
-
-#[derive(Serialize)]
-struct AboutLink {
-    label: &'static str,
-    url: &'static str,
-}
-
-#[tauri::command]
-pub fn about_details(window: WebviewWindow) -> AboutDetails {
-    let labels = system_strings();
-    AboutDetails {
-        locale: labels.locale,
-        version: window.app_handle().package_info().version.to_string(),
-        description: labels.description,
-        links: [
-            AboutLink {
-                label: "GitHub",
-                url: PROJECT_PAGE,
-            },
-            AboutLink {
-                label: labels.feedback,
-                url: ISSUES_PAGE,
-            },
-            AboutLink {
-                label: labels.show_release,
-                url: RELEASE_PAGE,
-            },
-        ],
-    }
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
