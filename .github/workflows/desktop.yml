@@ -38,14 +38,14 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            # 使用 Intel runner 交叉构建，避免发布依赖原生 ARM64 runner 的可用性。
-            runner: macos-15-intel
+            # 使用与 iOS 一致的 Intel runner 交叉构建，避免依赖原生 ARM64 runner。
+            runner: macos-26-intel
             target: aarch64-apple-darwin
             arch: arm64
             bundle: dmg
             extension: dmg
           - platform: macos-x64
-            runner: macos-15-intel
+            runner: macos-26-intel
             arch: x86_64
             bundle: dmg
             extension: dmg
