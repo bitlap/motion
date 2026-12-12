@@ -87,6 +87,13 @@ type TableCell = { source: string; text: string }
 export type MarkdownTable = { rows: TableCell[][]; align: (AlignType | null)[] }
 export const emptyTableCell: TableCell = { source: '', text: '' }
 
+export function newMarkdownTable(headings: string[], bodyRows = 2): string {
+  return writeMarkdownTable({
+    align: headings.map(() => null),
+    rows: [headings.map(plainTableCell), ...Array.from({ length: bodyRows }, () => headings.map(() => emptyTableCell))],
+  })
+}
+
 function tableCellText(node: PhrasingContent): string {
   if (node.type === 'image' || node.type === 'imageReference') return node.alt ?? ''
   if (node.type === 'break') return ' '

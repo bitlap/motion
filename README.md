@@ -24,8 +24,9 @@ GitHub macOS 安装包暂不具备 iCloud 权限，可使用 COS / S3；带 iClo
 
 ## 功能
 
-- 块编辑器：Markdown 快捷输入、代码高亮、分栏和页面大纲。
-- 数据库：表格、看板与日历视图。
+- 块编辑器支持 Markdown 快捷输入、代码高亮、分栏、页面大纲，以及图片裁剪、描述和预览。
+- 表格支持批量粘贴、增删行列和 CSV 导出。
+- 多维表格支持表格、看板与日历视图，也可嵌入正文直接编辑。
 - 画板：图形、便签、图片、手绘和连线。
 - 项目空间、页面树、标签页、搜索与页面历史。
 - Notion 和飞书导入、Markdown / PDF 导出、ZIP 备份。
@@ -60,6 +61,8 @@ cd motion
 npm ci
 npm run desktop -- dev
 ```
+
+保存 React 或 CSS 文件后，开发窗口会热更新。修改 Rust 后，Tauri 会重新编译并重启开发窗口。可设置 `MOTION_DEV_PROFILE_DIR`，让调试版使用独立的设置和资料目录。
 
 浏览器预览使用 `npm run dev`。iPhone 与 iPad 的构建步骤见 [iOS 指南](./docs/ios.md)。
 

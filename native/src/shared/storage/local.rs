@@ -16,6 +16,9 @@ use tauri::{
     AppHandle, Manager,
 };
 
+#[cfg(desktop)]
+use std::process::Command;
+
 const LIBRARY: &str = "library";
 const LIBRARY_ITEMS: [&str; 4] = ["workspace.json", "spaces.json", "spaces", "assets"];
 static PROFILE_LOCK: Mutex<Option<File>> = Mutex::new(None);
@@ -56,18 +59,36 @@ fn error(error: impl std::fmt::Display) -> String {
 fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
     let resolver = app.path();
     #[cfg(mobile)]
-    let (config, documents) = {
+    let (config, documents, legacy_library) = {
         // iOS 沙盒路径在重新安装后可能变化，始终由系统解析。
         let data = resolver.app_data_dir().map_err(error)?;
-        (data.join("config"), data)
+        (data.join("config"), data.clone(), data)
     };
     #[cfg(desktop)]
-    let (config, documents) = {
-        let home = resolver.home_dir().map_err(error)?;
-        let documents = resolver.document_dir();
-        #[cfg(target_os = "linux")]
-        let documents = documents.or_else(|_| Ok::<_, tauri::Error>(home.join("Documents")));
-        (home.join(".motion"), documents.map_err(error)?)
+    let (config, documents, legacy_library) = {
+        let profile = if cfg!(debug_assertions) {
+            std::env::var_os("MOTION_DEV_PROFILE_DIR").filter(|path| !path.is_empty())
+        } else {
+            None
+        };
+        if let Some(profile) = profile {
+            let home = std::path::absolute(profile).map_err(error)?;
+            (
+                home.join(".motion"),
+                home.join("Documents"),
+                home.join("legacy-library"),
+            )
+        } else {
+            let home = resolver.home_dir().map_err(error)?;
+            let documents = resolver.document_dir();
+            #[cfg(target_os = "linux")]
+            let documents = documents.or_else(|_| Ok::<_, tauri::Error>(home.join("Documents")));
+            (
+                home.join(".motion"),
+                documents.map_err(error)?,
+                resolver.app_data_dir().map_err(error)?,
+            )
+        }
     };
     // 配置文件锁由本进程持续持有（重启前显式释放），阻止另一进程同时使用同一配置。
     let mut lock = PROFILE_LOCK.lock().map_err(error)?;
@@ -86,7 +107,7 @@ fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
     Ok(StoragePaths {
         settings_file: config.join("settings.json"),
         default_directory: documents.join("motion"),
-        legacy_library: resolver.app_data_dir().map_err(error)?,
+        legacy_library,
     })
 }
 
@@ -300,9 +321,114 @@ pub fn write_asset(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     save_file(asset_path(&app, id)?, bytes)
 }
 
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn download_image(app: AppHandle, id: String, filename: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut source = File::open(asset_path(&app, &id)?).map_err(error)?;
+        let folder = app.path().download_dir().map_err(error)?;
+        let path = save_download(&folder, &filename, &mut source).map_err(error)?;
+        Ok(reveal_download(&folder, &path))
+    })
+    .await
+    .map_err(error)?
+}
+
+#[cfg(any(desktop, test))]
+fn save_download(folder: &Path, filename: &str, source: &mut impl io::Read) -> io::Result<PathBuf> {
+    let filename = Path::new(filename);
+    let mut stem: String = filename
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("image")
+        .chars()
+        .take(56)
+        .map(|character| {
+            if character.is_control() || "<>:\"/\\|?*".contains(character) {
+                '-'
+            } else {
+                character
+            }
+        })
+        .collect();
+    stem = stem.trim_matches(['.', ' ']).to_owned();
+    if stem.is_empty() {
+        stem = "image".into();
+    }
+    let device = stem.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str())
+        || (device.len() == 4
+            && (device.starts_with("COM") || device.starts_with("LPT"))
+            && matches!(device.as_bytes()[3], b'1'..=b'9'))
+    {
+        stem.insert(0, '_');
+    }
+    let extension = filename
+        .extension()
+        .and_then(|value| value.to_str())
+        .filter(|value| value.len() <= 12 && value.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .map(|value| format!(".{value}"))
+        .unwrap_or_default();
+    fs::create_dir_all(folder)?;
+    let mut pending = tempfile::NamedTempFile::new_in(folder)?;
+    io::copy(source, &mut pending)?;
+    pending.as_file().sync_all()?;
+    for number in 0..1000 {
+        let name = if number == 0 {
+            format!("{stem}{extension}")
+        } else {
+            format!("{stem} ({number}){extension}")
+        };
+        let path = folder.join(name);
+        match pending.persist_noclobber(&path) {
+            Ok(_) => return Ok(path),
+            Err(failure) if failure.error.kind() == io::ErrorKind::AlreadyExists => {
+                pending = failure.file
+            }
+            Err(failure) => return Err(failure.error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "No unique download filename is available",
+    ))
+}
+
+#[cfg(desktop)]
+fn reveal_download(_folder: &Path, _path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(_path)
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer.exe").arg(_folder).spawn().is_ok()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        Command::new("xdg-open").arg(_folder).spawn().is_ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_download_saves_bytes_without_replacing_an_existing_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let filename = "../image.png";
+        let first = save_download(folder.path(), filename, &mut &b"first"[..]).unwrap();
+        let second = save_download(folder.path(), filename, &mut &b"second"[..]).unwrap();
+        assert_eq!(first, folder.path().join("image.png"));
+        assert_eq!(second, folder.path().join("image (1).png"));
+        assert_eq!(fs::read(first).unwrap(), b"first");
+        assert_eq!(fs::read(second).unwrap(), b"second");
+    }
 
     fn fixture(root: &Path) -> StoragePaths {
         StoragePaths {

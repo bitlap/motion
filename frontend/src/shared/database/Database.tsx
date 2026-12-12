@@ -1,13 +1,15 @@
 import { useTranslation, getLocale } from '../i18n'
 import { useState, type FormEvent } from 'react'
 import { ArrowDownUp, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Columns3, Ellipsis, FileText, Filter, Plus, Table2, X } from 'lucide-react'
-import { dateKey, key, titleOf, type Cell, type Database as DatabaseModel, type Field, type FieldKind, type Page, type Row, type View } from '../data/model'
+import { dateKey, key, titleOf, type Cell, type Database as DatabaseModel, type DatabaseViewSettings, type Field, type FieldKind, type Page, type Row, type View } from '../data/model'
 import { Modal } from '../ui/primitives'
 import type { OpenPage } from '../workspace/tabs'
 
 type DatabaseProps = {
-  database: DatabaseModel; pages: Page[]; update: (database: DatabaseModel) => void
+  database: DatabaseModel; pages: Page[]; update: (apply: (database: DatabaseModel) => DatabaseModel) => void
   open: OpenPage; add: (values?: Record<string, Cell>) => void
+  settings?: DatabaseViewSettings; updateSettings?: (patch: Partial<DatabaseViewSettings>) => void
+  rename: (id: string, title: string) => void
 }
 
 const views = [
@@ -63,12 +65,12 @@ function FieldForm({ field, close, commit }: { field?: Field; close: () => void;
   </Modal>
 }
 
-export function DatabaseView({ database, pages, update, open, add }: DatabaseProps) {
+export function DatabaseView({ database, pages, update, open, add, rename, settings = database, updateSettings }: DatabaseProps) {
   const t = useTranslation()
   const [fieldForm, setFieldForm] = useState<Field | 'new'>()
   const [panel, setPanel] = useState<'filter' | 'sort'>()
-  const [filter, setFilter] = useState({ field: 'title', text: '' })
-  const [sort, setSort] = useState({ field: '', direction: 'asc' })
+  const filter = settings.filter ?? { field: 'title', text: '' }
+  const sort = settings.sort ?? { field: '', direction: 'asc' }
   const [month, setMonth] = useState(() => {
     const date = new Date()
     return new Date(date.getFullYear(), date.getMonth(), 1)
@@ -80,8 +82,8 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
   const byId = new Map(pages.map(page => [page.id, page]))
   const groupFields = database.fields.filter(field => field.kind === 'select')
   const dateFields = database.fields.filter(field => field.kind === 'date')
-  const groupField = groupFields.find(field => field.id === database.groupField) ?? groupFields[0]
-  const dateField = dateFields.find(field => field.id === database.dateField) ?? dateFields[0]
+  const groupField = groupFields.find(field => field.id === settings.groupField) ?? groupFields[0]
+  const dateField = dateFields.find(field => field.id === settings.dateField) ?? dateFields[0]
   const compare = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' })
   const value = (row: Row, field: string) => field === 'title' ? titleOf(byId.get(row.pageId)) : String(row.values[field] ?? '')
   const rows = database.rows.filter(row => byId.has(row.pageId) && value(row, filter.field).toLowerCase().includes(filter.text.trim().toLowerCase()))
@@ -100,18 +102,23 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
   }
 
   function changeCell(rowId: string, fieldId: string, cell: Cell) {
-    update({ ...database, rows: database.rows.map(row => row.pageId === rowId ? { ...row, values: { ...row.values, [fieldId]: cell } } : row) })
+    update(current => ({ ...current, rows: current.rows.map(row => row.pageId === rowId ? { ...row, values: { ...row.values, [fieldId]: cell } } : row) }))
+  }
+
+  function configure(patch: Partial<DatabaseViewSettings>) {
+    if (updateSettings) updateSettings(patch)
+    else update(current => ({ ...current, ...patch }))
   }
 
   function changeView(view: View, pointer: boolean) {
-    if (database.view === view) return
+    if (settings.view === view) return
     setAnimateTabs(pointer)
-    update({ ...database, view })
+    configure({ view })
     setPanel(undefined)
   }
 
   function card(row: Row) {
-    return <div className="record-card-row" key={row.pageId}><button className={`record-card ${drag === row.pageId ? 'card-dragging' : ''}`} draggable={database.view === 'board'} onDragStart={event => {
+    return <div className="record-card-row" key={row.pageId}><button className={`record-card ${drag === row.pageId ? 'card-dragging' : ''}`} draggable={settings.view === 'board'} onDragStart={event => {
       event.dataTransfer.setData('text/plain', row.pageId)
       event.dataTransfer.effectAllowed = 'move'
       setDrag(row.pageId)
@@ -123,14 +130,14 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
 
   const filterFields = <><option value="title">{t('名称')}</option>{database.fields.map(field => <option key={field.id} value={field.id}>{field.name}</option>)}</>
   const firstDay = new Date(month.getFullYear(), month.getMonth(), 1 - (month.getDay() + 6) % 7)
-  const viewIndex = views.findIndex(view => view.id === database.view)
+  const viewIndex = views.findIndex(view => view.id === settings.view)
 
-  return <section className="database" aria-label={t('数据库视图')}>
+  return <section className="database" aria-label={t('多维表格视图')}>
     <div className="database-toolbar">
       <div className="view-tabs" aria-label={t('切换视图')}>
         {viewIndex >= 0 && <span className={`view-selection ${animateTabs ? 'view-selection-moving' : ''}`} aria-hidden="true"
           style={{ transform: `translateX(${viewIndex * 100}%)` }} />}
-        {views.map(({ id, label, Icon }) => <button key={id} className={database.view === id ? 'selected' : ''} aria-pressed={database.view === id}
+        {views.map(({ id, label, Icon }) => <button key={id} className={settings.view === id ? 'selected' : ''} aria-pressed={settings.view === id}
           onClick={event => changeView(id, event.detail > 0)}><Icon size={15} />{t(label)}</button>)}
       </div>
       <div className="database-actions">
@@ -141,31 +148,42 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
     </div>
     {panel && <div className="database-query">
       {panel === 'filter' ? <>
-        <label><span>{t('筛选字段')}</span><select value={filter.field} onChange={event => setFilter({ ...filter, field: event.target.value })}>{filterFields}</select></label>
-        <input aria-label={t('筛选内容')} placeholder={t('包含…')} value={filter.text} onChange={event => setFilter({ ...filter, text: event.target.value })} />
-        {!!filter.text && <button className="tool-button" onClick={() => setFilter({ field: 'title', text: '' })}>{t('清除筛选')}</button>}
+        <label><span>{t('筛选字段')}</span><select value={filter.field} onChange={event => configure({ filter: { ...filter, field: event.target.value } })}>{filterFields}</select></label>
+        <input aria-label={t('筛选内容')} placeholder={t('包含…')} value={filter.text} onChange={event => configure({ filter: { ...filter, text: event.target.value } })} />
+        {!!filter.text && <button className="tool-button" onClick={() => configure({ filter: undefined })}>{t('清除筛选')}</button>}
       </> : <>
-        <label><span>{t('排序字段')}</span><select value={sort.field} onChange={event => setSort({ ...sort, field: event.target.value })}><option value="">{t('无')}</option>{filterFields}</select></label>
-        <select aria-label={t('排序方向')} value={sort.direction} onChange={event => setSort({ ...sort, direction: event.target.value })}><option value="asc">{t('升序')}</option><option value="desc">{t('降序')}</option></select>
+        <label><span>{t('排序字段')}</span><select value={sort.field} onChange={event => configure({ sort: { ...sort, field: event.target.value } })}><option value="">{t('无')}</option>{filterFields}</select></label>
+        <select aria-label={t('排序方向')} value={sort.direction} onChange={event => configure({ sort: { ...sort, direction: event.target.value === 'desc' ? 'desc' : 'asc' } })}><option value="asc">{t('升序')}</option><option value="desc">{t('降序')}</option></select>
       </>}
       <button className="icon-button" title={t('关闭设置')} onClick={() => setPanel(undefined)}><X size={15} /></button>
     </div>}
-    {database.view === 'table' && <div className="table-scroll">
+    {settings.view === 'table' && <div className="table-scroll">
       <table className="records-table">
         <thead><tr><th scope="col">{t('名称')}</th>
           {database.fields.map(field => <th scope="col" key={field.id}><button title={t('编辑字段 {0}', field.name)} onClick={() => setFieldForm(field)}>{field.name}<Ellipsis size={14} /></button></th>)}
           <th scope="col"><button className="icon-button" title={t('添加字段')} onClick={() => setFieldForm('new')}><Plus size={16} /></button></th>
         </tr></thead>
         <tbody>{rows.map(row => <tr key={row.pageId}>
-          <th scope="row"><button className="record-name" onClick={event => open(row.pageId, event)}><FileText size={15} /><span>{titleOf(byId.get(row.pageId))}</span><ArrowUpRight size={13} /></button></th>
+          <th scope="row"><div className="record-title-cell">
+            <input key={byId.get(row.pageId)?.title} className="cell-input" aria-label={t('记录名称')} placeholder={titleOf(byId.get(row.pageId))}
+              defaultValue={byId.get(row.pageId)?.title ?? ''} onBlur={event => {
+                if (event.currentTarget.value !== (byId.get(row.pageId)?.title ?? '')) rename(row.pageId, event.currentTarget.value)
+              }} onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                if (event.key === 'Escape') event.currentTarget.value = byId.get(row.pageId)?.title ?? ''
+                if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+              }} />
+            <button className="icon-button" type="button" title={t('打开记录')} aria-label={t('打开记录')}
+              onClick={event => open(row.pageId, event)}><ArrowUpRight size={14} /></button>
+          </div></th>
           {database.fields.map(field => <td key={field.id}><CellEditor field={field} value={row.values[field.id]} change={next => changeCell(row.pageId, field.id, next)} /></td>)}
           <td />
         </tr>)}</tbody>
       </table>
       <button className="table-add" onClick={() => add()}><Plus size={15} />{t('新增记录')}</button>
     </div>}
-    {database.view === 'board' && (groupField ? <>
-      <label className="view-specific">{t('分组')}<select value={groupField.id} onChange={event => update({ ...database, groupField: event.target.value })}>
+    {settings.view === 'board' && (groupField ? <>
+      <label className="view-specific">{t('分组')}<select value={groupField.id} onChange={event => configure({ groupField: event.target.value })}>
         {groupFields.map(field => <option key={field.id} value={field.id}>{field.name}</option>)}
       </select></label>
       <div className="board">
@@ -193,12 +211,12 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
         })}
       </div>
     </> : <div className="db-empty">{t('看板需要单选字段。')}<button className="soft-button" onClick={() => setFieldForm('new')}>{t('添加字段')}</button></div>)}
-    {database.view === 'calendar' && (dateField ? <>
+    {settings.view === 'calendar' && (dateField ? <>
       <div className="calendar-toolbar">
         <button className="icon-button" title={t('上个月')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft size={16} /></button>
         <strong>{month.toLocaleDateString(getLocale(), { year: 'numeric', month: 'long' })}</strong>
         <button className="icon-button" title={t('下个月')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight size={16} /></button>
-        <label className="view-specific">{t('日期字段')}<select value={dateField.id} onChange={event => update({ ...database, dateField: event.target.value })}>
+        <label className="view-specific">{t('日期字段')}<select value={dateField.id} onChange={event => configure({ dateField: event.target.value })}>
           {dateFields.map(field => <option key={field.id} value={field.id}>{field.name}</option>)}
         </select></label>
       </div>
@@ -222,7 +240,7 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
           onClick={() => { changeCell(movingRow, groupField.id, group); setMovingRow(undefined) }}>{group || t('未分组')}</button>)}</div>
     </Modal>}
     {fieldForm && <FieldForm field={fieldForm === 'new' ? undefined : fieldForm} close={() => setFieldForm(undefined)} commit={field => {
-      update({ ...database, fields: fieldForm === 'new' ? [...database.fields, field] : database.fields.map(item => item.id === field.id ? field : item) })
+      update(current => ({ ...current, fields: fieldForm === 'new' ? [...current.fields, field] : current.fields.map(item => item.id === field.id ? field : item) }))
       setFieldForm(undefined)
     }} />}
   </section>

@@ -8,7 +8,7 @@ import {
   LockKeyhole, Mail, MapPin, Megaphone, MessageSquare, Monitor, Moon, Mountain, Music,
   Newspaper, NotebookPen, Package, Palette, Paperclip, PenTool, Phone, Plane, Presentation,
   Puzzle, Receipt, Rocket, Ruler, Search, Settings2, Shield, ShoppingBag, Sparkles, Star,
-  Sun, Table2, Tag, Target, Terminal, Timer, Trophy, Users, Wallet, WandSparkles, Wrench, Zap,
+  Sun, Table2, TableProperties, Tag, Target, Terminal, Timer, Trophy, Users, Wallet, WandSparkles, Wrench, Zap,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -32,7 +32,8 @@ const common = {
 
 const documents = {
   note: [NotebookPen, '笔记', 'note 便签 笔'],
-  database: [Table2, '数据库', 'data 表格'],
+  sheet: [Table2, '表格', 'sheet spreadsheet'],
+  database: [TableProperties, '多维表格', 'database base 数据库'],
   'folder-open': [FolderOpen, '打开文件夹', 'folder'],
   archive: [Archive, '档案', '存档 归档'],
   clipboard: [ClipboardList, '清单', 'clipboard 列表'],

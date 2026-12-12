@@ -3,9 +3,10 @@ import { strFromU8, strToU8, unzip, zip } from 'fflate'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import { block, blockAssetIds, expandLegacyToggles, isListKind, isTextColor, listStart, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from './model'
+import { block, blockAssetIds, expandLegacyToggles, isImageCrop, isListKind, isTextColor, listStart, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from './model'
 import { boardFence, emptyBoard, isBoard, parseBoard } from './board'
 import { blobBuffer, hashAsset, readAsset, safeAssetId } from './storage'
+import { readMarkdownTable } from '../editor/markdown-input'
 
 const parser = unified().use(remarkParse).use(remarkGfm)
 const limit = 256 * 1024 * 1024
@@ -355,13 +356,25 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 function validBlock(value: unknown) {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.text !== 'string') return false
   const length = value.text.length
-  const { color, colors, column, board } = value
+  const { color, colors, column, board, imageWidth, imageCaption, imageAlign, imageOriginal, imageCrop, databaseView } = value
   return (color === undefined || isTextColor(color)) && (colors === undefined || Array.isArray(colors) && colors.every(range =>
     isRecord(range) && typeof range.from === 'number' && typeof range.to === 'number' && Number.isInteger(range.from) &&
     Number.isInteger(range.to) && range.from >= 0 && range.from < range.to && range.to <= length && isTextColor(range.color)))
     && (column === undefined || isRecord(column) && typeof column.group === 'string' && /^[\w-]+$/.test(column.group) &&
       (column.index === 0 || column.index === 1))
     && (board === undefined || value.kind === 'board' && isBoard(board))
+    && (imageWidth === undefined || typeof imageWidth === 'number' && Number.isSafeInteger(imageWidth) && imageWidth > 0)
+    && (imageCaption === undefined || typeof imageCaption === 'string')
+    && (imageAlign === undefined || imageAlign === 'left' || imageAlign === 'center' || imageAlign === 'right')
+    && (imageOriginal === undefined || typeof imageOriginal === 'string' && safeAssetId(imageOriginal))
+    && (imageCrop === undefined || isImageCrop(imageCrop))
+    && (databaseView === undefined || value.kind === 'database' && isRecord(databaseView) &&
+      (databaseView.view === 'table' || databaseView.view === 'board' || databaseView.view === 'calendar') &&
+      (databaseView.groupField === undefined || typeof databaseView.groupField === 'string') &&
+      (databaseView.dateField === undefined || typeof databaseView.dateField === 'string') &&
+      (databaseView.filter === undefined || isRecord(databaseView.filter) && typeof databaseView.filter.field === 'string' && typeof databaseView.filter.text === 'string') &&
+      (databaseView.sort === undefined || isRecord(databaseView.sort) && typeof databaseView.sort.field === 'string' &&
+        (databaseView.sort.direction === 'asc' || databaseView.sort.direction === 'desc')))
 }
 
 export function readSnapshot(contents: string): Workspace {
@@ -374,7 +387,7 @@ export function readSnapshot(contents: string): Workspace {
     if (!isRecord(page) || typeof page.id !== 'string' || !/^[\w-]+$/.test(page.id) || ids.has(page.id) ||
         typeof page.title !== 'string' || typeof page.updatedAt !== 'string' ||
         (page.parentId !== null && typeof page.parentId !== 'string') ||
-        !Array.isArray(page.blocks) || !page.blocks.every(validBlock) ||
+        !Array.isArray(page.blocks) || !page.blocks.every(validBlock) || (page.sheet !== undefined && typeof page.sheet !== 'boolean') ||
         (page.versions !== undefined && (!Array.isArray(page.versions) || !page.versions.every(version =>
           isRecord(version) && typeof version.id === 'string' && typeof version.title === 'string' &&
           typeof version.capturedAt === 'string' && Number.isFinite(Date.parse(version.capturedAt)) &&
@@ -397,7 +410,7 @@ type MarkdownLinks = { page: (id: string) => string; asset: (id: string) => stri
 const archiveLinks: MarkdownLinks = { page: id => `${id}.md`, asset: id => `../assets/${id}` }
 const motionLinks: MarkdownLinks = { page: id => `motion-page:${id}`, asset: id => `motion-asset:${id}` }
 
-function portableBlock(item: Block, workspace: Workspace, links: MarkdownLinks, listNumber?: number) {
+function portableBlock(item: Block, workspace: Workspace, links: MarkdownLinks, listNumber?: number, includeDatabase = true) {
   const rewrite = (value: string) => value.replace(/motion-page:([\w-]+)/g, (_, id: string) => links.page(id))
     .replace(/motion-asset:([\da-f]{64})/g, (_, id: string) => links.asset(id))
   const text = rewrite(item.text)
@@ -423,13 +436,47 @@ function portableBlock(item: Block, workspace: Workspace, links: MarkdownLinks, 
       return `${fence}${boardFence}\n${JSON.stringify(item.board ?? emptyBoard)}\n${fence}`
     }
     case 'page': return item.target ? `[${titleOf(workspace.pages.find(page => page.id === item.target))}](${links.page(item.target)})` : ''
-    case 'image': return item.asset ? `![${text}](${links.asset(item.asset)})` : ''
+    case 'database': {
+      const source = workspace.pages.find(page => page.id === item.target && !page.deleted && page.database)
+      if (!source) return ''
+      const link = `[${titleOf(source)}](${links.page(source.id)})`
+      return includeDatabase ? `${link}\n\n${databaseMarkdown(source, workspace)}` : link
+    }
+    case 'image': {
+      if (!item.asset) return ''
+      const label = text.replace(/[\\[\]]/g, '\\$&')
+      const caption = item.imageCaption?.replace(/[\\\x60*_[\]()<>{}#!+|~.-]/g, '\\$&')
+      return `![${label}](${links.asset(item.asset)})${caption ? '\n\n' + caption : ''}`
+    }
     case 'file': return item.asset ? `[${text || workspace.assets[item.asset]?.name || '附件'}](${links.asset(item.asset)})` : ''
     default: return text
   }
 }
 
 const csvCell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
+
+function databaseRecords(page: Page, workspace: Workspace) {
+  if (!page.database) return []
+  const { fields, rows } = page.database
+  const titles = new Map(workspace.pages.map(item => [item.id, titleOf(item)]))
+  return [[translate('名称'), ...fields.map(field => field.name)],
+    ...rows.map(row => [titles.get(row.pageId), ...fields.map(field => row.values[field.id])])]
+}
+
+function databaseMarkdown(page: Page, workspace: Workspace) {
+  const [header, ...rows] = databaseRecords(page, workspace)
+  if (!header) return ''
+  const cell = (value: unknown) => String(value ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|')
+  return [header, header.map(() => '---'), ...rows].map(row => `| ${row.map(cell).join(' | ')} |`).join('\n')
+}
+
+export function exportPageCsv(page: Page, workspace: Workspace) {
+  const grid = page.sheet ? readMarkdownTable(page.blocks[0]?.text ?? '')?.rows.map(row => row.map(cell => cell.text))
+    : page.database ? databaseRecords(page, workspace) : undefined
+  if (!grid?.length) throw new Error('Empty table')
+  const contents = grid.map(row => row.map(csvCell).join(',')).join('\r\n')
+  return { filename: `${pageExportName(page)}.csv`, blob: new Blob(['\uFEFF', contents], { type: 'text/csv;charset=utf-8' }) }
+}
 
 function zipFiles(files: Record<string, Uint8Array>) {
   return new Promise<Uint8Array>((resolve, reject) => zip(files, { level: 3 }, (error, bytes) => error ? reject(error) : resolve(bytes)))
@@ -442,23 +489,13 @@ export function pageMarkdown(page: Page, workspace: Workspace, links: MarkdownLi
   for (const item of expandLegacyToggles(page.blocks)) {
     const sameColumn = item.column?.group === previous?.column?.group && item.column?.index === previous?.column?.index
     listNumber = item.kind === 'numbered' ? sameColumn && listNumber !== undefined ? listNumber + 1 : listStart(item) : undefined
-    const text = portableBlock(item, workspace, links, listNumber)
+    const text = portableBlock(item, workspace, links, listNumber, includeDatabase)
     if (previous && sameColumn && (previous.kind === item.kind || previous.kind !== 'numbered' && item.kind !== 'numbered') &&
         isListKind(previous.kind) && isListKind(item.kind)) content[content.length - 1] += `\n${text}`
     else content.push(text)
     previous = item
   }
-  if (includeDatabase && page.database) {
-    const { fields, rows } = page.database
-    const titles = new Map(workspace.pages.map(item => [item.id, titleOf(item)]))
-    const cell = (value: unknown) => String(value ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|')
-    const markdownRow = (values: unknown[]) => `| ${values.map(cell).join(' | ')} |`
-    content.push([
-      markdownRow([translate('名称'), ...fields.map(field => field.name)]),
-      markdownRow(Array(fields.length + 1).fill('---')),
-      ...rows.map(row => markdownRow([titles.get(row.pageId), ...fields.map(field => row.values[field.id])])),
-    ].join('\n'))
-  }
+  if (includeDatabase && page.database) content.push(databaseMarkdown(page, workspace))
   return `# ${titleOf(page)}\n\n${content.join('\n\n')}\n`
 }
 
@@ -470,7 +507,7 @@ export function pageExportName(page: Page) {
 export async function exportPageMarkdown(page: Page, workspace: Workspace) {
   const files: Record<string, Uint8Array> = {}
   const paths = new Map<string, string>()
-  for (const id of blockAssetIds(page.blocks)) {
+  for (const id of blockAssetIds(page.blocks, false)) {
     const asset = workspace.assets[id]
     if (!asset) continue
     const extension = asset.name.match(/\.([a-z0-9]{1,10})$/i)?.[1]

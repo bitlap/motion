@@ -24,8 +24,9 @@ The current GitHub macOS installers use temporary signing and support COS / S3. 
 
 ## Features
 
-- Block editor with Markdown shortcuts, code highlighting, columns, and page outlines.
-- Databases with table, board, and calendar views.
+- Block editor with Markdown shortcuts, code highlighting, columns, page outlines, and image cropping, captions, and previews.
+- Tables with grid paste, row and column editing, and CSV export.
+- Multidimensional tables with table, board, and calendar views that can be embedded and edited in a document.
 - Whiteboards with shapes, sticky notes, images, drawing, and connectors.
 - Workspaces, page trees, tabs, search, and page history.
 - Notion and Feishu import, Markdown / PDF export, and ZIP backups.
@@ -60,6 +61,8 @@ cd motion
 npm ci
 npm run desktop -- dev
 ```
+
+The development window hot-reloads React and CSS changes. Rust changes trigger a rebuild and restart. Set `MOTION_DEV_PROFILE_DIR` to give the debug app its own settings and library.
 
 For a browser preview, run `npm run dev`. For iPhone and iPad, follow the [iOS guide](./docs/ios.md).
 

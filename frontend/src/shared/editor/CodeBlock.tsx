@@ -162,8 +162,9 @@ function tokenRanges(html: string) {
   return ranges
 }
 
-export function CodeBlock({ source, language, focus, changeSource, changeLanguage, finishFence, report }: {
-  source: string; language?: string; focus: boolean; changeSource: (value: string) => void; changeLanguage: (value: string) => void
+export function CodeBlock({ source, language, focus, focusEnd, changeSource, changeLanguage, finishFence, report }: {
+  source: string; language?: string; focus: boolean; focusEnd?: boolean
+  changeSource: (value: string) => void; changeLanguage: (value: string) => void
   finishFence?: (value: string) => boolean; report: (message: string) => void
 }) {
   const t = useTranslation()
@@ -215,7 +216,12 @@ export function CodeBlock({ source, language, focus, changeSource, changeLanguag
     })
   }, [source])
 
-  useLayoutEffect(() => { if (focus) view.current?.focus() }, [focus])
+  useLayoutEffect(() => {
+    const editor = view.current
+    if (!focus || !editor) return
+    if (focusEnd) editor.dispatch({ selection: { anchor: editor.state.doc.length }, scrollIntoView: true })
+    if (!editor.hasFocus) editor.focus()
+  }, [focus, focusEnd])
 
   useEffect(() => {
     let active = true
