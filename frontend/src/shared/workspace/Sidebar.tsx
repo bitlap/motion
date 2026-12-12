@@ -7,7 +7,7 @@ import { ArrowRight, ArrowUpDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, 
 import { titleOf, type Page } from '../data/model'
 import { canPlace, type Placement } from './page-tree'
 import type { OpenPage } from './tabs'
-import { PageGlyph } from '../ui/primitives'
+import { Modal, PageGlyph } from '../ui/primitives'
 
 type PageMenu = { page?: Page; x: number; y: number; origin: HTMLElement }
 type TreeDrag = { id: string; pointer: number; startX: number; startY: number; x: number; y: number; active: boolean }
@@ -22,6 +22,12 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
   const t = useTranslation()
   const compact = useCompactLayout()
   const mobileDialog = useRef<HTMLDialogElement>(null)
+  const backdropPress = useRef<{ x: number; y: number } | undefined>(undefined)
+  function outsideDrawer(event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) {
+    if (event.target !== event.currentTarget) return false
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom
+  }
   useLayoutEffect(() => {
     const dialog = mobileDialog.current
     if (compact && mobileOpen) {
@@ -57,7 +63,8 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
 
   useLayoutEffect(() => {
     const element = menuRef.current
-    if (!menu || !element) return
+    // 手机操作交给独立模态面板，不能定位到窄抽屉外或穿透到底层页面。
+    if (!menu || !element || compact) return
     element.style.left = `${Math.max(6, Math.min(menu.x, innerWidth - element.offsetWidth - 6))}px`
     element.style.top = `${Math.max(6, Math.min(menu.y, innerHeight - element.offsetHeight - 6))}px`
     element.querySelector('button')?.focus()
@@ -73,7 +80,7 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
       window.removeEventListener('scroll', outside, true)
       window.removeEventListener('resize', resize)
     }
-  }, [menu])
+  }, [menu, compact])
 
   function dragTarget(gesture: TreeDrag) {
     const row = document.elementFromPoint(gesture.x, gesture.y)?.closest<HTMLElement>('[data-tree-id], [data-tree-root]')
@@ -184,6 +191,29 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
 
   function fromMenu(action: () => void) { setMenu(undefined); action() }
 
+  const menuContent = menu && <div className={compact ? 'sidebar-page-actions' : 'tree-context-menu popover'} role="menu" aria-label={t('目录树操作')} ref={menuRef} onContextMenu={event => event.preventDefault()}
+    onKeyDown={event => {
+      if (event.key === 'Escape' || (event.key === 'Tab' && !compact)) {
+        if (event.key === 'Escape') event.preventDefault()
+        event.stopPropagation(); setMenu(undefined); menu.origin.focus()
+        return
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+      event.preventDefault()
+      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+      const offset = event.key === 'ArrowDown' ? 1 : -1
+      buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + offset + buttons.length) % buttons.length]?.focus()
+    }}>
+    <button role="menuitem" onClick={() => fromMenu(() => create(menu.page?.id ?? null))}><Plus size={15} />{menu.page ? t('新建子页面') : t('新建页面')}</button>
+    {menu.page && <button role="menuitem" onClick={() => fromMenu(() => navigate(menu.page!.id, { newTab: true, foreground: true }))}><Plus size={15} />{t('在新标签打开')}</button>}
+    {menu.page && <button role="menuitem" onClick={() => fromMenu(() => duplicate(menu.page!))}><Copy size={15} />{t('创建副本')}</button>}
+    {menu.page && menu.page.id !== homeId && <>
+      <button role="menuitem" onClick={() => fromMenu(() => move(menu.page!.id))}><ArrowRight size={15} />{t('移动到…')}</button>
+      <button role="menuitem" className="danger" onClick={() => fromMenu(() => trash(menu.page!.id))}><Trash2 size={15} />{t('移入回收站')}</button>
+    </>}
+  </div>
+
   const sidebar = <aside id="workspace-sidebar" className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`} aria-label={t('工作区侧栏')}>
       {compact && <header className="mobile-navigation-heading"><h2>{t('页面')}</h2>
         <button type="button" className="icon-button" aria-label={t('关闭侧栏')} onClick={closeMobile}><X size={20} /></button>
@@ -220,32 +250,16 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
   return <>
     {compact ? <dialog ref={mobileDialog} className="mobile-navigation" tabIndex={-1} aria-label={t('工作区侧栏')}
       onCancel={event => { event.preventDefault(); closeMobile() }}
+      onPointerDown={event => { backdropPress.current = outsideDrawer(event) ? { x: event.clientX, y: event.clientY } : undefined }}
+      onPointerCancel={() => { backdropPress.current = undefined }}
       onClick={event => {
-        // 原生 dialog 的遮罩点击仍指向 dialog；只关闭抽屉外部的点击。
-        if (event.target !== event.currentTarget) return
-        const bounds = event.currentTarget.getBoundingClientRect()
-        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeMobile()
+        // 遮罩点按才关闭，抽屉内开始的拖动不能误触关闭。
+        const start = backdropPress.current
+        backdropPress.current = undefined
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8 && outsideDrawer(event)) closeMobile()
       }}>{sidebar}</dialog> : sidebar}
-    {menu && createPortal(<div className="tree-context-menu popover" role="menu" aria-label={t('目录树操作')} ref={menuRef} onContextMenu={event => event.preventDefault()}
-      onKeyDown={event => {
-        if (event.key === 'Escape' || event.key === 'Tab') {
-          if (event.key === 'Escape') event.preventDefault()
-          event.stopPropagation(); setMenu(undefined); menu.origin.focus()
-          return
-        }
-        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-        event.preventDefault()
-        const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-        const offset = event.key === 'ArrowDown' ? 1 : -1
-        buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + offset + buttons.length) % buttons.length]?.focus()
-      }}>
-      <button role="menuitem" onClick={() => fromMenu(() => create(menu.page?.id ?? null))}><Plus size={15} />{menu.page ? t('新建子页面') : t('新建页面')}</button>
-      {menu.page && <button role="menuitem" onClick={() => fromMenu(() => duplicate(menu.page!))}><Copy size={15} />{t('创建副本')}</button>}
-      {menu.page && menu.page.id !== homeId && <>
-        <button role="menuitem" onClick={() => fromMenu(() => move(menu.page!.id))}><ArrowRight size={15} />{t('移动到…')}</button>
-        <button role="menuitem" className="danger" onClick={() => fromMenu(() => trash(menu.page!.id))}><Trash2 size={15} />{t('移入回收站')}</button>
-      </>}
-    </div>, compact ? mobileDialog.current ?? document.body : document.body)}
+    {menu && (compact ? <Modal presentation="sheet" title={menu.page ? titleOf(menu.page) : t('页面')} close={() => setMenu(undefined)} className="sidebar-actions-dialog">
+      {menuContent}
+    </Modal> : createPortal(menuContent, document.body))}
   </>
 }

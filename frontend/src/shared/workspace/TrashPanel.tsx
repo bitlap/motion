@@ -48,7 +48,7 @@ export function TrashPanel({ pages, close, restore, purge }: {
   }
 
   return <>
-    <Modal presentation="page" title={t('回收站')} close={() => { if (!busy && !target) close() }}>
+    <Modal presentation="sheet" fitContent title={t('回收站')} close={() => { if (!busy && !target) close() }}>
       {pages.length > 0 ? <div className="trash-list">{pages.map(page => {
         const name = titleOf(page)
         return <div key={page.id}>

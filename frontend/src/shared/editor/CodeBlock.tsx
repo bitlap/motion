@@ -1,4 +1,5 @@
 import { useTranslation } from '../i18n'
+import { BlockPopover } from './BlockPopover'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Copy, Search } from 'lucide-react'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
@@ -19,6 +20,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const root = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -35,7 +37,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
   useEffect(() => {
     if (!open) return
     const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
+      if (!root.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -62,7 +64,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
   }
 
   return <div className="code-language" ref={root} onBlur={event => {
-    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !panel.current?.contains(event.relatedTarget)) setOpen(false)
   }}>
     <button className="code-language-trigger" ref={trigger} aria-label={t('代码语言：{0}', label)} title={t('选择代码语言')}
       aria-expanded={open} aria-haspopup="listbox" aria-controls={open ? listId : undefined} onClick={() => {
@@ -75,7 +77,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
       }}>
       <span>{label}</span><ChevronDown size={13} />
     </button>
-    {open && <div className="popover code-language-menu">
+    {open && trigger.current && <BlockPopover anchor={trigger.current} panel={panel} className="code-language-menu">
       <div className="code-language-search">
         <Search size={14} aria-hidden="true" />
         <input ref={input} value={query} placeholder={t('筛选语言')} aria-label={t('筛选语言')} role="combobox"
@@ -86,6 +88,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
             if (event.nativeEvent.isComposing || event.keyCode === 229) return
             if (event.key === 'Escape') {
               event.preventDefault()
+              event.stopPropagation()
               dismiss()
             } else if (options.length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
               event.preventDefault()
@@ -103,7 +106,7 @@ function LanguagePicker({ language, change }: { language?: string; change: (valu
         )}
         {!options.length && <span className="quiet-empty">{t('没有匹配的语言')}</span>}
       </div>
-    </div>}
+    </BlockPopover>}
   </div>
 }
 

@@ -1,5 +1,6 @@
 import { useTranslation, getLocale } from '../i18n'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Modal } from '../ui/primitives'
 import { ChevronDown, CircleCheck, Cloud, CloudAlert, Eye, EyeOff, RefreshCw } from 'lucide-react'
 import {
   checkStorageAccess, supportsICloud, providerLabel, revealStorageSecrets, storageError,
@@ -16,11 +17,23 @@ export function CloudSyncStatus({ cloud, open }: { cloud: CloudSync; open: () =>
     : cloud.result?.conflicts.length ? { state: 'error', label: t('同步冲突'), Icon: CloudAlert }
     : cloud.pending ? { state: 'idle', label: t('待同步'), Icon: Cloud }
     : { state: 'success', label: t(cloud.config?.provider === 'icloud' ? '已写入 iCloud' : '已同步'), Icon: CircleCheck }
-  const title = [status.label, cloud.lastSync && t('上次同步 {0}', new Date(cloud.lastSync).toLocaleTimeString(getLocale()))].filter(Boolean).join('\n')
+  // 只使用成功完成同步时记录的时间；失败或待同步时保留上次成功时间。
+  const syncedAt = cloud.config && cloud.lastSync ? new Date(cloud.lastSync) : undefined
+  const now = new Date()
+  const recentTime = syncedAt && [syncedAt.toLocaleTimeString(getLocale(), { timeStyle: 'short' }),
+    syncedAt.toDateString() !== now.toDateString() && syncedAt.toLocaleDateString(getLocale(), {
+      month: 'numeric', day: 'numeric', ...(syncedAt.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+    }),
+  ].filter(Boolean).join(' · ')
+  const lastSync = syncedAt && t('上次同步 {0}', syncedAt.toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'medium' }))
+  const description = [status.label, lastSync].filter(Boolean).join(' · ')
+  const title = [description, syncedAt && cloud.config?.provider === 'icloud' && t('已写入 iCloud 云盘，系统将在后台上传')].filter(Boolean).join('\n')
 
   return <button type="button" className="cloud-sync-status" data-state={status.state} title={title}
-    aria-label={cloud.config ? t('{0}，打开云同步设置', status.label) : status.label} onClick={open}>
-    <status.Icon size={16} aria-hidden="true" /><span>{status.label}</span>
+    aria-label={cloud.config ? t('{0}，打开云同步设置', description) : status.label} onClick={open}>
+    <status.Icon size={16} aria-hidden="true" /><span className="cloud-sync-copy"><span>{status.label}</span>
+      {syncedAt && recentTime && <time dateTime={syncedAt.toISOString()} title={lastSync}>{t('最近同步 {0}', recentTime)}</time>}
+    </span>
   </button>
 }
 
@@ -66,7 +79,7 @@ function StorageSettingsForm({ provider, cloud, pending, setPending }: {
     setPending(true)
     setFeedback(undefined)
     try { await action() }
-    catch (error) { setFeedback({ text: storageError(error, t('云存储操作失败，请重试')), error: true }) }
+    catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setFeedback({ text: storageError(error, t('云存储操作失败，请重试')), error: true }) }
     finally { setPending(false) }
   }
 
@@ -168,7 +181,7 @@ function ICloudSettings({ cloud, pending, setPending }: { cloud: CloudSync; pend
   async function run(action: () => Promise<void>) {
     setPending(true); setError('')
     try { await action() }
-    catch (failure) { setError(storageError(failure, '无法连接 iCloud')) }
+    catch (failure) { if (!(failure instanceof DOMException && failure.name === 'AbortError')) setError(storageError(failure, '无法连接 iCloud')) }
     finally { setPending(false) }
   }
   return <div className="form-stack storage-config-form">
@@ -198,6 +211,7 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
   const t = useTranslation()
   const [selectedProvider, setSelectedProvider] = useState<StorageProvider>()
   const [pending, setPending] = useState(false)
+  useEffect(() => () => cloud.cancelTargetChange(), [cloud.cancelTargetChange])
   const activeProvider = cloud.connections.active
   const provider = selectedProvider ?? activeProvider ?? ((cloud.connections.icloudStatus.selected || cloud.connections.icloudStatus.available) ? 'icloud' : cloud.connections.s3 && !cloud.connections.cos ? 's3' : 'cos')
   const active = activeProvider === provider
@@ -211,6 +225,22 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
   else if (cloud.pending) state = time ? t('待同步 · 上次同步 {0}', time) : t('待同步')
 
   return <>
+    {cloud.targetChange && <Modal presentation="sheet" fitContent
+      title={t(cloud.targetChange.to ? '切换同步源' : '断开同步源')} close={cloud.cancelTargetChange}>
+      <div className="form-stack">
+        <p>{t('当前同步源：{0}', t(providerLabel[cloud.targetChange.from.provider]))}
+          {cloud.targetChange.from.provider !== 'icloud' && <span> · {cloud.targetChange.from.bucket} / {cloud.targetChange.from.prefix}</span>}</p>
+        {cloud.targetChange.to && <p>{t('新的同步源：{0}', t(providerLabel[cloud.targetChange.to.provider]))}
+          {cloud.targetChange.to.provider !== 'icloud' && <span> · {cloud.targetChange.to.bucket} / {cloud.targetChange.to.prefix}</span>}</p>}
+        <p>{t('本机副本和原云端资料都会保留，原云端独有的资料不会自动迁移。')}</p>
+        {cloud.targetChange.unsynced && <p role="status">{t('本机资料可能尚未上传到当前同步源。可取消后先同步，也可确认后使用本机副本继续。')}</p>}
+        {cloud.targetChange.to && <p>{t('新同步源首次同步时会检查版本；有冲突的空间暂停同步，由你选择是否保留两份并继续。')}</p>}
+        <div className="modal-actions">
+          <button type="button" className="soft-button" onClick={cloud.cancelTargetChange}>{t('取消')}</button>
+          <button type="button" className="primary" onClick={cloud.confirmTargetChange}>{t(cloud.targetChange.to ? '确认切换' : '确认断开')}</button>
+        </div>
+      </div>
+    </Modal>}
     <div className="settings-sync-provider">
       <SettingRow label={t('服务商')} htmlFor="sync-provider" description={
         <span className="sync-provider-status" id="sync-provider-status" role="status">

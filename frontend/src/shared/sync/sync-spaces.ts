@@ -12,6 +12,7 @@ export type SyncStore = {
 
 type LocalSpace = { space: ProjectSpace; workspace: Workspace }
 export type SyncRepository = {
+  hasUnsavedChanges?: () => boolean
   catalog: () => Promise<SpaceCatalog>
   load: (id: string) => Promise<Workspace>
   apply: (space: ProjectSpace, workspace: Workspace, expected?: LocalSpace) => Promise<void>

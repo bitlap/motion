@@ -1,6 +1,6 @@
 import { pinchViewport } from './touch-viewport'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
-import { ArrowUpRight, Circle, Diamond, Hand, ImagePlus, Maximize, Minus, MousePointer2, Pencil, Plus, Redo2, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
+import { ArrowUpRight, Circle, Diamond, Ellipsis, Hand, ImagePlus, Maximize, Minus, MousePointer2, Pencil, Plus, Redo2, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
 import { boardColors, boardFence, isBoardBox, isBoardSide, parseBoard, type Board, type BoardArrow, type BoardBounds, type BoardBox, type BoardBoxKind, type BoardColor, type BoardEndpoint, type BoardPoint, type BoardShape } from '../../data/board'
 import { key } from '../../data/model'
 import { useTranslation } from '../../i18n'
@@ -9,6 +9,8 @@ import { BoardArtwork } from './BoardArtwork'
 import { BoardExportMenu, BoardSelectionActions, type ExportAction, type StyleAction } from './BoardControls'
 import { BoardEndpointHandles, BoardGuides, BoardPorts } from './BoardHandles'
 import { BoardContextMenu, type BoardAction, type BoardMenuAnchor } from './BoardContextMenu'
+import { BoardActionsSheet, BoardPropertiesSheet } from './BoardActionSheets'
+import { Modal } from '../../ui/primitives'
 import { alignBox, type AlignmentGuide } from './alignment'
 import { boardImageTypes, imageDimensions, type BoardAssets } from './board-images'
 import { arrowPath, arrowPoints, artworkBounds, boxPort, boxesById, center, connectionTarget, corners, distance, normalizeRotation, pathMiddle, rotatePoint, shapeBounds } from './geometry'
@@ -156,6 +158,13 @@ export default function BoardEditor({ board, change, close, assets, images, addI
   const [preview, setPreview] = useState<Preview>()
   const [travel, setTravel] = useState(false)
   const [contextMenu, setContextMenu] = useState<BoardMenuAnchor>()
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const [propertiesId, setPropertiesId] = useState<string>()
+  const [multiple, setMultiple] = useState(false)
+  const [proportional, setProportional] = useState(false)
+  const [snapAngle, setSnapAngle] = useState(false)
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [pasteText, setPasteText] = useState('')
   const [contextFeedback, setContextFeedback] = useState<string>()
   const gesture = useRef<Gesture>(null)
   const [past, setPast] = useState<BoardShape[][]>([])
@@ -372,7 +381,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
   }
 
   function writeClipboard(event: ClipboardEvent<HTMLDialogElement>) {
-    if (event.target instanceof HTMLTextAreaElement || !selectedBounds) return
+    if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]') || !selectedBounds) return
     event.preventDefault()
     event.clipboardData.setData('text/plain', clipboardText(includedShapes(shapes, ids)))
     if (event.type === 'cut') removeSelected()
@@ -427,13 +436,19 @@ export default function BoardEditor({ board, change, close, assets, images, addI
   }
 
   function readClipboard(event: ClipboardEvent<HTMLDialogElement>) {
-    if (event.target instanceof HTMLTextAreaElement) return
+    if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]')) return
     const files = [...event.clipboardData.files].filter(file => boardImageTypes.includes(file.type))
     const text = event.clipboardData.getData('text/plain')
     if (!files.length && !text) return
     event.preventDefault()
     const point = screenCenter()
     if (files.length) { void insertImages(files, point); return }
+    pasteContent(text)
+  }
+
+  // 系统粘贴、按钮读取和手动粘贴入口使用同一解析与撤销路径。
+  function pasteContent(text: string) {
+    const point = screenCenter()
     const copied = text.startsWith(`${boardFence}\n`) ? parseBoard(text.slice(boardFence.length + 1)) : undefined
     if (copied?.shapes.length) {
       const origin = selectedBounds ? { x: selectedBounds.x + 24, y: selectedBounds.y + 24 } : point
@@ -446,6 +461,29 @@ export default function BoardEditor({ board, change, close, assets, images, addI
       patch([shape])
       select([shape.id])
     }
+  }
+
+  async function copySelection(cut = false) {
+    const copiedIds = new Set(ids)
+    try {
+      await writeClipboardText(clipboardText(includedShapes(shapes, copiedIds)), dialog.current ?? undefined)
+      if (!shown.current) return
+      if (cut) {
+        const removable = new Set(liveShapes.current.filter(shape => copiedIds.has(shape.id) && !shape.locked).map(shape => shape.id))
+        if (removable.size) commit(omitShapes(liveShapes.current, removable))
+        select(previous => previous.filter(id => !removable.has(id)))
+      }
+      setContextFeedback(t(cut ? '已剪切' : '已复制'))
+    } catch { setContextFeedback(t('无法复制内容')) }
+  }
+
+  async function pasteFromButton() {
+    try {
+      if (!navigator.clipboard?.readText) throw new Error('Clipboard unavailable')
+      const text = await navigator.clipboard.readText()
+      if (shown.current && text) pasteContent(text)
+      else if (shown.current) setPasteOpen(true)
+    } catch { if (shown.current) setPasteOpen(true) }
   }
 
   async function saveArt(action: ExportAction) {
@@ -523,7 +561,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
         gesture.current = { ...base, kind: 'resize', original: selectedBox }
       } else if (hit) {
         const members = selectionWithGroups(shapes, [hit.id])
-        if (event.shiftKey) {
+        if (event.shiftKey || multiple) {
           const updated = new Set(selectedIds)
           if (members.every(id => updated.has(id))) members.forEach(id => updated.delete(id))
           else members.forEach(id => updated.add(id))
@@ -536,7 +574,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
         const moving = new Set(next)
         gesture.current = { ...base, kind: 'move', original: shapes.filter(shape => moving.has(shape.id) && !shape.locked) }
       } else {
-        const selection = event.shiftKey ? selectedIds : []
+        const selection = event.shiftKey || multiple ? selectedIds : []
         select(selection)
         gesture.current = { ...base, kind: 'marquee', selection }
       }
@@ -572,7 +610,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
       const middle = center(active.original)
       const angle = (point: BoardPoint) => Math.atan2(point.y - middle.y, point.x - middle.x) * 180 / Math.PI
       const degrees = (active.original.rotation ?? 0) + angle(world) - angle(active.start)
-      const rotation = event.shiftKey ? Math.round(degrees / 15) * 15 : degrees
+      const rotation = event.shiftKey || snapAngle ? Math.round(degrees / 15) * 15 : degrees
       return { changes: [{ ...active.original, rotation: normalizeRotation(rotation) }] }
     }
     if (active.kind === 'resize') {
@@ -581,7 +619,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
       const local = rotatePoint({ x: dx, y: dy }, { x: 0, y: 0 }, -rotation)
       let width = Math.max(minimumSize, original.width + local.x)
       let height = Math.max(minimumSize, original.height + local.y)
-      if (event.shiftKey || original.kind === 'image') {
+      if (event.shiftKey || proportional || original.kind === 'image') {
         const factor = Math.abs(local.x / original.width) > Math.abs(local.y / original.height) ? width / original.width : height / original.height
         const scale = Math.max(factor, minimumSize / Math.min(original.width, original.height))
         width = original.width * scale
@@ -589,7 +627,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
       }
       const moved = rotatePoint({ x: (width - original.width) / 2, y: (height - original.height) / 2 }, { x: 0, y: 0 }, rotation)
       const shape = { ...original, x: original.x + moved.x - (width - original.width) / 2, y: original.y + moved.y - (height - original.height) / 2, width, height }
-      if (rotation || event.altKey || event.shiftKey || original.kind === 'image') return { changes: [shape] }
+      if (rotation || event.altKey || event.shiftKey || proportional || original.kind === 'image') return { changes: [shape] }
       const others = [...originalBoxes.values()].filter(box => box.id !== shape.id)
       const aligned = alignBox(shape, others, 7 / view.scale, minimumSize)
       return { changes: [aligned.shape], guides: aligned.guides }
@@ -662,6 +700,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
   }
 
   function keyboard(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.target instanceof Element && event.target.closest('.board-actions-dialog, .board-properties-dialog, .board-paste-dialog')) return
     if (event.target instanceof HTMLTextAreaElement || event.nativeEvent.isComposing) return
     if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && event.target === canvas.current && selected) {
       const bounds = canvas.current.querySelector(`[data-shape-id="${CSS.escape(selected.id)}"]`)?.getBoundingClientRect()
@@ -718,7 +757,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
   const rotateTransform = selectedBox?.rotation && rotateCenter ? `rotate(${selectedBox.rotation} ${rotateCenter.x} ${rotateCenter.y})` : undefined
   return <dialog className="modal board-dialog" aria-label={t('画板')} ref={dialog}
     onCancel={event => { event.preventDefault(); if (contextMenu) closeContextMenu(); else finishBoard() }} onKeyDown={keyboard}
-    onContextMenu={event => { if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault() }}
+    onContextMenu={event => { if (!(event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]'))) event.preventDefault() }}
     onKeyUp={event => { if (event.key === ' ') spacePan.current = false }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) spacePan.current = false }}
     onWheelCapture={event => {
@@ -738,6 +777,9 @@ export default function BoardEditor({ board, change, close, assets, images, addI
         <button type="button" className="icon-button" title={t('撤销')} aria-label={t('撤销')} disabled={!past.length} onClick={() => undo(false)}><Undo2 size={18} /></button>
         <button type="button" className="icon-button" title={t('重做')} aria-label={t('重做')} disabled={!future.length} onClick={() => undo(true)}><Redo2 size={18} /></button>
         <button type="button" className="icon-button" title={t('删除选中元素')} aria-label={t('删除选中元素')} disabled={!selection.some(shape => !shape.locked)} onClick={removeSelected}><Trash2 size={17} /></button>
+        {/* 触屏不能依赖右键；复用同一元素菜单，锁定元素也能从这里解锁。 */}
+        <button type="button" className="icon-button" title={t('画板操作')} aria-label={t('画板操作')}
+          aria-expanded={actionsOpen} onClick={() => { setContextMenu(undefined); setActionsOpen(true) }}><Ellipsis size={18} /></button>
         <BoardExportMenu selected={!!selection.length} empty={!shapes.length} run={saveArt} />
         <button type="button" className="board-done" onClick={finishBoard}>{t('完成')}</button>
       </div>
@@ -753,7 +795,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
           else setContextMenu(undefined)
         }}
         onPointerCancel={event => { releaseTouch(event); clearGesture() }} onLostPointerCapture={event => { releaseTouch(event); clearGesture() }} onDoubleClick={event => {
-          if (tool !== 'select') return
+          if (tool !== 'select' || multiple) return
           const hit = shapeOf(event.target) ?? shapeOf(document.elementFromPoint(event.clientX, event.clientY))
           if (canEditLabel(hit)) startEditingLabel(hit)
         }}>
@@ -765,7 +807,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
             <rect x={selectedBounds.x - outlinePad} y={selectedBounds.y - outlinePad}
               width={selectedBounds.width + outlinePad * 2} height={selectedBounds.height + outlinePad * 2}
               rx={3 / view.scale} vectorEffect="non-scaling-stroke" />
-            {selectedBox && !selectedBox.locked && tool === 'select' && <>
+            {selectedBox && !selectedBox.locked && tool === 'select' && !multiple && <>
               <rect data-board-resize="" x={selectedBox.x + selectedBox.width} y={selectedBox.y + selectedBox.height}
                 width={10 / view.scale} height={10 / view.scale} vectorEffect="non-scaling-stroke" />
               <g data-board-rotate="">
@@ -777,13 +819,14 @@ export default function BoardEditor({ board, change, close, assets, images, addI
               </g>
             </>}
           </g>}
-          {tool === 'select' && !label && !preview && selected && !selected.locked && (isBoardBox(selected)
+          {tool === 'select' && !multiple && !label && !preview && selected && !selected.locked && (isBoardBox(selected)
             ? <BoardPorts box={selected} scale={view.scale} title={t('拖出连接线')} />
             : selected.kind === 'arrow' && <BoardEndpointHandles points={arrowPoints(selected, boxes)} scale={view.scale} title={t('拖动端点重新连接')} />)}
           {targetBox && preview?.target?.side && <BoardPorts box={targetBox} scale={view.scale} title="" target={preview.target.side} />}
         </g>
       </svg>
       {label && <LabelEditor key={labelId} shape={label} view={view} input={labelInput} finish={finishLabel} />}
+      {multiple && <div className="board-multi-status"><span>{t('已选择 {0} 项', selection.length)}</span><button type="button" onClick={() => setMultiple(false)}>{t('完成多选')}</button></div>}
       <BoardSelectionActions selection={selection} duplicate={duplicateSelection} group={() => groupSelected(false)} ungroup={() => groupSelected(true)}
         toggleLock={toggleLock} layout={(action: LayoutAction) => patch(layoutShapes(selection, action))} layer={changeLayer} style={styleSelection} />
       <div className="board-tools" role="group" aria-label={t('画板工具')}>
@@ -819,5 +862,27 @@ export default function BoardEditor({ board, change, close, assets, images, addI
     {contextMenu && menuShape && <BoardContextMenu anchor={contextMenu} shape={menuShape}
       downloadable={menuShape.kind === 'image' && !!menuShape.asset && boardImageTypes.includes(assets[menuShape.asset]?.type ?? '')}
       run={runBoardAction} close={closeContextMenu} />}
+    {actionsOpen && <BoardActionsSheet close={() => setActionsOpen(false)} multiple={multiple} toggleMultiple={() => { setMultiple(!multiple); setTool('select') }}
+      proportional={proportional} toggleProportional={() => setProportional(!proportional)} snap={snapAngle} toggleSnap={() => setSnapAngle(!snapAngle)}
+      canMove={selection.some(shape => !shape.locked)} nudge={(x, y) => patch(translateSelection(selection, x, y, originalBoxes))}
+      commands={[
+        { label: '全选', disabled: !shapes.length, run: () => { select(shapes.map(shape => shape.id)); setTool('select') } },
+        { label: '取消选择', disabled: !selection.length, run: () => select([]) },
+        { label: '复制', disabled: !selection.length, run: () => void copySelection() },
+        { label: '剪切', disabled: !selection.some(shape => !shape.locked), run: () => void copySelection(true) },
+        { label: '粘贴', run: () => void pasteFromButton() },
+        { label: '创建副本', disabled: !selection.length, run: duplicateSelection },
+        { label: '编辑文字', disabled: !selected || !canEditLabel(selected) || !!selected.locked, run: () => { if (selected && canEditLabel(selected)) startEditingLabel(selected) } },
+        { label: '尺寸与位置', disabled: !selectedBox || !!selectedBox.locked, run: () => setPropertiesId(selectedBox?.id) },
+        { label: '元素菜单', disabled: !selected, run: () => { if (selected && canvas.current) { const bounds = canvas.current.getBoundingClientRect(); openContextMenu(selected, bounds.left + 20, bounds.top + 20) } } },
+      ]} />}
+    {propertiesId && (() => { const shape = shapes.find(shape => shape.id === propertiesId); return shape && isBoardBox(shape) && !shape.locked
+      ? <BoardPropertiesSheet shape={shape} close={() => setPropertiesId(undefined)} save={value => patch([{ ...value, rotation: normalizeRotation(value.rotation ?? 0) }])} /> : null })()}
+    {pasteOpen && <Modal title={t('粘贴到画板')} presentation="sheet" fitContent className="board-paste-dialog" close={() => { setPasteOpen(false); setPasteText('') }}>
+      <form className="form-stack" onSubmit={event => { event.preventDefault(); pasteContent(pasteText); setPasteOpen(false); setPasteText('') }}>
+        <label>{t('长按输入框并选择系统“粘贴”，然后点插入。')}<textarea rows={4} aria-label={t('粘贴内容')} value={pasteText} onChange={event => setPasteText(event.target.value)} /></label>
+        <button className="primary" type="submit" disabled={!pasteText.trim()}>{t('插入')}</button>
+      </form>
+    </Modal>}
   </dialog>
 }

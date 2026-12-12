@@ -209,3 +209,22 @@
   .board-selection-actions { top: 140px; width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
   .board-context-feedback { bottom: 124px; }
 }
+
+/* 窄屏标题操作不能由内容最小宽度撑开画布。 */
+@media (max-width: 640px) {
+  .board-header, .board-stage { min-width: 0; }
+  .board-header h2 { min-width: 0; overflow-wrap: anywhere; }
+  .board-header-actions { min-width: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 0; }
+  .board-done { margin-left: 0; padding-inline: 8px; }
+}
+/* 短屏及最窄手机的工具条只占一行，避免与选区操作互相遮挡。 */
+@media (max-width: 360px), (max-height: 520px) {
+  .board-tools { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior: contain; }
+  .board-tools > * { flex-shrink: 0; }
+}
+
+/* iPad 的颜色按钮同样需要触控尺寸；较窄平板把选区操作移到调色板下方。 */
+:root[data-platform="ios"] .board-swatch { min-width: 44px; min-height: 44px; }
+@media (min-width: 641px) and (max-width: 1040px) {
+  :root[data-platform="ios"] .board-selection-actions { top: 76px; }
+}

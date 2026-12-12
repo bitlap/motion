@@ -15,18 +15,19 @@ const themes = [
 
 export type SettingsSection = 'general' | 'sync' | 'about'
 
-export function SettingsPanel({ section, select, display, changeDisplay, close, cloud, storage, moveStorage, checkForUpdates }: {
+export function SettingsPanel({ section, select, display, changeDisplay, close, cloud, storage, moveStorage, checkForUpdates, showArchive }: {
   section: SettingsSection; select: (section: SettingsSection) => void
   display: Preferences; changeDisplay: (value: Preferences) => Promise<void>; close: () => void
   cloud: CloudSync
   storage?: NativeStorageSettings; moveStorage: (directory: string) => Promise<void>
-  checkForUpdates: () => void
+  checkForUpdates: () => void; showArchive: () => void
 }) {
   const t = useTranslation()
   const language = useLanguagePreference()
   const selectedItem = useRef<HTMLButtonElement>(null)
   const title = section === 'general' ? t('通用') : section === 'sync' ? t('云同步') : t('关于 Motion')
   const [moving, setMoving] = useState(false)
+  const blocked = moving || cloud.changingTarget
   const [savingTheme, setSavingTheme] = useState(false)
   const [storageError, setStorageError] = useState('')
   const [languageError, setLanguageError] = useState(false)
@@ -42,9 +43,9 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
     } finally { setMoving(false) }
   }
 
-  return <Modal presentation="page" title={t('设置')} close={() => { if (!moving) close() }} initialFocus={selectedItem} className="settings-dialog">
+  return <Modal presentation="sheet" fitContent title={t('设置')} close={() => { if (!blocked) close() }} initialFocus={selectedItem} className="settings-dialog">
     <nav className="settings-nav" aria-label={t('设置导航')} onKeyDown={event => {
-      if (moving || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+      if (blocked || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
       const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
       const index = buttons.findIndex(button => button === event.target)
       if (index < 0) return
@@ -55,17 +56,17 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
     }}>
       <button type="button" className="settings-nav-parent" aria-current={section === 'general' ? 'page' : undefined}
         aria-controls="settings-page" ref={section === 'general' ? selectedItem : undefined}
-        disabled={moving} onClick={() => select('general')}>
+        disabled={blocked} onClick={() => select('general')}>
         <Settings2 size={16} aria-hidden="true" /><span>{t('通用')}</span>
       </button>
       {isNative && <button type="button" className="settings-nav-parent" aria-current={section === 'sync' ? 'page' : undefined}
         aria-controls="settings-page" ref={section === 'sync' ? selectedItem : undefined}
-        disabled={moving} onClick={() => select('sync')}>
+        disabled={blocked} onClick={() => select('sync')}>
         <Cloud size={16} aria-hidden="true" /><span>{t('云同步')}</span>
       </button>}
       <button type="button" className="settings-nav-parent" aria-current={section === 'about' ? 'page' : undefined}
         aria-controls="settings-page" ref={section === 'about' ? selectedItem : undefined}
-        disabled={moving} onClick={() => select('about')}>
+        disabled={blocked} onClick={() => select('about')}>
         <Info size={16} aria-hidden="true" /><span>{t('关于 Motion')}</span>
       </button>
     </nav>
@@ -100,6 +101,12 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
           </div>
         </SettingRow>
         {languageError && <p className="settings-feedback form-error" role="alert">{t('无法保存语言设置')}</p>}
+        {isMobile && <>
+          <SettingRow label={t('应用数据')} description={t('资料保存在应用沙盒中，可通过备份导出和迁移。')}>
+            <button type="button" className="soft-button" onClick={showArchive}>{t('导入与导出')}</button>
+          </SettingRow>
+          <SettingRow label={t('软件更新')} description={t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>
+        </>}
         {storage && !isMobile && <>
           <SettingRow label={t('数据目录')} description={<span className="settings-value" title={storage.dataDirectory} dir="auto">
             {storage.dataDirectory}

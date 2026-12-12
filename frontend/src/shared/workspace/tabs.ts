@@ -1,6 +1,6 @@
 import { defaultSpaceId, key } from '../data/model'
 
-export type OpenPage = (id: string, gesture?: Pick<MouseEvent, 'metaKey' | 'ctrlKey' | 'shiftKey'>) => void
+export type OpenPage = (id: string, gesture?: Partial<Pick<MouseEvent, 'metaKey' | 'ctrlKey' | 'shiftKey'>> & { newTab?: boolean; foreground?: boolean }) => void
 
 export type PageTab = { id: string; visits: (string | null)[]; cursor: number }
 export type TabsState = { tabs: PageTab[]; activeId: string; pushUrl: boolean }
