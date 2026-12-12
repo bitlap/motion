@@ -30,6 +30,7 @@ pub struct StorageState {
 impl StorageState {
     pub fn new() -> Self {
         let client = Client::builder()
+            // 签名绑定原始请求地址，禁止重定向到其他地址后继续发送授权头。
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(12))
             .timeout(Duration::from_secs(300))
@@ -57,9 +58,11 @@ impl StorageState {
             .active
             .and_then(|provider| state.profiles.get(&provider))
             .ok_or("请先配置云同步")?;
+        // 每次操作核对目标，拒绝继续执行界面切换同步配置之前排队的旧请求。
         if profile.config.target() != target {
             return Err("云同步配置已更改，请重新操作".into());
         }
+        // 返回配置快照，网络请求期间不持有配置互斥锁。
         Ok(profile.clone())
     }
 }
@@ -239,6 +242,7 @@ pub async fn storage_sync_list(
         );
     }
     let listing = read_listing(state.client()?, &profile, query).await?;
+    // S3 的令牌是不透明游标；COS 用对象键定位，服务端省略时取当前页最后的键。
     let next = if !listing.is_truncated {
         None
     } else if is_s3 {
@@ -334,6 +338,7 @@ pub async fn storage_sync_get(
     )
     .await?;
     let bytes = collect(response, if head { 128 * 1024 } else { LIMIT }).await?;
+    // 内容寻址对象必须与键中的摘要一致；设备版本记录使用独立的小响应上限。
     if expected.is_some_and(|id| id != hex(&Sha256::digest(&bytes))) {
         return Err(String::from("云端同步对象校验失败").into());
     }
@@ -366,6 +371,7 @@ pub async fn storage_sync_put(
     if (expected.is_none() && !head) || bytes.len() > if head { 128 * 1024 } else { LIMIT } {
         return Err("同步对象无效或超过大小限制".into());
     }
+    // 上传前核对内容摘要，避免向同一个内容寻址键写入不匹配的数据；设备记录另行允许更新。
     if expected.is_some_and(|id| id != hex(&Sha256::digest(bytes))) {
         return Err("同步数据校验失败".into());
     }

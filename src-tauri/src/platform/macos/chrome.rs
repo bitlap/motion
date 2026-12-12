@@ -3,7 +3,7 @@ use objc2_foundation::NSPoint;
 use tauri::{async_runtime::channel, webview::PlatformWebview, WebviewWindow};
 
 fn close_button_center(webview: PlatformWebview) -> Option<f64> {
-    // Tauri lends valid AppKit objects on the main thread for this callback.
+    // Tauri 在主线程回调期间借出有效的 AppKit 对象，不在回调外持有这些指针。
     let (window, view) = unsafe {
         (
             webview.ns_window().cast::<NSWindow>().as_ref()?,

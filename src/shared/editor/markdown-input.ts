@@ -50,7 +50,7 @@ export const remarkPreserveLines: Plugin<[], Root> = () => (tree, file) => {
 }
 
 export const remarkEditableParagraphs: Plugin<[], Root> = () => tree => {
-  // Keep the paragraph nodes in tight lists so they can be edited independently.
+  // 保留紧凑列表中的段落节点，方便逐段独立编辑。
   function visit(node: Root | RootContent) {
     if (node.type === 'list') node.spread = true
     if ('children' in node) for (const child of node.children) visit(child as RootContent)
@@ -115,7 +115,7 @@ export function readMarkdownTable(source: string): MarkdownTable | undefined {
 }
 
 export function plainTableCell(text: string): TableCell {
-  // Entities keep punctuation and input spacing literal without introducing Markdown syntax.
+  // 通过实体保留标点和输入空格，避免它们被重新解释为 Markdown 语法。
   const source = text.replace(/[&\\`*_~\[\]<>|!@]/g, character => `&#${character.charCodeAt(0)};`)
     .replace(/\b(https?):\/\//gi, '$1&#58;//').replace(/\b(www)\./gi, '$1&#46;')
     .replace(/^ +| +$/g, spaces => '&#32;'.repeat(spaces.length))
@@ -136,7 +136,7 @@ export function codeFenceAt(source: string, caret: number) {
   const opening = fenceOpening.exec(source.slice(start, end))
   if (!opening) return
 
-  // A fence that ends existing code is parsed as part of that earlier code node.
+  // 结束已有代码块的围栏会被解析到前一个代码节点中。
   const lineNumber = source.slice(0, start).split('\n').length
   if (findCode(parser.parse(source), node => node.position?.start.line === lineNumber)) {
     return { start, end, fence: opening[1], language: opening[2] }
@@ -235,7 +235,7 @@ export function pastedMarkdownBlocks(source: string): Shortcut[] {
   })
 }
 
-// Only complete prefixes at the end of a block are passed to these rules.
+// 仅将块末尾完整的快捷输入前缀交给这些规则处理。
 export function markdownShortcut(kind: Block['kind'], prefix: string, trigger: 'space' | 'enter'): Shortcut | undefined {
   if (kind === 'text' || kind === 'bullet') {
     const task = /^(?:[-*+] )?\[([ xX]?)\]$/.exec(prefix)

@@ -1,0 +1,83 @@
+# 开发指南
+
+## 环境与运行
+
+使用 Node.js 24、npm 和 Rust stable。原生桌面依赖参见 [Tauri 环境要求](https://v2.tauri.app/start/prerequisites/)；macOS 还需要 Xcode Command Line Tools，iOS 需要完整 Xcode 和 XcodeGen。
+
+```sh
+git clone https://github.com/bitlap/motion.git
+cd motion
+npm ci
+npm run desktop -- dev
+```
+
+Web 预览使用 `npm run dev`，访问终端输出的本地地址（默认 `http://127.0.0.1:1420`）。Web 资料保存在当前浏览器。iOS 的模拟器与真机构建见 [iOS 指南](ios.md)。
+
+## 构建与检查
+
+```sh
+npm run build
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+```
+
+`npm run build` 先检查平台能力，再执行类型检查与打包；macOS 还运行 iCloud 检查，其他平台不加载 iCloud 检查。Windows 不编译或注册 iCloud 后端命令。
+
+macOS 调试应用可用 `npm run desktop -- build --debug --bundles app` 构建，产物位于 `src-tauri/target/debug/bundle/macos/Motion.app`。默认开发及 CI 临时签名不具备 iCloud 权限。
+
+## 代码结构
+
+| 路径 | 内容 |
+| --- | --- |
+| [`src/shared/workspace`](../src/shared/workspace/) | 项目空间、页面树、标签、搜索、页面历史和设置 |
+| [`src/shared/editor`](../src/shared/editor/) | 文档编辑、代码块、大纲和画板 |
+| [`src/shared/database`](../src/shared/database/) | 表格、看板和日历 |
+| [`src/shared/data`](../src/shared/data/) | 数据模型、持久化、导入与备份 |
+| [`src/shared/sync`](../src/shared/sync/) | 云存储配置、同步和冲突处理 |
+| [`src/shared/i18n`](../src/shared/i18n/) | 界面语言资源与语言切换 |
+| [`src/shared/ui`](../src/shared/ui/) | 通用组件、主题和样式 |
+| [`src/platform`](../src/platform/) | 构建目标与能力判断；`desktop/` 管理更新、关于窗口和 macOS 标题栏，`ios/` 管理原生桥接、安全区域及系统样式 |
+| [`src-tauri/src/shared`](../src-tauri/src/shared/) | 桌面与 iOS 共用的本机存储、工作区事务和云同步后端 |
+| [`src-tauri/src/platform`](../src-tauri/src/platform/) | 按目标编译的桌面更新、macOS 集成、Apple iCloud 适配和 iOS 启动入口 |
+| [`src-tauri/ios`](../src-tauri/ios/) | iOS Swift / C++ 入口、工程规格、资源、权限及原生 UI 检查 |
+| [`src-tauri/plugins/motion-mobile`](../src-tauri/plugins/motion-mobile/) | iOS 分享、打印、生命周期与 iCloud 元数据桥接 |
+
+Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状态、插件和 IPC 命令。`shared/storage/` 管理本地资料库与工作区事务，`shared/sync/` 管理云同步、共用对象校验及服务商协议，`platform/` 隔离平台专属功能。COS / S3 的配置、网络传输和命令分别位于 `shared/sync/object_storage/` 的独立模块；新增服务商应复用 `shared/sync/keys.rs`，避免依赖其他服务商的实现。内部模块保持私有，仅公开启动入口和必要的 crate 内接口。
+
+共享业务放在 `src/shared/` 和 Rust `shared/` 中，平台系统调用放在 `src/platform/`、Rust `platform/` 或原生插件中。共享界面按能力调用适配器，不复制一套移动编辑器。各平台复用相同的数据格式；平台发布流程不改变同步协议。
+
+新增界面语言时，在 `src/shared/i18n/locales` 添加翻译文件，并在 `src/shared/i18n/index.ts` 注册。
+
+## 后端约束
+
+- `SAVE_LOCK` 串行化进程内保存、迁移和附件访问；配置目录的文件锁另行限制多进程使用同一配置。
+- 单文件先写同目录临时文件，再通过重命名替换，避免读到写入中间态；这不等同于已经执行 `fsync` 的断电持久性保证。
+- 跨空间移动先比较两个空间的快照，再写恢复日志并应用两份新内容。读写空间前重放未完成日志，防止只提交一侧。
+- COS / S3 请求使用配置快照，不跨网络等待持有配置互斥锁；前端携带的目标标识必须与当前配置匹配。
+- 同步对象键按白名单格式校验，内容寻址对象通过 SHA-256 校验。列表缺项、对象缺失和桶不存在需要分别处理。
+- iCloud 使用系统文件协调，并区分账户作用域；设备版本记录和不可变快照沿用共享同步协议。
+- 桌面更新的版本提示与安装验证分开，安装时重新检查版本、HTTPS 地址和更新签名。
+
+修改这些约束时，同时更新中文注释和相应文档，说明失败、恢复与并发行为。
+
+## iCloud 签名
+
+**开发和发布配置：** 在 Apple Developer 后台为应用启用 iCloud，并关联对应容器。构建时使用本机钥匙串中的 Developer ID 签名身份，将匹配的描述文件放在 `src-tauri/.signing/Motion.provisionprofile`，由 iCloud 专用配置嵌入应用。该目录已加入 Git 忽略规则；账号、团队信息、证书和签名私钥不应写入公开文档。
+
+```sh
+# 构建带 iCloud 权限和 Developer ID 签名的应用
+npm run desktop:icloud
+
+# 本机验证时可构建调试版应用包
+npm run desktop:icloud -- --debug --bundles app
+```
+
+新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载与应用匹配的描述文件，放到 `src-tauri/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
+
+默认开发构建及现有 CI 的临时签名不具备 iCloud 权限。正式对外分发还需完成 Apple 公证；公证不使用普通 Apple 账户密码，需配置合适的公证凭据。上线前需要用两台登录同一 Apple 账户的 Mac 验证上传、下载、离线恢复、账户退出及冲突保留。
+
+## 维护
+
+- [贡献指南与 PR 约定](../CONTRIBUTING.md)
+- [桌面与 iOS 独立发布](releases.md)
+- [依赖许可清单生成脚本](../scripts/generate-notices.mjs)：安装依赖后运行 `npm run notices:generate`，更新离线第三方许可说明。

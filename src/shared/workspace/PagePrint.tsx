@@ -29,7 +29,7 @@ export function PagePrint({ document: print, failed, finish }: {
       try {
         const bytes = await readAsset(id)
         if (mounted) urls.set(id, URL.createObjectURL(new Blob([blobBuffer(bytes)], { type: asset.type })))
-      } catch { /* The image caption is still available for an unavailable attachment. */ }
+      } catch { /* 附件不可用时仍保留图片说明。 */ }
     })).then(() => { if (mounted) setImages(urls) })
     return () => { mounted = false; for (const url of urls.values()) URL.revokeObjectURL(url) }
   }, [print])
@@ -56,7 +56,7 @@ export function PagePrint({ document: print, failed, finish }: {
         } else if (isDesktop) {
           await invoke('print_document')
           if (live) {
-            // Native print sheets may close without a browser afterprint event.
+            // 原生打印面板关闭时不一定触发浏览器的 afterprint 事件。
             window.addEventListener('pointerdown', done, { once: true })
             window.addEventListener('keydown', done, { once: true })
           }

@@ -91,7 +91,7 @@ export function isEmptyWorkspace(workspace: Workspace) {
     Object.keys(workspace.assets).length || workspace.pages.length > 1) return false
   const [home] = workspace.pages
   if (!home) return workspace.pages.length === 0
-  // A new project has an untouched placeholder home even before a user adds a document.
+  // 用户添加文档前，新建项目也包含一个未修改的占位首页。
   const { id, title, icon, parentId, blocks, favorite, updatedAt, ...properties } = home
   if (typeof id !== 'string' || id !== workspace.homeId || title !== '工作台' || icon !== 'home' || parentId !== null ||
     favorite !== false || typeof updatedAt !== 'string' || !Array.isArray(blocks) || blocks.length !== 1 ||
@@ -140,7 +140,7 @@ export function dateKey(date: Date) {
 }
 
 export function createWorkspace(): Workspace {
-  // The starter workspace is editable sample content. Import guidance lives in the import dialog.
+  // 初始工作区提供可编辑示例；导入说明统一放在导入对话框中。
   const home = { ...newPage(null, '工作台', 'home'), favorite: true }
   const notes = newPage(null, '笔记', 'book')
   const inbox = newPage(null, '收件箱', 'inbox')

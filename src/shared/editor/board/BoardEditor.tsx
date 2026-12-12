@@ -726,7 +726,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
     }}
     onCopy={writeClipboard} onCut={writeClipboard} onPaste={readClipboard}
     onPointerDownCapture={event => {
-      // WKWebView can keep the textarea focused when a toolbar button is clicked.
+      // 点按工具栏按钮后，WKWebView 可能仍保留文本框焦点。
       if (!(event.target instanceof Element)) return
       if (event.target.closest('button, summary')) labelInput.current?.blur()
       if (!event.target.closest('.board-menu')) event.currentTarget.querySelector('.board-menu[open]')?.removeAttribute('open')

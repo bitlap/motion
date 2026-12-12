@@ -63,7 +63,7 @@ function excerpt(text: string, terms: string[]) {
 function SearchText({ text, terms }: { text: string; terms: string[] }) {
   if (!terms.length) return text
   const normalized = normalize(text)
-  // Normalization can change character counts, so only use offsets that map back to the original.
+  // 规范化可能改变字符数量，因此只使用能映射回原文的位置偏移。
   const haystack = normalized.length === text.length ? normalized : text.toLocaleLowerCase()
   if (haystack.length !== text.length) return text
   const parts = []

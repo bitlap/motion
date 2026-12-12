@@ -11,7 +11,7 @@ function readLocale(): Locale {
   try {
     const saved = window.localStorage.getItem(storageKey)
     if (saved && Object.hasOwn(languages, saved)) return saved as Locale
-  } catch { /* The default is available even when browser storage is disabled. */ }
+  } catch { /* 浏览器禁用存储时仍可使用默认语言。 */ }
   return 'zh-CN'
 }
 

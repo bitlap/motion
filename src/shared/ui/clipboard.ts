@@ -4,7 +4,7 @@ export async function writeClipboardText(text: string, container: HTMLElement = 
       await navigator.clipboard.writeText(text)
       return
     }
-  } catch { /* Desktop WebKit may need the legacy clipboard command. */ }
+  } catch { /* 桌面 WebKit 可能仍需使用旧版剪贴板命令。 */ }
 
   const area = document.createElement('textarea')
   const focused = document.activeElement

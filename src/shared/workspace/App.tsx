@@ -782,7 +782,7 @@ function App() {
     persistDisplay={async value => {
       if (isNative) {
         await saveNativeTheme(value.theme)
-        try { savePreferences(value) } catch { /* Only the startup theme cache lives in WebView storage. */ }
+        try { savePreferences(value) } catch { /* WebView 存储仅缓存启动主题，资料库仍由持久化层管理。 */ }
       } else savePreferences(value)
       setDisplay(value)
     }}

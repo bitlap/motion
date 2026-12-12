@@ -169,7 +169,7 @@ function documentWordCount(title: string, blocks: Block[]) {
     if (block.kind === 'code' || block.kind === 'file' || block.kind === 'image') return [block.text]
     return [markdownText(parser.parse(block.text)), block.kind === 'toggle' ? block.extra ?? '' : '']
   })].join(' ')
-  // Each Han character counts as one word. Group letters and digits in other scripts.
+  // 每个汉字按一个字统计，其他文字按连续字母和数字分组。
   const separated = text.replace(/\p{Script=Han}/gu, ' $& ')
   return separated.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’][\p{L}\p{N}\p{M}]+)*/gu)?.length ?? 0
 }

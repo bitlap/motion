@@ -79,7 +79,7 @@ function readLedger(storage: Storage, storageKey: string): Ledger {
       for (const [path, head] of Object.entries(ledger.heads ?? {})) heads[path] = readHead(path, encode(head))
       return { device: ledger.device, synced: Object.assign(Object.create(null), ledger.synced), heads }
     }
-  } catch { /* A new baseline will preserve both versions of any existing space. */ }
+  } catch { /* 使用新基线，让已有空间的两个版本都能保留。 */ }
   return { device: key(), synced: Object.create(null), heads: Object.create(null) }
 }
 
@@ -106,7 +106,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   const missingHeads = new Map<string, Head>()
   const localAssets = new Set<string>()
 
-  // Object listings may temporarily omit recently written objects. Re-read known heads directly.
+  // 对象列表可能暂时遗漏刚写入的记录，因此直接重读已知设备的版本记录。
   await batches([...new Set([...await remote.listHeads(), ...Object.keys(ledger.heads)])], async path => {
     if (removed.has(path.split('/', 1)[0])) return
     const previous = ledger.heads[path]

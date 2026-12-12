@@ -343,7 +343,7 @@ function sourceCaret(container: HTMLElement, source: string, x: number, y: numbe
   if (!visibleOffset) return from
   if (visibleOffset >= text.length) return Math.min(to, source.length)
 
-  // Escaped punctuation and character references can represent a single visible character.
+  // 转义标点和字符引用可能对应同一个可见字符。
   let rawOffset = 0
   let decoder: HTMLTextAreaElement | undefined
   for (let index = 0; index < visibleOffset && rawOffset < raw.length; index++) {

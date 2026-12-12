@@ -681,7 +681,7 @@ textarea.document-title { resize: none; overflow: hidden; }
 .form-stack { display: grid; gap: 12px; }
 .form-stack label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
 .form-stack :is(input, select, textarea) { border: 1px solid #dce2ed; padding: 8px; border-radius: 6px; background: white; color: var(--ink); }
-/* Keep focus within the control in forms and dense database views. */
+/* 在表单和紧凑的数据库视图中，将焦点轮廓限制在控件内部。 */
 :is(.modal .form-stack :is(input, select, textarea), .database-query :is(input, select), .view-specific select, .cell-input):focus-visible {
   outline: none;
   border-color: color-mix(in srgb, var(--accent) 50%, var(--line));

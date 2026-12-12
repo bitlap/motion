@@ -36,7 +36,7 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            # Use the Intel pool so releases do not depend on native arm64 runner availability.
+            # 使用 Intel runner 交叉构建，避免发布依赖原生 ARM64 runner 的可用性。
             runner: macos-15-intel
             target: aarch64-apple-darwin
             arch: arm64

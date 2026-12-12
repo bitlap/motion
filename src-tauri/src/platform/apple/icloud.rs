@@ -1,4 +1,4 @@
-//! iCloud 复用 S3 的不可变快照和设备版本记录。
+//! iCloud 与 COS / S3 共用不可变快照和设备版本记录。
 //! 工作资料库保留在本地，避免系统同步替换正在使用的数据文件。
 use crate::shared::sync::keys;
 use serde::Serialize;
@@ -155,6 +155,7 @@ fn validate_bytes(key: &str, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// 每次操作重新核对账户作用域，阻止连接后切换系统账户时继续向新账户读写。
 fn root_for(scope: &str) -> Result<PathBuf, String> {
     let (root, current) = container()?;
     if current != scope {
@@ -300,6 +301,7 @@ pub async fn icloud_sync_put(request: Request<'_>) -> Result<(), String> {
         let path = checked_path(&root_for(&scope)?, &key)?;
         fs::create_dir_all(path.parent().ok_or("iCloud 同步路径无效")?)
             .map_err(|e| e.to_string())?;
+        // 在系统协调窗口内刷新临时文件后再替换；返回成功只表示已交给系统，不代表云端已送达。
         coordinate(&path, true, |destination| {
             let mut pending =
                 tempfile::NamedTempFile::new_in(destination.parent().ok_or("iCloud 同步路径无效")?)

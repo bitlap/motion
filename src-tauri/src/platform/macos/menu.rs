@@ -106,7 +106,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         let update = MenuItem::with_id(app, CHECK_UPDATE, labels.check_update, true, None::<&str>)?;
         application.insert_items(&[&update, &PredefinedMenuItem::separator(app)?], 2)?;
 
-        // Keep Quit and Cmd+Q on the window's existing save path.
+        // 退出菜单和 Cmd+Q 沿用窗口现有的保存后关闭流程。
         if let Some(MenuItemKind::Predefined(quit)) = items.last() {
             let guarded = MenuItem::with_id(app, QUIT, quit.text()?, true, Some("Cmd+Q"))?;
             application.remove(quit)?;

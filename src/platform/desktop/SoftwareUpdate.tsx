@@ -70,7 +70,7 @@ export function useSoftwareUpdate(ready: boolean, prepare: PrepareUpdate) {
 
   function remindLater(offer: UpdateOffer) {
     try { localStorage.setItem(reminderKey, JSON.stringify({ version: offer.version, until: Date.now() + reminderDelay })) }
-    catch { /* The reminder is dismissed for this session if storage is unavailable. */ }
+    catch { /* 存储不可用时，仅在当前会话中关闭更新提醒。 */ }
     dismiss()
   }
 

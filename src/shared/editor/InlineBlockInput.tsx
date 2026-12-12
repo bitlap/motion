@@ -214,7 +214,7 @@ export function InlineBlockInput({
       if (offset < source.length) next.append(source.slice(offset))
     } else if (source) next.append(colors?.length ? coloredText(source, 0, colors) : source)
     if (source.endsWith('\n')) {
-      // Keep the final empty line editable even when WebKit or Chromium normalizes the caret.
+      // 即使 WebKit 或 Chromium 调整了光标位置，也要保持最后一个空行可编辑。
       const tail = document.createElement('br')
       tail.dataset.emptyLine = ''
       next.append(tail)

@@ -27,7 +27,7 @@ export function useBoardImages(shapes: BoardShape[], assets?: BoardAssets) {
       try {
         const bytes = await readAsset(id)
         if (live) urls.set(id, URL.createObjectURL(new Blob([blobBuffer(bytes)], { type })))
-      } catch { /* Keep a placeholder for unavailable attachments. */ }
+      } catch { /* 附件不可用时保留占位，避免影响其他对象渲染。 */ }
     })).then(() => { if (live) setImages(urls) })
     return () => {
       live = false

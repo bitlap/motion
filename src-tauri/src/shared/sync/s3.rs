@@ -1,3 +1,4 @@
+//! S3 地址规范化与 AWS Signature V4 签名；规范请求使用实际发送的路径和参数。
 use super::encoding::{encoded, hex};
 use hmac::{Hmac, Mac};
 use reqwest::{Method, Url};
@@ -122,6 +123,7 @@ pub fn authorization(
         "AWS4-HMAC-SHA256\n{timestamp}\n{scope}\n{}",
         hex(&Sha256::digest(request.as_bytes()))
     );
+    // 按日期、地域、服务逐级派生签名密钥，再对规范请求摘要签名。
     let date_key = sign(format!("AWS4{secret_key}").as_bytes(), date);
     let region_key = sign(&date_key, region);
     let service_key = sign(&region_key, "s3");

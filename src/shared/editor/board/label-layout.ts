@@ -71,7 +71,7 @@ export function boardLabelLines(label: string, area: LabelArea) {
     break
   }
 
-  // Center the glyphs themselves so differences between system fonts do not shift the label.
+  // 按字形本身居中，避免不同系统字体让标签位置偏移。
   const measured = lines.map(line => measure(line || '字'))
   const top = Math.min(...measured.map(({ ascent }, index) => index * step - ascent))
   const bottom = Math.max(...measured.map(({ descent }, index) => index * step + descent))

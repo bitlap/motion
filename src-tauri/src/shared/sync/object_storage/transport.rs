@@ -21,6 +21,7 @@ fn hmac(key: &[u8], text: &str) -> String {
 }
 
 pub(super) fn canonical_pairs(values: &BTreeMap<&str, String>) -> (String, String) {
+    // BTreeMap 同时固定签名键名和键值的排序，避免发送顺序与规范请求不一致。
     let names = values.keys().copied().collect::<Vec<_>>().join(";");
     let pairs = values
         .iter()
@@ -92,6 +93,7 @@ pub(super) fn missing_response(body: &[u8], object_request: bool) -> StorageRequ
     let code = std::str::from_utf8(body)
         .ok()
         .and_then(|xml| quick_xml::de::from_str::<StorageErrorBody>(xml).ok());
+    // 只有明确的 NoSuchKey 才表示对象缺失，不能把桶不存在误判为可忽略的同步空缺。
     match code.as_ref().map(|error| error.code.as_str()) {
         Some("NoSuchKey") if object_request => StorageRequestError {
             message: "云端对象不存在（HTTP 404）".into(),
@@ -196,6 +198,7 @@ pub(super) async fn collect(mut response: Response, limit: usize) -> Result<Vec<
     {
         return Err("云端对象超过可读取大小".into());
     }
+    // Content-Length 可能缺失或不可信，流式读取时仍逐块检查实际累计长度。
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(network_error)? {
         if body.len() + chunk.len() > limit {

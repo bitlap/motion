@@ -72,7 +72,7 @@ export function DocumentOutline({ side, headings, scroll, reveal }: {
     function rearm(event: PointerEvent) {
       if (event.pointerType === 'mouse' && !outline.current?.contains(event.target as Node)) setMode('closed')
     }
-    // Docking changes the hover target. Wait for the mouse to move out before previewing again.
+    // 停靠会改变悬停目标；等鼠标移出后再启用预览，避免重复触发。
     document.addEventListener('pointermove', rearm, { passive: true })
     return () => document.removeEventListener('pointermove', rearm)
   }, [mode])

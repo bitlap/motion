@@ -1,3 +1,4 @@
+//! 桌面版本发现与签名更新安装。iOS 独立发布，不使用此安装器。
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -105,6 +106,7 @@ pub async fn install_motion_update(
     version: String,
     progress: Channel<UpdateProgress>,
 ) -> Result<(), String> {
+    // 安装任务互斥，拒绝重复点击，避免并发下载和替换正在运行的应用。
     let _running = state
         .0
         .try_lock()
@@ -112,6 +114,7 @@ pub async fn install_motion_update(
     if !signing_configured(&app) {
         return Err("Update signing is not configured".into());
     }
+    // 提示更新和安装之间发布内容可能变化，安装前重新获取并核对用户选定的版本。
     let mut update = app
         .updater_builder()
         .configure_client(|client| client.https_only(true))
@@ -130,6 +133,7 @@ pub async fn install_motion_update(
     update.timeout = Some(Duration::from_secs(600));
     let mut received = 0;
     let mut last_report = None::<Instant>;
+    // 下载与安装交给 Tauri 更新器验证签名；前面的版本与 HTTPS 检查不能替代签名验证。
     update
         .download_and_install(
             |chunk, total| {

@@ -1,3 +1,4 @@
+//! 本机资料库配置、进程锁与目录迁移；移动端路径始终由系统沙盒解析。
 use super::{
     files::{load_document, save_document, save_file},
     workspace_store::recover_workspace_move,
@@ -68,6 +69,7 @@ fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
         let documents = documents.or_else(|_| Ok::<_, tauri::Error>(home.join("Documents")));
         (home.join(".motion"), documents.map_err(error)?)
     };
+    // 配置文件锁由本进程持续持有（重启前显式释放），阻止另一进程同时使用同一配置。
     let mut lock = PROFILE_LOCK.lock().map_err(error)?;
     if lock.is_none() {
         fs::create_dir_all(&config).map_err(error)?;
@@ -97,6 +99,7 @@ fn exists(path: &Path) -> io::Result<bool> {
 }
 
 fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
+    // 不跟随符号链接或特殊文件，避免迁移时越过资料库边界。
     let kind = fs::symlink_metadata(source)?.file_type();
     if kind.is_dir() {
         fs::create_dir(destination)?;
@@ -126,7 +129,7 @@ fn copy_library(source: &Path, base: &Path) -> Result<(), String> {
             copy_tree(&path, &stage.path().join(item)).map_err(error)?;
         }
     }
-    // Publish the completed copy as one directory on the destination filesystem.
+    // 在目标文件系统内一次重命名完整副本，避免提前暴露尚未复制完的资料库。
     fs::rename(stage.path(), base.join(LIBRARY)).map_err(error)
 }
 
@@ -190,6 +193,7 @@ impl StoragePaths {
             return Ok(settings);
         }
         let config = fs::canonicalize(self.settings_file.parent().unwrap()).map_err(error)?;
+        // 排除互相嵌套及配置目录，既避免递归复制，也避免迁移覆盖自身配置。
         if destination.starts_with(&source_path)
             || source_path.starts_with(&destination)
             || base.starts_with(&config)
@@ -202,6 +206,7 @@ impl StoragePaths {
         }
         recover_workspace_move(&source)?;
         copy_library(&source, &base)?;
+        // 完整副本可用后才切换配置；复制失败不会改变当前资料库指向，原目录保留。
         settings.data_directory = directory;
         self.save(&settings)?;
         Ok(settings)

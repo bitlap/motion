@@ -37,6 +37,7 @@ fn workspace_journal(root: &Path) -> PathBuf {
 // 单次重命名只替换一个工作区；读写前重放日志，恢复跨工作区移动。
 pub(super) fn recover_workspace_move(root: &Path) -> Result<(), String> {
     let journal = workspace_journal(root);
+    // 日志保存两侧的最终值，可以重复覆盖重放；两份内容都写完后才移除日志。
     if let Some(contents) = load_document(journal.clone())? {
         let updates: [WorkspaceWrite; 2] =
             serde_json::from_str(&contents).map_err(|error| error.to_string())?;
@@ -59,6 +60,7 @@ pub(super) fn save_workspace_pair_to_disk(
     if updates[0].space_id == updates[1].space_id {
         return Err("请选择不同的项目空间".into());
     }
+    // 先检查两侧旧快照及新 JSON，任意一侧冲突都不写日志、不改变任何工作区。
     for update in &updates {
         let path = workspace_path(root, Some(&update.space_id))?;
         let current = load_document(path)?.ok_or("找不到项目空间")?;
@@ -72,6 +74,7 @@ pub(super) fn save_workspace_pair_to_disk(
         serde_json::from_str::<serde_json::Value>(&update.contents)
             .map_err(|error| error.to_string())?;
     }
+    // 先提交恢复日志再修改两侧文件；中途失败时由后续读写继续重放。
     save_document(
         workspace_journal(root),
         serde_json::to_string(&updates).map_err(|error| error.to_string())?,

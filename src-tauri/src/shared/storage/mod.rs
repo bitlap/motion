@@ -5,4 +5,5 @@ pub(crate) mod workspace;
 mod workspace_store;
 
 use std::sync::Mutex;
+// 这是进程内业务写锁；跨进程排他由 local 模块持有的配置文件锁负责。
 static SAVE_LOCK: Mutex<()> = Mutex::new(());

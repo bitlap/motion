@@ -41,6 +41,8 @@ pub(crate) fn save_workspace(
     let root = local::library(&app)?;
     recover_workspace_move(&root)?;
     let path = workspace_path(&root, space_id.as_deref())?;
+    // 在同一写锁内比较旧快照与提交新值，避免检查后又被本进程的其他保存覆盖。
+    // 比较解析后的 JSON 值，忽略无关的空白和键排列差异。
     if let Some(expected) = expected {
         let current = load_document(path.clone())?.ok_or("找不到项目空间")?;
         let parse = |value: &str| {

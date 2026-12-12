@@ -48,7 +48,7 @@ function notionFolderParents(byPath: Map<string, Page>) {
     const id = sourceId(path)
     if (!id) continue
     const title = titleFromPath(path)
-    // Notion may omit full IDs from folders and use a short ID to disambiguate repeated names.
+    // Notion 目录名可能省略完整 ID，仅用短 ID 区分重名页面。
     const titles = /\.csv$/i.test(path) && title === 'Untitled Database' ? [title, 'Untitled'] : [title]
     const plain = titles.map(name => [dirname(path), name].filter(Boolean).join('/'))
     const suffix = `${id.slice(0, 4)}-${id.slice(-4)}`

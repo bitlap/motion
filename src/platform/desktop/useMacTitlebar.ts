@@ -27,7 +27,7 @@ export function useMacTitlebar(titlebar: RefObject<HTMLDivElement | null>, nativ
       })
     }
     align()
-    // The native resize event also fires after the fullscreen animation finishes.
+    // 原生尺寸事件也会在全屏动画结束后触发，届时再校准交通灯位置。
     const resizeSubscription = getCurrentWindow().onResized(align).catch(() => undefined)
     window.addEventListener('resize', align)
     window.addEventListener('focus', align)
