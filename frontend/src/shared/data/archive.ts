@@ -388,6 +388,8 @@ export function readSnapshot(contents: string): Workspace {
         typeof page.title !== 'string' || typeof page.updatedAt !== 'string' ||
         (page.parentId !== null && typeof page.parentId !== 'string') ||
         !Array.isArray(page.blocks) || !page.blocks.every(validBlock) || (page.sheet !== undefined && typeof page.sheet !== 'boolean') ||
+        (page.syncConflict !== undefined && (!isRecord(page.syncConflict) || typeof page.syncConflict.pageId !== 'string' ||
+          !/^[\w-]+$/.test(page.syncConflict.pageId) || typeof page.syncConflict.version !== 'string' || !safeAssetId(page.syncConflict.version))) ||
         (page.versions !== undefined && (!Array.isArray(page.versions) || !page.versions.every(version =>
           isRecord(version) && typeof version.id === 'string' && typeof version.title === 'string' &&
           typeof version.capturedAt === 'string' && Number.isFinite(Date.parse(version.capturedAt)) &&

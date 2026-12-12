@@ -37,17 +37,17 @@ export function PageMovePanel({ page, spaces, current, workspace, load, move, cl
   const canMove = !!target && (selection === null || destinations.some(({ item }) => item.id === selection))
     && (spaceId !== current || selection !== page.parentId)
 
-  async function confirmMove() {
+  async function confirmMove(done: () => void) {
     if (busy || !canMove) return
     setBusy(true)
     setError('')
-    try { await move(spaceId, selection); close() }
+    try { await move(spaceId, selection); done() }
     catch (failure) { setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('移动失败')) }
     finally { setBusy(false) }
   }
 
-  return <Modal title={t('移动「{0}」', titleOf(page))} close={() => { if (!busy) close() }} initialFocus={select}>
-    <form className="form-stack" onSubmit={event => { event.preventDefault(); void confirmMove() }}>
+  return <Modal title={t('移动「{0}」', titleOf(page))} dismissDisabled={busy} close={close} initialFocus={select}>{dismiss => <>
+    <form className="form-stack" onSubmit={event => { event.preventDefault(); void confirmMove(dismiss) }}>
       <label>{t('项目空间')}<select ref={select} value={spaceId} disabled={busy} onChange={event => {
         setSpaceId(event.target.value); setSelection(null); setQuery(''); setError('')
       }}>{spaces.map(space => <option key={space.id} value={space.id}>{space.name}{space.id === current ? t('（当前）') : ''}</option>)}</select></label>
@@ -63,9 +63,9 @@ export function PageMovePanel({ page, spaces, current, workspace, load, move, cl
       </>}
       {!target && !loadError && <p className="quiet-empty" role="status">{t('正在加载目标空间…')}</p>}
       {message && <p className="form-error" role="alert">{t(message)}</p>}
-      <div className="modal-actions"><button type="button" className="soft-button" disabled={busy} onClick={close}>{t('取消')}</button>
+      <div className="modal-actions"><button type="button" className="soft-button" disabled={busy} onClick={dismiss}>{t('取消')}</button>
         <button type="submit" className="primary" disabled={busy || !canMove}>{busy ? t('正在移动…') : t('移动到此处')}</button>
       </div>
     </form>
-  </Modal>
+  </>}</Modal>
 }

@@ -20,7 +20,7 @@ Motion brings documents, databases, and whiteboards into one workspace. Your lib
 
 All platforms share one version and GitHub Release, with separate installers; iOS is distributed through TestFlight. Desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
 
-The current GitHub macOS installers use temporary signing and support COS / S3. iCloud requires a build signed with the matching entitlements; see the [development guide](./docs/development.md#icloud-签名).
+macOS release installers use Developer ID signing and Apple notarization, including iCloud entitlements. Windows supports COS / S3. See the [development guide](./docs/development.md#icloud-签名) for signing your own builds.
 
 ## Features
 

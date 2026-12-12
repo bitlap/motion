@@ -61,7 +61,7 @@ export function PageHistory({ page, workspace, close, save, restore }: {
     finally { setBusy(false) }
   }
 
-  return <Modal title={t('页面历史')} wide className="page-history-dialog" close={() => { if (!busy) close() }}>
+  return <Modal title={t('页面历史')} wide className="page-history-dialog" dismissDisabled={busy} close={close}>
     <div className="page-history-layout">
       <nav className="page-history-versions" aria-label={t('历史版本')}>
         {versions.map(item => <button type="button" key={item.id} aria-current={version?.id === item.id}

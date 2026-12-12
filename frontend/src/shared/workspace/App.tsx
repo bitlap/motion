@@ -17,6 +17,7 @@ import { IconPicker } from '../ui/IconPicker'
 import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './PageMovePanel'
 import { placePage, purgeTrashedPages, type Placement } from './page-tree'
+import { restoreTrashedPage } from './restore-pages'
 import { applyTheme, loadPreferences, savePreferences, systemTheme, type Preferences } from '../ui/preferences'
 import { DeleteSpacePanel, SpaceEditor, SpaceSwitcher } from './ProjectSpaces'
 import { SettingsPanel, type SettingsSection } from './Settings'
@@ -24,7 +25,7 @@ import { Sidebar } from './Sidebar'
 import { ArchivePanel } from './ArchivePanel'
 import { TrashPanel } from './TrashPanel'
 import { moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces'
-import { changeDesktopDirectory, deleteEmptySpace, hashAsset, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type NativeStorageSettings } from '../data/storage'
+import { changeDesktopDirectory, deleteProjectSpace, hashAsset, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type NativeStorageSettings } from '../data/storage'
 import { Modal, PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
@@ -84,16 +85,16 @@ function CreatePanel({ parent, close, create }: { parent?: Page; close: () => vo
   const [title, setTitle] = useState('')
   const [type, setType] = useState<PageType>('document')
   const name = useRef<HTMLInputElement>(null)
-  return <Modal title={parent ? t('新建子页面') : t('新建页面')} close={close} initialFocus={name}>
+  return <Modal title={parent ? t('新建子页面') : t('新建页面')} close={close} initialFocus={name}>{dismiss => <>
     <form className="form-stack" onSubmit={(event: FormEvent) => { event.preventDefault(); create(title.trim(), type) }}>
       <label>{t('页面名称')}<input ref={name} value={title} onChange={event => setTitle(event.target.value)} placeholder={t('未命名页面')} /></label>
       <div className="template-choices">
         {pageTypes.map(({ id, label, Icon }) => <button type="button" key={id} aria-pressed={type === id}
           onClick={() => setType(id)}><Icon size={18} />{t(label)}</button>)}
       </div>
-      <div className="modal-actions"><button type="button" className="soft-button" onClick={close}>{t('取消')}</button><button className="primary" type="submit">{t('创建页面')}</button></div>
+      <div className="modal-actions"><button type="button" className="soft-button" onClick={dismiss}>{t('取消')}</button><button className="primary" type="submit">{t('创建页面')}</button></div>
     </form>
-  </Modal>
+  </>}</Modal>
 }
 
 type OpenProject = { catalog: SpaceCatalog; session: ProjectSession; entry?: TabAction }
@@ -102,7 +103,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   settingsRequested, onSettingsOpened,
   loadSpace, moveToSpace, followPage, display, persistDisplay, storage, moveStorage, checkForUpdates }: OpenProject & {
   switching: boolean; selectSpace: (id: string) => Promise<void>; createSpace: (details: SpaceDetails) => Promise<void>
-  deleteSpace: (id: string) => Promise<void>
+  deleteSpace: (id: string, name: string) => Promise<void>
   settingsRequested: boolean; onSettingsOpened: () => void
   editSpace: (id: string, details: SpaceDetails) => Promise<void>
   cloud: CloudSync
@@ -474,7 +475,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       blocks: candidate.blocks.map(entry => ({ ...entry, id: key(),
         text: entry.text.replace(/motion-page:([\w-]+)/g, (_, id: string) => `motion-page:${map.get(id) ?? id}`),
         target: entry.target ? map.get(entry.target) ?? entry.target : undefined,
-      })), favorite: false, updatedAt: now(), revision: 1, versions: undefined,
+      })), favorite: false, updatedAt: now(), revision: 1, versions: undefined, syncConflict: undefined,
       database: candidate.database ? { ...candidate.database, rows: candidate.database.rows.flatMap(record => map.has(record.pageId) ? [{ ...record, pageId: map.get(record.pageId)! }] : []) } : undefined,
     }))
     void commit(latest => ({
@@ -501,7 +502,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     <Sidebar switcher={<SpaceSwitcher catalog={catalog} busy={switching} select={id => void selectSpace(id).catch(() => inform(t('无法切换项目空间，请重试'), true))}
       create={() => setOverlay({ kind: 'space-editor' })} edit={space => setOverlay({ kind: 'space-editor', space })}
       remove={space => setOverlay({ kind: 'delete-space', space })} />}
-      pages={available} homeId={workspace.homeId} current={page?.id ?? ''} navigate={navigate} mobileOpen={mobileOpen} closeMobile={() => setMobileOpen(false)}
+      pages={available} homeId={workspace.homeId} current={page?.id ?? ''} navigate={navigate} desktopOpen={sidebarOpen} mobileOpen={mobileOpen} closeMobile={() => setMobileOpen(false)}
       search={() => setOverlay({ kind: 'search', scope: 'all' })} create={parentId => setOverlay({ kind: 'new', parentId })}
       move={pageId => setOverlay({ kind: 'move', pageId })} trash={trashPage} duplicate={duplicate} place={placeTreePage}
       showArchive={() => setOverlay({ kind: 'archive' })} showTrash={() => setOverlay({ kind: 'trash' })}
@@ -562,6 +563,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
                   onClick={() => setOverlay({ kind: 'page-icon', pageId: page.id })}><PageGlyph icon={page.icon} size={26} /></button>
                 <DocumentTitle page={page} change={title => { void patchPage(page.id, value => ({ ...value, title })) }} />
               </div>
+              {page.syncConflict && <p className="document-conflict-label">{t('同步冲突副本')}</p>}
             </header>
             {row && parent?.database && <div className="record-properties" aria-label={t('记录属性')}>
               {parent.database.fields.map(field => <label key={field.id}><span>{field.name}</span><CellEditor field={field} value={row.values[field.id]}
@@ -623,7 +625,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     {overlay?.kind === 'space-editor' && <SpaceEditor space={overlay.space} close={close} busy={switching}
       save={details => overlay.space ? editSpace(overlay.space.id, details) : createSpace(details)} />}
     {overlay?.kind === 'delete-space' && <DeleteSpacePanel space={overlay.space} close={close} busy={switching}
-      remove={() => deleteSpace(overlay.space.id)} />}
+      remove={() => deleteSpace(overlay.space.id, overlay.space.name)} />}
     {overlay?.kind === 'page-icon' && <IconPicker title={t('更改页面图标')} close={close} selected={pageById.get(overlay.pageId)?.icon}
       choose={icon => patchPage(overlay.pageId, value => ({ ...value, icon }))} />}
     {overlay?.kind === 'archive' && <ArchivePanel close={close} apply={applyImport} exportBackup={makeBackup} />}
@@ -637,11 +639,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       inform(t('无法导出页面，请重试'), true)
     }} />}
     {overlay?.kind === 'trash' && <TrashPanel pages={workspace.pages.filter(item => item.deleted && item.id !== workspace.homeId)}
-      close={close} purge={purgeTrash} restore={async id => {
-        await commit(latest => {
-          const chain = new Set(ancestry(id, latest.pages).map(ancestor => ancestor.id))
-          return { ...latest, pages: latest.pages.map(entry => chain.has(entry.id) && entry.deleted ? revisePage(entry, { ...entry, deleted: false }) : entry) }
-        })
+      close={close} purge={purgeTrash} restore={async (id, decision) => {
+        await commit(latest => restoreTrashedPage(latest, id, decision))
         inform(t('已恢复页面'))
       }} />}
     {overlay?.kind === 'move' && (() => {
@@ -663,7 +662,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     {overlay?.kind === 'settings' && <SettingsPanel section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
       display={display} changeDisplay={changeDisplay} close={close}
       cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={() => { close(); checkForUpdates() }} showArchive={() => setOverlay({ kind: 'archive' })} />}
-    {notice && <div className={`toast ${notice.error ? 'toast-error' : ''}`} role="status">
+    {notice && <div key={notice.id} className={`toast ${notice.error ? 'toast-error' : ''}`} role="status">
       {!notice.error && <CircleCheck size={17} />}<span>{t(notice.message)}</span><button className="icon-button" title={t('关闭通知')} onClick={() => setNotice(undefined)}><X size={15} /></button>
     </div>}
   </div>
@@ -896,7 +895,7 @@ function App() {
     createSpace={async details => {
       if (!await activate({ id: key(), ...details }, true)) throw new Error(t('正在更新项目空间，请稍后重试'))
     }}
-    deleteSpace={async id => {
+    deleteSpace={async (id, name) => {
       if (id === defaultSpaceId) throw new Error(t('默认空间无法删除'))
       if (changing.current) throw new Error(t('正在更新项目空间，请稍后重试'))
       changing.current = true
@@ -908,7 +907,7 @@ function App() {
           const reservation = target.reserve()
           try {
             await target.flush()
-            const catalog = await deleteEmptySpace(id)
+            const catalog = await deleteProjectSpace(id, target.snapshot().workspace, name)
             reservation.remove()
             sessions.current.delete(id)
             const session = catalog.spaces.some(space => space.id === opened.session.spaceId) ? opened.session : fallback

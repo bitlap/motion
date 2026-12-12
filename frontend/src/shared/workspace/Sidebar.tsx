@@ -1,3 +1,4 @@
+import { useDialogMotion } from '../ui/useDialogMotion'
 import { useCompactLayout } from '../ui/useCompactLayout'
 import { isMobile } from '../../platform/runtime'
 import { useTranslation } from '../i18n'
@@ -12,16 +13,17 @@ import { Modal, PageGlyph } from '../ui/primitives'
 type PageMenu = { page?: Page; x: number; y: number; origin: HTMLElement }
 type TreeDrag = { id: string; pointer: number; startX: number; startY: number; x: number; y: number; active: boolean }
 
-export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen, closeMobile, search, create, move,
+export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen, closeMobile, desktopOpen = true, search, create, move,
   trash, duplicate, place, showArchive, showTrash, showSettings }: {
   switcher: ReactNode; pages: Page[]; homeId: string; current: string; navigate: OpenPage
-  mobileOpen: boolean; closeMobile: () => void; search: () => void; create: (parentId: string | null) => void
+  mobileOpen: boolean; closeMobile: () => void; desktopOpen?: boolean; search: () => void; create: (parentId: string | null) => void
   move: (id: string) => void; trash: (id: string) => void; duplicate: (page: Page) => void
   place: (id: string, target: Placement) => void; showArchive: () => void; showTrash: () => void; showSettings: () => void
 }) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const mobileDialog = useRef<HTMLDialogElement>(null)
+  const drawerMotion = useDialogMotion(mobileDialog, 'drawer', closeMobile, { enabled: compact && mobileOpen })
   const backdropPress = useRef<{ x: number; y: number } | undefined>(undefined)
   function outsideDrawer(event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) {
     if (event.target !== event.currentTarget) return false
@@ -179,19 +181,20 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
           }}
           onClick={event => {
             if (suppressClick.current && event.detail > 0) { suppressClick.current = false; return }
-            navigate(page.id, event); closeMobile()
+            if (compact) drawerMotion.dismissThen(() => navigate(page.id, event))
+            else navigate(page.id, event)
           }}>
           <PageGlyph icon={page.icon} /><span>{titleOf(page)}</span>
         </button>
         {nested && <button className="nav-add" title={t('在 {0} 添加子页面', titleOf(page))} onClick={() => create(page.id)}><Plus size={14} /></button>}
       </div>
-      {nested && expanded && children?.map(child => pageRow(child, depth + 1, true))}
+      {nested && expanded && !!children?.length && <div className="nav-children">{children.map(child => pageRow(child, depth + 1, true))}</div>}
     </div>
   }
 
   function fromMenu(action: () => void) { setMenu(undefined); action() }
 
-  const menuContent = menu && <div className={compact ? 'sidebar-page-actions' : 'tree-context-menu popover'} role="menu" aria-label={t('目录树操作')} ref={menuRef} onContextMenu={event => event.preventDefault()}
+  const menuContent = menu && <div className={compact ? 'sidebar-page-actions' : 'tree-context-menu popover popover-enter'} role="menu" aria-label={t('目录树操作')} ref={menuRef} onContextMenu={event => event.preventDefault()}
     onKeyDown={event => {
       if (event.key === 'Escape' || (event.key === 'Tab' && !compact)) {
         if (event.key === 'Escape') event.preventDefault()
@@ -214,9 +217,9 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
     </>}
   </div>
 
-  const sidebar = <aside id="workspace-sidebar" className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`} aria-label={t('工作区侧栏')}>
+  const sidebar = <aside id="workspace-sidebar" className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`} aria-label={t('工作区侧栏')} aria-hidden={!compact && !desktopOpen || undefined} inert={drawerMotion.closing || (!compact && !desktopOpen)}>
       {compact && <header className="mobile-navigation-heading"><h2>{t('页面')}</h2>
-        <button type="button" className="icon-button" aria-label={t('关闭侧栏')} onClick={closeMobile}><X size={20} /></button>
+        <button type="button" className="icon-button" aria-label={t('关闭侧栏')} onClick={drawerMotion.requestDismiss}><X size={20} /></button>
       </header>}
       {switcher}
       <button className="sidebar-search" onClick={search}><Search size={16} /><span>{t('搜索页面')}</span><kbd>{/mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
@@ -249,14 +252,15 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
     </aside>
   return <>
     {compact ? <dialog ref={mobileDialog} className="mobile-navigation" tabIndex={-1} aria-label={t('工作区侧栏')}
-      onCancel={event => { event.preventDefault(); closeMobile() }}
+      data-motion="drawer" data-closing={drawerMotion.closing || undefined} onAnimationEnd={drawerMotion.onAnimationEnd}
+      onCancel={event => { event.preventDefault(); drawerMotion.requestDismiss() }}
       onPointerDown={event => { backdropPress.current = outsideDrawer(event) ? { x: event.clientX, y: event.clientY } : undefined }}
       onPointerCancel={() => { backdropPress.current = undefined }}
       onClick={event => {
         // 遮罩点按才关闭，抽屉内开始的拖动不能误触关闭。
         const start = backdropPress.current
         backdropPress.current = undefined
-        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8 && outsideDrawer(event)) closeMobile()
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8 && outsideDrawer(event)) drawerMotion.requestDismiss()
       }}>{sidebar}</dialog> : sidebar}
     {menu && (compact ? <Modal presentation="sheet" title={menu.page ? titleOf(menu.page) : t('页面')} close={() => setMenu(undefined)} className="sidebar-actions-dialog">
       {menuContent}

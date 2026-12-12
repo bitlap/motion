@@ -36,7 +36,7 @@ export function ArchivePanel({ close, apply, exportBackup }: {
     finally { setExporting(false) }
   }
 
-  return <Modal presentation="sheet" fitContent title={t('导入与导出')} className="archive-dialog" close={() => { if (!busy && !exporting) close() }}>
+  return <Modal presentation="sheet" fitContent title={t('导入与导出')} className="archive-dialog" dismissDisabled={busy || exporting} close={close}>{dismiss => <>
     <SettingRow label={t('导入来源')} htmlFor="archive-source">
       <select className="archive-source" id="archive-source" value={source} disabled={busy || exporting}
         onChange={event => {
@@ -85,7 +85,7 @@ export function ArchivePanel({ close, apply, exportBackup }: {
       </details>}
     </div>}
     <div className="modal-actions">
-      <button className="soft-button" onClick={close} disabled={busy || exporting}>{added === undefined ? t('取消') : t('完成')}</button>
+      <button className="soft-button" onClick={dismiss} disabled={busy || exporting}>{added === undefined ? t('取消') : t('完成')}</button>
       {result && added === undefined && <button disabled={busy || exporting} className="primary" onClick={async () => {
         setBusy(true)
         setError('')
@@ -94,5 +94,5 @@ export function ArchivePanel({ close, apply, exportBackup }: {
         finally { setBusy(false) }
       }}>{result.snapshot ? t('替换并恢复') : t('导入资料库')}</button>}
     </div>
-  </Modal>
+  </>}</Modal>
 }

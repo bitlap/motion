@@ -2,6 +2,7 @@ import { translate } from '../i18n'
 import { readSnapshot } from '../data/archive'
 import { defaultSpaceId, isDefaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
+import { mergeDocuments } from './merge-documents'
 
 export type SyncStore = {
   listHeads: () => Promise<string[]>
@@ -19,7 +20,8 @@ export type SyncRepository = {
 }
 
 type Clock = Record<string, number>
-type Head = { version: 1; space: ProjectSpace; document: string; clock: Clock; originDefault?: true }
+type Ancestor = { document: string; clock: Clock }
+type Head = Ancestor & { version: 1; space: ProjectSpace; originDefault?: true; ancestors?: Ancestor[] }
 type Ledger = { device: string; synced: Record<string, string>; heads: Record<string, Head> }
 export type SyncResult = { uploaded: number; downloaded: number; conflicts: string[]; errors: string[] }
 
@@ -27,6 +29,10 @@ const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(bytes)
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value)
 const syncIdOf = (space: ProjectSpace) => space.syncId ?? space.id
+const validClock = (value: unknown): value is Clock => !!value && typeof value === 'object' && !Array.isArray(value) &&
+  Object.keys(value).length > 0 && Object.entries(value).every(([id, count]) =>
+    validId(id) && Number.isSafeInteger(count) && count >= 1 && count < Number.MAX_SAFE_INTEGER)
+const covers = (a: Clock, b: Clock) => Object.entries(b).every(([id, count]) => Object.hasOwn(a, id) && a[id] >= count)
 
 function readHead(path: string, bytes: Uint8Array): Head {
   const [, identity, device] = path.match(/^([\w-]{1,64})\/devices\/([\w-]{1,64})\.json$/) ?? []
@@ -35,9 +41,9 @@ function readHead(path: string, bytes: Uint8Array): Head {
     typeof data.space.name !== 'string' || !data.space.name.trim() ||
     (data.space.icon !== undefined && !validId(data.space.icon)) ||
     (data.originDefault !== undefined && data.originDefault !== true) ||
-    typeof data.document !== 'string' || !safeAssetId(data.document) || !data.clock || Array.isArray(data.clock) ||
-    !Object.hasOwn(data.clock, device) || Object.entries(data.clock).some(([id, value]) =>
-      !validId(id) || !Number.isSafeInteger(value) || value < 1 || value >= Number.MAX_SAFE_INTEGER)) {
+    typeof data.document !== 'string' || !safeAssetId(data.document) || !validClock(data.clock) || !Object.hasOwn(data.clock, device) ||
+    (data.ancestors !== undefined && (!Array.isArray(data.ancestors) || data.ancestors.length > 64 || data.ancestors.some(ancestor =>
+      !ancestor || typeof ancestor.document !== 'string' || !safeAssetId(ancestor.document) || !validClock(ancestor.clock) || !covers(data.clock, ancestor.clock))))) {
     throw new Error('云同步版本记录格式无效')
   }
   return data
@@ -65,6 +71,15 @@ function advance(heads: Head[], device: string): Clock {
   }
   clock[device] = (clock[device] ?? 0) + 1
   return clock
+}
+
+function ancestry(heads: Head[]): Ancestor[] {
+  const signature = (ancestor: Ancestor) => JSON.stringify([ancestor.document, Object.entries(ancestor.clock).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)])
+  const versions = heads.flatMap(head => [{ document: head.document, clock: head.clock }, ...head.ancestors ?? []])
+  // 有界保存最近祖先；旧基线被截断时退回保留两份，不冒险套用非共同基线。
+  const age = (ancestor: Ancestor) => Object.values(ancestor.clock).reduce((total, count) => total + count, 0)
+  return [...new Map(versions.map(ancestor => [signature(ancestor), ancestor])).values()]
+    .sort((a, b) => age(b) - age(a) || (signature(a) < signature(b) ? -1 : signature(a) > signature(b) ? 1 : 0)).slice(0, 64)
 }
 
 const stateOf = (head: Pick<Head, 'space' | 'document'>) => JSON.stringify([head.space.name, head.space.icon ?? null, head.document])
@@ -97,6 +112,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
 ): Promise<SyncResult> {
   const storageKey = `motion-sync:${target}`
   const ledger = readLedger(storage, storageKey)
+  const previousHeads = Object.values(ledger.heads)
   const checkpoint = () => storage.setItem(storageKey, JSON.stringify(ledger))
   checkpoint()
   const result: SyncResult = { uploaded: 0, downloaded: 0, conflicts: [], errors: [] }
@@ -176,7 +192,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     await remote.put(`${identity}/workspaces/${document}`, bytes)
     const cloudSpace = { id: identity, name: space.name, icon: space.icon }
     const originDefault = space.id === defaultSpaceId || heads.some(head => head.originDefault)
-    const record: Head = { version: 1, space: cloudSpace, document, clock: advance(heads, ledger.device), ...(originDefault ? { originDefault: true } : {}) }
+    const record: Head = { version: 1, space: cloudSpace, document, clock: advance(heads, ledger.device), ancestors: ancestry(heads), ...(originDefault ? { originDefault: true } : {}) }
     const path = `${identity}/devices/${ledger.device}.json`
     await remote.put(path, encode(record))
     for (const [missingPath, missing] of missingHeads) {
@@ -191,20 +207,50 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     result.uploaded++
   }
 
-  async function preserve(head: Head) {
-    const suffix = await hashAsset(encode([head.space.id, stateOf(head)]))
-    const id = `conflict-${suffix.slice(0, 40)}`
-    if (removed.has(id) || remoteSpaces.has(id)) return
-    const space = localSpaces.get(id) ?? { id, icon: head.space.icon, name: `${head.space.name}（同步冲突）` }
-    const workspace = localSpaces.has(id) ? await repo.load(id) : await retrieve(head)
-    if (!localSpaces.has(id)) {
-      await repo.apply(space, workspace)
-      localSpaces.set(id, space)
-      result.downloaded++
+  async function mergeVersions(identity: string, local: LocalSpace | undefined, versions: Head[], heads: Head[], pristine = false) {
+    // 基线只参与比较，不下载其中已被后续版本移除的附件。
+    let baseline: Workspace | undefined
+    let previousDetails: string | undefined
+    const previous = ledger.synced[identity]
+    if (previous) {
+      let recorded: unknown
+      try { recorded = JSON.parse(previous) } catch { /* 损坏的本机基线按首次同步处理，不丢弃任何文档。 */ }
+      const [name, icon] = Array.isArray(recorded) ? recorded : []
+      if (typeof name === 'string') previousDetails = JSON.stringify([name, icon ?? null])
     }
-    const bytes = encode(workspace)
-    await publish(space, id, workspace, bytes, await hashAsset(bytes), [])
-    remoteSpaces.set(id, [])
+    const known = [...previousHeads, ...heads].filter(head => head.space.id === identity)
+    const localBases = previousHeads.filter(head => head.space.id === identity && stateOf(head) === previous)
+    // 本机未上传编辑继承最后已知版本；远端分叉必须共同覆盖候选祖先的时钟。
+    // 不能直接拿最后上传的本机文档作基线，它可能正是并发分叉中的一端。
+    const clocks = [...versions.map(head => head.clock), ...(local && !pristine ? localBases.map(head => head.clock) : [])]
+    if (!local || pristine || localBases.length) for (const candidate of ancestry(known)) {
+      if (!clocks.every(clock => covers(clock, candidate.clock))) continue
+      const bytes = await remote.get(`${identity}/workspaces/${candidate.document}`)
+      if (!bytes) continue
+      if (await hashAsset(bytes) !== candidate.document) throw new Error('云端页面数据校验失败')
+      baseline = readSnapshot(decode(bytes))
+      break
+    }
+    const ordered = [...versions].sort((a, b) => stateOf(a) < stateOf(b) ? -1 : stateOf(a) > stateOf(b) ? 1 : 0)
+    const branches = local && !pristine ? [local.workspace] : []
+    for (const version of ordered) branches.push(await retrieve(version))
+    const merged = mergeDocuments(branches, baseline)
+    const destination = asLocalSpace(ordered[0], identity, local?.space)
+    const candidates = [...(local && !pristine ? [local.space] : []), ...ordered.map(head => head.space)]
+    const details = (space: ProjectSpace) => JSON.stringify([space.name, space.icon ?? null])
+    const changed = candidates.filter(space => details(space) !== previousDetails)
+    // 空间名称、图标也要确定性收敛，但不为元数据冲突复制任何文档或空间。
+    const chosen = (changed.length ? changed : candidates).sort((a, b) => details(a) < details(b) ? -1 : details(a) > details(b) ? 1 : 0)[0]
+    const space = { ...destination, name: chosen.name, icon: chosen.icon }
+    if (merged.conflicts && !resolveConflicts) {
+      result.conflicts.push(space.name)
+      return
+    }
+    // 先原子安装合并结果，再提交覆盖所有已知版本的时钟；失败时本地仍保有两份文档。
+    await repo.apply(space, merged.workspace, local)
+    result.downloaded++
+    const bytes = encode(merged.workspace)
+    await publish(space, identity, merged.workspace, bytes, await hashAsset(bytes), heads)
   }
 
   for (const id of new Set([...localSpaces.keys(), ...remoteSpaces.keys(), ...[...missingHeads.values()].map(head => head.space.id)])) {
@@ -228,13 +274,9 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
       if (missing.length && (!versions.length || knownLocal.length)) {
         if (!local || pristine) throw new Error('云端同步记录已不存在，这台设备没有可恢复的本地版本')
         const competing = versions.filter(version => stateOf(version) !== state && !knownLocal.some(head => dominates(head.clock, version.clock)))
-        if (competing.length && !resolveConflicts) {
-          result.conflicts.push(local.space.name)
-          continue
-        }
         if (!restoreMissing) throw new Error('云端同步记录已不存在。点击「立即同步」可从本机重新上传')
-        for (const version of competing) await preserve(version)
-        await publish(local.space, id, local.workspace, bytes!, document!, [...heads, ...missing])
+        if (competing.length) await mergeVersions(id, local, competing, [...heads, ...missing])
+        else await publish(local.space, id, local.workspace, bytes!, document!, [...heads, ...missing])
         continue
       }
 
@@ -249,23 +291,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
       } else if (local && !pristine && (!versions.length || currentState === base && current)) {
         await publish(local.space, id, local.workspace, bytes!, document!, heads)
       } else if (versions.length) {
-        if (!resolveConflicts) {
-          result.conflicts.push(space?.name ?? versions[0].space.name)
-          continue
-        }
-        if (local && !pristine) {
-          for (const version of versions) if (stateOf(version) !== state) await preserve(version)
-          await publish(local.space, id, local.workspace, bytes!, document!, heads)
-        } else {
-          const [chosen, ...others] = versions.sort((a, b) => stateOf(a).localeCompare(stateOf(b)))
-          for (const version of others) await preserve(version)
-          const workspace = await retrieve(chosen)
-          const space = asLocalSpace(chosen, id, local?.space)
-          await repo.apply(space, workspace, local)
-          const bytes = encode(workspace)
-          await publish(space, id, workspace, bytes, await hashAsset(bytes), heads)
-          result.downloaded++
-        }
+        await mergeVersions(id, local, versions, heads, pristine)
       }
     } catch (error) {
       const message = typeof error === 'string' ? error : error instanceof Error ? error.message : '同步失败'

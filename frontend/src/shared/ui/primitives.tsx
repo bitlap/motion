@@ -1,5 +1,6 @@
 import { useTranslation } from '../i18n'
 import { useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react'
+import { useDialogMotion } from './useDialogMotion'
 import { useCompactLayout } from './useCompactLayout'
 import { isMobile } from '../../platform/runtime'
 import { X } from 'lucide-react'
@@ -10,14 +11,16 @@ export function PageGlyph({ icon, size = 16 }: { icon: PageIcon; size?: number }
   return <Icon size={size} aria-hidden="true" />
 }
 
-export function Modal({ title, close, children, wide = false, initialFocus, className = '', showClose = true, presentation, fitContent = false, onKeyDown }: {
-  title: string; close: () => void; children: ReactNode; wide?: boolean; initialFocus?: RefObject<HTMLElement | null>; className?: string
-  showClose?: boolean; presentation?: 'page' | 'sheet'; fitContent?: boolean; onKeyDown?: KeyboardEventHandler<HTMLDialogElement>
+export function Modal({ title, close, children, wide = false, initialFocus, className = '', showClose = true, presentation, fitContent = false, dismissDisabled = false, onKeyDown }: {
+  title: string; close: () => void; children: ReactNode | ((dismiss: () => void) => ReactNode); wide?: boolean; initialFocus?: RefObject<HTMLElement | null>; className?: string
+  showClose?: boolean; presentation?: 'page' | 'sheet'; fitContent?: boolean; dismissDisabled?: boolean; onKeyDown?: KeyboardEventHandler<HTMLDialogElement>
 }) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const dialog = useRef<HTMLDialogElement>(null)
   const content = useRef<HTMLElement>(null)
+  const motionKind = compact || isMobile ? (presentation ?? (wide ? 'page' : 'sheet')) : 'dialog'
+  const { closing, dismiss, requestDismiss, onAnimationEnd } = useDialogMotion(dialog, motionKind, close, { blocked: dismissDisabled })
   const backdropPress = useRef<{ x: number; y: number } | undefined>(undefined)
   function outside(event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) {
     if (event.target !== event.currentTarget) return false
@@ -33,28 +36,30 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
     target?.focus({ preventScroll: true })
     return () => element?.close()
   }, [initialFocus, compact])
-  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''} ${className} ${fitContent && (compact || isMobile) ? 'content-sheet' : ''}`} data-presentation={presentation ?? (wide ? 'page' : 'sheet')} aria-label={title} onKeyDown={onKeyDown} onKeyDownCapture={event => {
+  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''} ${className} ${fitContent && (compact || isMobile) ? 'content-sheet' : ''}`} data-presentation={presentation ?? (wide ? 'page' : 'sheet')} aria-label={title}
+    data-motion={motionKind} data-closing={closing || undefined}
+    onAnimationEnd={onAnimationEnd} onKeyDown={onKeyDown} onKeyDownCapture={event => {
     // 嵌套面板的 Escape 由最内层处理，不能先关闭外层设置窗口。
     if (event.target instanceof Element && event.target.closest('dialog') !== event.currentTarget) return
     // WebKit 搜索框可能在 dialog 收到取消事件之前消费 Escape。
     if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       event.preventDefault()
       event.stopPropagation()
-      close()
+      requestDismiss()
     }
   }} onCancel={event => {
     event.preventDefault()
-    close()
+    requestDismiss()
   }} onPointerDown={event => { backdropPress.current = outside(event) ? { x: event.clientX, y: event.clientY } : undefined }}
   onPointerCancel={() => { backdropPress.current = undefined }} onClick={event => {
     // 只响应在遮罩开始并结束的点按，避免滚动、拖选文字或点安全区域时误关闭。
     const start = backdropPress.current
     backdropPress.current = undefined
-    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8 && outside(event)) close()
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8 && outside(event)) requestDismiss()
   }}>
-    <section className="modal-content" ref={content} tabIndex={-1}>
-      <header className="modal-heading"><h2>{title}</h2>{showClose && <button className="icon-button" title={t('关闭')} onClick={close}><X size={18} /></button>}</header>
-      {children}
+    <section className="modal-content" ref={content} tabIndex={-1} inert={closing}>
+      <header className="modal-heading"><h2>{title}</h2>{showClose && <button className="icon-button" title={t('关闭')} onClick={requestDismiss} disabled={dismissDisabled || closing}><X size={18} /></button>}</header>
+      {typeof children === 'function' ? children(dismiss) : children}
     </section>
   </dialog>
 }

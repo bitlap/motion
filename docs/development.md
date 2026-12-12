@@ -80,7 +80,7 @@ npm run desktop:icloud -- --debug --bundles app
 
 新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载与应用匹配的描述文件，放到 `native/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
 
-默认开发构建及现有 CI 的临时签名不具备 iCloud 权限。正式对外分发还需完成 Apple 公证；公证不使用普通 Apple 账户密码，需配置合适的公证凭据。上线前需要用两台登录同一 Apple 账户的 Mac 验证上传、下载、离线恢复、账户退出及冲突保留。
+默认开发构建不具备 iCloud 权限。正式发布 CI 会从 Secrets 加载 Developer ID、匹配的描述文件与团队 API 密钥，生成权限并完成 Apple 公证；不使用普通 Apple 账户密码，具体配置见[发布说明](releases.md#macos-签名与公证)。上线前需要用两台登录同一 Apple 账户的 Mac 验证上传、下载、离线恢复、账户退出及冲突保留。
 
 ## 维护
 

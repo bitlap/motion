@@ -25,7 +25,7 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号，以单个 `vX.Y.Z` 标签发�
 
 ## 凭据
 
-桌面需要仓库变量 `MOTION_UPDATER_PUBLIC_KEY` 和 Secrets `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。这些签名用于安装更新的完整性验证，不等同于 Apple Developer ID、公证或 Windows 代码签名。当前 GitHub macOS 安装包使用临时签名，不具备 iCloud 权限；Windows 安装包未配置代码签名。macOS iCloud 构建要求见 [开发指南](development.md#icloud-签名)。
+桌面需要仓库变量 `MOTION_UPDATER_PUBLIC_KEY` 和 Secrets `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。这些签名用于安装更新的完整性验证，不等同于 Apple Developer ID、公证或 Windows 代码签名。macOS 正式发布另行使用 Developer ID 签名、Apple 公证与 iCloud 分发描述文件，验证 Gatekeeper 和公证票据后才收集产物；Windows 安装包未配置代码签名。macOS iCloud 构建要求见 [开发指南](development.md#icloud-签名)。
 
 iOS 使用 GitHub `ios-release` Environment，只允许 `v*` 标签进入，脚本进一步要求精确的 `vX.Y.Z` 标签。普通 PR、分支推送及手动检查不读取环境 Secrets。
 
@@ -39,6 +39,12 @@ iOS 使用 GitHub `ios-release` Environment，只允许 `v*` 标签进入，脚�
 | `ASC_PRIVATE_KEY` | 对应 `.p8` 私钥的完整 PEM 内容 |
 
 流水线从描述文件提取团队和应用标识，使用临时钥匙串及受限目录，结束时清理证书和 API 密钥。具体账号、团队、密钥值与签名资料不写入源码、公开文档或发布说明。可以复用仍有效且有权限的团队 API 密钥及分发证书，iOS 描述文件必须匹配 Motion 的 Bundle ID 和 iCloud 容器；macOS Developer ID 描述文件不能用于 iOS。
+
+## macOS 签名与公证
+
+`macos-release` 环境保存 `MACOS_DEVELOPER_ID_CERTIFICATE_BASE64`（包含私钥的 Developer ID Application P12）、`MACOS_CERTIFICATE_PASSWORD`、`MACOS_PROVISIONING_PROFILE_BASE64`（匹配应用与 iCloud 的 Developer ID 描述文件），以及团队 API 凭据 `ASC_KEY_ID`、`ASC_ISSUER_ID`、`ASC_PRIVATE_KEY`。可以复用 iOS 上传使用的团队 API 密钥，不能用 Apple Distribution 证书替代 Developer ID Application。
+
+流水线验证描述文件有效期、应用与容器、分发范围和证书指纹，创建临时钥匙串，并从描述文件生成带团队信息的临时权限文件；账号与团队具体值不写入公开文档或发布配置。Tauri 使用同一份应用包完成签名、公证与装订，随后运行 `codesign --verify`、`stapler validate`、`spctl --assess`。任一步骤失败就停止发布，不退回临时签名；任务结束后清理证书、描述文件与 API 私钥。
 
 ## 发布步骤
 

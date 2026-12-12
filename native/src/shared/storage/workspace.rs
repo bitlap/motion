@@ -77,7 +77,7 @@ pub(crate) fn save_spaces(
 }
 
 #[tauri::command]
-pub(crate) fn delete_empty_space(
+pub(crate) fn delete_project_space(
     app: AppHandle,
     space_id: String,
     previous: Option<String>,
@@ -92,7 +92,7 @@ pub(crate) fn delete_empty_space(
     recover_workspace_move(&root)?;
     let catalog = root.join("spaces.json");
     let path = workspace_path(&root, Some(&space_id))?;
-    // 前端已检查快照；提交删除前再次比较目录和工作区，防止覆盖并发修改。
+    // 整体删除本地空间；提交前再次比较目录和工作区，防止确认后误删并发新增的内容。
     if load_document(catalog.clone())? != previous
         || load_document(path.clone())?.as_deref() != Some(workspace.as_str())
     {

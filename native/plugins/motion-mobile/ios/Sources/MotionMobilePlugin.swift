@@ -79,24 +79,17 @@ final class MotionMobilePlugin: Plugin {
             guard !self.presenting, let host = self.manager.viewController else {
                 invoke.reject("请先关闭当前系统面板"); return
             }
+            // 先收起键盘，让系统按完整窗口计算分享面板，避免沿用编辑时的可视区域。
+            self.webview?.endEditing(true)
             self.presenting = true
             let sheet = UIActivityViewController(activityItems: [URL(fileURLWithPath: args.path)], applicationActivities: nil)
-            // iPhone 使用系统底部面板，仅为 iPad 配置浮层锚点。
-            sheet.modalPresentationStyle = UIDevice.current.userInterfaceIdiom == .pad ? .popover : .pageSheet
+            // iPhone 使用完整模态容器，不再给系统分享控制器套用自定义半屏高度。
+            // 让系统管理内部布局，避免外部 detents 配置干扰分享内容的尺寸计算。
+            sheet.modalPresentationStyle = UIDevice.current.userInterfaceIdiom == .pad ? .popover : .fullScreen
             if UIDevice.current.userInterfaceIdiom == .pad, let popover = sheet.popoverPresentationController {
                 popover.sourceView = host.view
                 popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
                 popover.permittedArrowDirections = []
-            } else if #available(iOS 15.0, *), let presentation = sheet.sheetPresentationController {
-                // 导出默认展开，避免分享入口与“存储到文件”被收进过矮的初始面板。
-                // 保留中等高度，用户仍可按系统交互下拉收起。
-                presentation.detents = [.medium(), .large()]
-                presentation.selectedDetentIdentifier = .large
-                presentation.prefersGrabberVisible = true
-                // 横屏仍贴底，宽度跟随容器安全区，避免按分享内容的首选尺寸缩成窄卡片。
-                // 竖屏使用系统自适应宽度，旋转后由 UIKit 重新布局，不固定屏幕像素值。
-                presentation.prefersEdgeAttachedInCompactHeight = true
-                presentation.widthFollowsPreferredContentSizeWhenEdgeAttached = false
             }
             sheet.completionWithItemsHandler = { _, completed, _, error in
                 self.presenting = false

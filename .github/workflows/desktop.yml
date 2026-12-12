@@ -28,7 +28,8 @@ jobs:
   build:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ inputs.release_tag != '' && matrix.platform != 'windows-x64' && 60 || 35 }}
+    environment: ${{ inputs.release_tag != '' && matrix.platform != 'windows-x64' && 'macos-release' || 'desktop-ci' }}
     env:
       RUST_TARGET: ${{ matrix.target || '' }}
       BUNDLE_DIR: ${{ matrix.target && format('native/target/{0}/release/bundle', matrix.target) || 'native/target/release/bundle' }}
@@ -37,14 +38,14 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            # 使用 Intel runner 交叉构建，避免发布依赖原生 ARM64 runner 的可用性。
-            runner: macos-15-intel
+            # 使用与 iOS 一致的 Intel runner 交叉构建，避免依赖原生 ARM64 runner。
+            runner: macos-26-intel
             target: aarch64-apple-darwin
             arch: arm64
             bundle: dmg
             extension: dmg
           - platform: macos-x64
-            runner: macos-15-intel
+            runner: macos-26-intel
             arch: x86_64
             bundle: dmg
             extension: dmg
@@ -101,6 +102,16 @@ jobs:
         if: env.RELEASE_TAG != ''
         shell: bash
         run: node scripts/check-release.mjs desktop
+      - name: 配置 Developer ID、iCloud 与 Apple 公证
+        if: env.RELEASE_TAG != '' && runner.os == 'macOS'
+        env:
+          MACOS_DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node scripts/macos-signing.mjs setup
       - name: Build installer
         if: env.RELEASE_TAG != ''
         shell: bash
@@ -115,8 +126,8 @@ jobs:
             echo "::error::Configure MOTION_UPDATER_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY before publishing an update."
             exit 1
           fi
-          updater_config=$(node -e 'console.log(JSON.stringify({
-            bundle: { createUpdaterArtifacts: true },
+          updater_config=$(node -e 'const signing = process.env.MOTION_MACOS_RELEASE_CONFIG ? JSON.parse(require("node:fs").readFileSync(process.env.MOTION_MACOS_RELEASE_CONFIG, "utf8")) : {}; console.log(JSON.stringify({
+            ...signing, bundle: { ...signing.bundle, createUpdaterArtifacts: true },
             plugins: { updater: { pubkey: process.env.MOTION_UPDATER_PUBLIC_KEY.trim() } },
           }))')
           args=(--config "$updater_config")
@@ -124,8 +135,10 @@ jobs:
             args+=(--target "$RUST_TARGET")
           fi
           if [[ "$RUNNER_OS" == macOS ]]; then
-            APPLE_SIGNING_IDENTITY=- npm run desktop -- build --bundles app,dmg "${args[@]}"
+            npm run desktop -- build --bundles app,dmg "${args[@]}"
             codesign --verify --deep --strict "$BUNDLE_DIR/macos/Motion.app"
+            xcrun stapler validate "$BUNDLE_DIR/macos/Motion.app"
+            spctl --assess --type execute --verbose=2 "$BUNDLE_DIR/macos/Motion.app"
             actual_arch=$(lipo -archs "$BUNDLE_DIR/macos/Motion.app/Contents/MacOS/motion")
             if [[ "$actual_arch" != "$APP_ARCH" ]]; then
               echo "Expected macOS architecture $APP_ARCH, found $actual_arch."
@@ -168,3 +181,6 @@ jobs:
           path: release/
           if-no-files-found: error
           compression-level: 0
+      - name: 清理 macOS 临时签名与公证资料
+        if: always() && env.RELEASE_TAG != '' && runner.os == 'macOS'
+        run: node scripts/macos-signing.mjs cleanup

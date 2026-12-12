@@ -43,7 +43,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
     } finally { setMoving(false) }
   }
 
-  return <Modal presentation="sheet" fitContent title={t('设置')} close={() => { if (!blocked) close() }} initialFocus={selectedItem} className="settings-dialog">
+  return <Modal presentation="sheet" fitContent title={t('设置')} dismissDisabled={blocked} close={close} initialFocus={selectedItem} className="settings-dialog">
     <nav className="settings-nav" aria-label={t('设置导航')} onKeyDown={event => {
       if (blocked || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
       const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]

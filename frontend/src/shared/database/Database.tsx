@@ -53,16 +53,16 @@ function FieldForm({ field, close, commit }: { field?: Field; close: () => void;
       options: Array.from(new Set(options.split('\n').map(value => value.trim()).filter(Boolean))),
     } : {}) })
   }
-  return <Modal title={field ? t('编辑字段') : t('添加字段')} close={close}>
+  return <Modal title={field ? t('编辑字段') : t('添加字段')} close={close}>{dismiss => <>
     <form className="form-stack" onSubmit={save}>
       <label>{t('字段名')}<input autoFocus required value={name} onChange={event => setName(event.target.value)} placeholder={t('例如：优先级')} /></label>
       <label>{t('字段类型')}<select value={kind} onChange={event => setKind(event.target.value as FieldKind)} disabled={!!field}>
         {fieldKinds.map(item => <option key={item.value} value={item.value}>{t(item.label)}</option>)}
       </select></label>
       {kind === 'select' && <label>{t('选项，每行一个')}<textarea value={options} onChange={event => setOptions(event.target.value)} rows={4} /></label>}
-      <div className="modal-actions"><button type="button" className="soft-button" onClick={close}>{t('取消')}</button><button className="primary" type="submit">{t('保存字段')}</button></div>
+      <div className="modal-actions"><button type="button" className="soft-button" onClick={dismiss}>{t('取消')}</button><button className="primary" type="submit">{t('保存字段')}</button></div>
     </form>
-  </Modal>
+  </>}</Modal>
 }
 
 export function DatabaseView({ database, pages, update, open, add, rename, settings = database, updateSettings }: DatabaseProps) {
