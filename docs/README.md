@@ -1,16 +1,16 @@
-# Motion documentation
+# Motion 文档
 
-[Project overview](../README.md) · [简体中文](../README.zh-CN.md)
+[项目首页](../README.md) · [English](../README.en.md)
 
-The guides below are currently written in Chinese. Start with usage for the application, or development for source builds.
+使用应用可从“使用与备份”开始；从源码构建请阅读“开发与架构”或“iOS 开发”。
 
-| Guide | Contents |
+| 指南 | 内容 |
 | --- | --- |
-| [Usage](usage.md) | Editing, import, export, backups, and updates |
-| [Cloud sync](sync.md) | iCloud, COS / S3 configuration, and sync behavior |
-| [Development](development.md) | Setup, shared / platform code, backend constraints, and desktop iCloud signing |
-| [iOS](ios.md) | Native capabilities, small-screen behavior, builds, and device verification |
-| [Releases](releases.md) | Independent desktop / iOS versions, CI, signing, and distribution |
-| [Contributing](../CONTRIBUTING.md) | Code comments, documentation, checks, and pull requests |
+| [使用与备份](usage.md) | 编辑、导入、导出、备份与更新 |
+| [云同步](sync.md) | iCloud、COS / S3 配置与同步行为 |
+| [开发与架构](development.md) | 环境配置、共享与平台代码、后端约束及桌面 iCloud 签名 |
+| [iOS 开发](ios.md) | 原生能力、小屏适配、构建与真机验证 |
+| [独立发布](releases.md) | 桌面与 iOS 的独立版本、CI、签名及分发 |
+| [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
-Dated verification results are kept separately: [iOS, 2026-12-12](validation/ios-2026-12-12.md).
+带日期的验证记录单独保存：[iOS，2026-12-12](validation/ios-2026-12-12.md)。

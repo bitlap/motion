@@ -1,40 +1,55 @@
-<p align="center"><img src="./logo.png" width="96" height="96" alt="Motion logo"></p>
+<p align="center"><img src="./logo.png" width="96" height="96" alt="Motion 图标"></p>
 <h1 align="center">Motion</h1>
-<p align="center">An open-source, local-first knowledge workspace</p>
-<p align="center"><a href="./README.zh-CN.md">简体中文</a> · <a href="https://github.com/bitlap/motion/releases/latest">Download</a> · <a href="./docs/README.md">Documentation</a></p>
+<p align="center">本地优先的开源知识工作台</p>
+<p align="center"><a href="./README.en.md">English</a> · <a href="https://github.com/bitlap/motion/releases/latest">下载</a> · <a href="./docs/README.md">文档</a></p>
+<p align="center">
+  <a href="https://github.com/bitlap/motion/actions/workflows/desktop.yml"><img src="https://github.com/bitlap/motion/actions/workflows/desktop.yml/badge.svg?branch=master" alt="桌面持续集成"></a>
+  <a href="https://github.com/bitlap/motion/actions/workflows/ios.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ios.yml/badge.svg?branch=master" alt="iOS 持续集成"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
+</p>
 
-Motion brings documents, databases, and whiteboards into one workspace. Your library stays on your device, with optional iCloud, Tencent Cloud COS, or S3-compatible sync.
+Motion 将文档、数据库与画板放在同一工作台。资料保存在本机，可按需使用 iCloud、腾讯云 COS 或 S3 兼容存储同步。
 
-## Download
+## 下载
 
-| Platform | Availability |
+| 平台 | 安装方式 |
 | --- | --- |
-| macOS · Apple silicon | [Latest release](https://github.com/bitlap/motion/releases/latest) — `macos-arm64.dmg` |
-| macOS · Intel | [Latest release](https://github.com/bitlap/motion/releases/latest) — `macos-x64.dmg` |
-| Windows · x64 | [Latest release](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
-| iPhone / iPad · iOS 16.4+ | [Build from source](./docs/ios.md); no public TestFlight or App Store link yet |
+| macOS · Apple Silicon | [最新发布](https://github.com/bitlap/motion/releases/latest) — `macos-arm64.dmg` |
+| macOS · Intel | [最新发布](https://github.com/bitlap/motion/releases/latest) — `macos-x64.dmg` |
+| Windows · x64 | [最新发布](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
+| iPhone / iPad · iOS 16.4+ | [从源码构建](./docs/ios.md)，暂无公开 TestFlight 或 App Store 入口 |
 
-Desktop and iOS have separate versions and release channels. Desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
+桌面和 iOS 使用独立版本及发布渠道。桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
 
-## Features
+## 功能
 
-- Block editor with Markdown shortcuts, code highlighting, columns, and page outlines.
-- Databases with table, board, and calendar views.
-- Whiteboards with shapes, sticky notes, images, drawing, and connectors.
-- Workspaces, page trees, tabs, search, and page history.
-- Notion and Feishu import, Markdown / PDF export, and ZIP backups.
-- Optional cloud sync: iCloud on signed macOS / iOS apps; COS / S3 on native apps.
-- English and Simplified Chinese interfaces, with light and dark themes.
+- 块编辑器：Markdown 快捷输入、代码高亮、分栏和页面大纲。
+- 数据库：表格、看板与日历视图。
+- 画板：图形、便签、图片、手绘和连线。
+- 项目空间、页面树、标签页、搜索与页面历史。
+- Notion 和飞书导入、Markdown / PDF 导出、ZIP 备份。
+- 可选云同步：已签名 macOS / iOS 应用支持 iCloud，原生应用支持 COS / S3。
+- 简体中文与英文界面，浅色与深色主题。
 
-## Screenshots
+## 界面预览
 
-| Light | Dark |
+**桌面 · macOS**
+
+| 浅色 | 深色 |
 | --- | --- |
-| [![Motion in light mode on macOS](./docs/images/motion-light.png)](./docs/images/motion-light.png) | [![Motion in dark mode on macOS](./docs/images/motion-dark.png)](./docs/images/motion-dark.png) |
+| [![macOS 浅色工作区](./docs/images/motion-light.png)](./docs/images/motion-light.png) | [![macOS 深色工作区](./docs/images/motion-dark.png)](./docs/images/motion-dark.png) |
 
-## Quick start
+**移动端 · iOS**
 
-Install Node.js 24, npm, Rust stable, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+以下为真实 iPhone 模拟器界面，使用演示资料；[截图清单](./docs/images/ios/manifest.json)记录采集日期与原始尺寸。
+
+| 文档编辑 | 数据库看板 | 画板编辑 |
+| --- | --- | --- |
+| [<img src="./docs/images/ios/iphone-document.png" width="220" alt="iOS 文档编辑">](./docs/images/ios/iphone-document.png) | [<img src="./docs/images/ios/iphone-database.png" width="220" alt="iOS 数据库看板">](./docs/images/ios/iphone-database.png) | [<img src="./docs/images/ios/iphone-whiteboard.png" width="220" alt="iOS 画板编辑">](./docs/images/ios/iphone-whiteboard.png) |
+
+## 快速开始
+
+安装 Node.js 24、npm、Rust stable 和 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)。
 
 ```sh
 git clone https://github.com/bitlap/motion.git
@@ -43,22 +58,20 @@ npm ci
 npm run desktop -- dev
 ```
 
-For a browser preview, run `npm run dev`. For iPhone and iPad, follow the [iOS guide](./docs/ios.md).
+浏览器预览使用 `npm run dev`。iPhone 与 iPad 的构建步骤见 [iOS 指南](./docs/ios.md)。
 
-## Documentation
+## 文档
 
-Detailed guides are currently written in Chinese.
+- [使用与备份](./docs/usage.md)
+- [云同步](./docs/sync.md)
+- [开发与架构](./docs/development.md)
+- [iOS 开发](./docs/ios.md)
+- [桌面与 iOS 独立发布](./docs/releases.md)
 
-- [Usage and backups](./docs/usage.md)
-- [Cloud sync](./docs/sync.md)
-- [Development and architecture](./docs/development.md)
-- [iOS development](./docs/ios.md)
-- [Independent desktop and iOS releases](./docs/releases.md)
+## 参与贡献
 
-## Contributing
+欢迎提交问题和 PR。开发检查、中文注释及 PR 约定见[贡献指南](./CONTRIBUTING.md)。项目由 [bitlap](https://github.com/bitlap) 与[开源贡献者](https://github.com/bitlap/motion/graphs/contributors)维护。
 
-Bug reports and pull requests are welcome. Read the [contribution guide](./CONTRIBUTING.md) for development checks, Chinese code comments, and PR conventions. Maintained by [bitlap](https://github.com/bitlap) and [contributors](https://github.com/bitlap/motion/graphs/contributors).
+## 许可证
 
-## License
-
-[GNU General Public License v3.0](./LICENSE), SPDX: `GPL-3.0-only`. The app's About page includes the full license and third-party notices.
+[GNU General Public License v3.0](./LICENSE)，SPDX：`GPL-3.0-only`。应用的关于页提供完整许可证及第三方许可说明。

@@ -1,0 +1,25 @@
+{
+  "capturedOn": "2026-12-12",
+  "platform": "iOS 模拟器",
+  "content": "真实应用界面与演示资料；保留原始截图，未合成或重绘。",
+  "images": [
+    {
+      "file": "iphone-document.png",
+      "title": "文档编辑",
+      "width": 1206,
+      "height": 2622
+    },
+    {
+      "file": "iphone-database.png",
+      "title": "数据库看板",
+      "width": 1206,
+      "height": 2622
+    },
+    {
+      "file": "iphone-whiteboard.png",
+      "title": "画板编辑",
+      "width": 1206,
+      "height": 2622
+    }
+  ]
+}
