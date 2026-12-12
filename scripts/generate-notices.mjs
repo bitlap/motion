@@ -35,7 +35,7 @@ async function npmPackage(name, parent) {
   }
 }
 for (const name of Object.keys(root.dependencies)) await npmPackage(name, resolve('.'))
-const metadata = JSON.parse(execFileSync('rustup', ['run', 'stable', 'cargo', 'metadata', '--format-version', '1', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--filter-platform', 'x86_64-apple-ios'], { maxBuffer: 32 * 1024 * 1024 }).toString())
+const metadata = JSON.parse(execFileSync('rustup', ['run', 'stable', 'cargo', 'metadata', '--format-version', '1', '--locked', '--manifest-path', 'native/Cargo.toml', '--filter-platform', 'x86_64-apple-ios'], { maxBuffer: 32 * 1024 * 1024 }).toString())
 const upstream = new Map()
 async function rustTexts(pkg) {
   const directory = dirname(pkg.manifest_path)
@@ -68,6 +68,6 @@ for (const pkg of metadata.packages) {
 }
 const missing = [...records.values()].filter(item => !item.texts.length)
 if (missing.length) throw new Error(`缺少许可原文：${missing.map(item => item.name).join(', ')}`)
-await mkdir('src/shared/generated', { recursive: true })
-await writeFile('src/shared/generated/open-source.json', JSON.stringify([...records.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version)), null, 2) + '\n')
+await mkdir('frontend/src/shared/generated', { recursive: true })
+await writeFile('frontend/src/shared/generated/open-source.json', JSON.stringify([...records.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version)), null, 2) + '\n')
 console.log(`已生成 ${records.size} 项依赖的许可声明。`)

@@ -48,9 +48,9 @@ jobs:
       - name: 构建模拟器应用及真机 Rust 后端
         run: |
           npm run ios:build -- --simulator
-          cargo check --locked --lib --target aarch64-apple-ios --manifest-path src-tauri/Cargo.toml
+          cargo check --locked --lib --target aarch64-apple-ios --manifest-path native/Cargo.toml
       - name: 打包模拟器应用
-        run: ditto -c -k --sequesterRsrc --keepParent src-tauri/target/ios/Build/Products/Debug-iphonesimulator/Motion.app Motion-ios-simulator.zip
+        run: ditto -c -k --sequesterRsrc --keepParent native/target/ios/Build/Products/Debug-iphonesimulator/Motion.app Motion-ios-simulator.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-simulator
@@ -95,9 +95,9 @@ jobs:
       - name: 归档及导出 App Store Connect IPA
         run: |
           npm run ios:archive
-          xcodebuild -exportArchive -archivePath src-tauri/target/ios/Motion.xcarchive -exportOptionsPlist "$RUNNER_TEMP/motion-ios-export.plist" -exportPath src-tauri/target/ios/export
+          xcodebuild -exportArchive -archivePath native/target/ios/Motion.xcarchive -exportOptionsPlist "$RUNNER_TEMP/motion-ios-export.plist" -exportPath native/target/ios/export
           mkdir release
-          cp src-tauri/target/ios/export/Motion.ipa "release/motion-${RELEASE_TAG#ios-v}-ios.ipa"
+          cp native/target/ios/export/Motion.ipa "release/motion-${RELEASE_TAG#ios-v}-ios.ipa"
           cd release
           shasum -a 256 ./*.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

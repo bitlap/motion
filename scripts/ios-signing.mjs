@@ -35,7 +35,7 @@ writeFileSync(decoded, run('security', ['cms', '-D', '-i', profile], true), { mo
 const details = JSON.parse(run('python3', ['-c', 'import json,plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); print(json.dumps({k:d.get(k) for k in ["TeamIdentifier","UUID","Entitlements","ProvisionedDevices","ProvisionsAllDevices"]}))', decoded], true))
 const team = details.TeamIdentifier?.[0]
 const uuid = details.UUID
-const bundle = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).identifier
+const bundle = JSON.parse(readFileSync('native/tauri.conf.json', 'utf8')).identifier
 const entitlements = details.Entitlements ?? {}
 if (!/^[A-Z0-9]{10}$/.test(team ?? '') || !/^[A-F0-9-]+$/i.test(uuid ?? '') ||
   entitlements['application-identifier'] !== `${team}.${bundle}` || details.ProvisionedDevices || details.ProvisionsAllDevices || entitlements['get-task-allow']) {

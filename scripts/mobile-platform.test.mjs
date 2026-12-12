@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 
 async function platform(target, native, navigatorPlatform) {
   const result = await build({
-    entryPoints: ['src/platform/runtime.ts'], bundle: true, write: false, format: 'esm', platform: 'node',
+    entryPoints: ['frontend/src/platform/runtime.ts'], bundle: true, write: false, format: 'esm', platform: 'node',
     define: { 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify(target), 'navigator.platform': JSON.stringify(navigatorPlatform) },
     plugins: [{ name: 'runtime', setup(build) {
       build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, () => ({ path: 'core', namespace: 'fixture' }))
@@ -44,8 +44,8 @@ test('浏览器即使使用 Mac 或 iPhone 标识，也不启用原生能力', a
 
 test('iOS 工程只申请移动能力，保留独立的桌面权限', async () => {
   const { readFile } = await import('node:fs/promises')
-  const desktop = JSON.parse(await readFile('src-tauri/capabilities/default.json', 'utf8'))
-  const mobile = JSON.parse(await readFile('src-tauri/capabilities/ios.json', 'utf8'))
+  const desktop = JSON.parse(await readFile('native/capabilities/default.json', 'utf8'))
+  const mobile = JSON.parse(await readFile('native/capabilities/ios.json', 'utf8'))
   assert.ok(!desktop.platforms.includes('iOS'))
   assert.deepEqual(mobile.platforms, ['iOS'])
   assert.ok(!mobile.permissions.some(item => /start-dragging|destroy|fs:allow-write-file/.test(item)))
@@ -55,7 +55,7 @@ test('iOS 工程只申请移动能力，保留独立的桌面权限', async () =
 })
 
 test('画板双指缩放保持内容锚点，双指平移不改变比例，并限制缩放范围', async () => {
-  const result = await build({ entryPoints: ['src/shared/editor/board/touch-viewport.ts'], bundle: true, write: false, format: 'esm', platform: 'node' })
+  const result = await build({ entryPoints: ['frontend/src/shared/editor/board/touch-viewport.ts'], bundle: true, write: false, format: 'esm', platform: 'node' })
   const { pinchViewport } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
   const view = { x: 20, y: 30, scale: 1 }
   const start = [{ x: 0, y: 0 }, { x: 100, y: 0 }]

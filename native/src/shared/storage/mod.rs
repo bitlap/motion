@@ -1,0 +1,9 @@
+//! 本地资料库、工作区与文件持久化。共享写锁保证移动和保存操作串行执行。
+mod files;
+pub(crate) mod local;
+pub(crate) mod workspace;
+mod workspace_store;
+
+use std::sync::Mutex;
+// 这是进程内业务写锁；跨进程排他由 local 模块持有的配置文件锁负责。
+static SAVE_LOCK: Mutex<()> = Mutex::new(());

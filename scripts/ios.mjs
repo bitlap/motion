@@ -19,27 +19,27 @@ function run(command, parameters, env = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 function initialize() {
-  mkdirSync('src-tauri/gen/apple', { recursive: true })
-  if (!existsSync('src-tauri/ios/Assets.xcassets/AppIcon.appiconset')) {
-    run('node_modules/.bin/tauri', ['icon', 'src-tauri/icons/icon.png', '--output', 'src-tauri/gen/ios-icons', '--ios-color', '#20263d'])
-    run('ditto', ['src-tauri/gen/ios-icons/ios', 'src-tauri/ios/Assets.xcassets/AppIcon.appiconset'])
+  mkdirSync('native/gen/apple', { recursive: true })
+  if (!existsSync('native/ios/Assets.xcassets/AppIcon.appiconset')) {
+    run('node_modules/.bin/tauri', ['icon', 'native/icons/icon.png', '--output', 'native/gen/ios-icons', '--ios-color', '#20263d'])
+    run('ditto', ['native/gen/ios-icons/ios', 'native/ios/Assets.xcassets/AppIcon.appiconset'])
   }
-  run('ditto', ['src-tauri/ios/Assets.xcassets', 'src-tauri/gen/apple/Assets.xcassets'])
-  run('xcodegen', ['generate', '--spec', 'src-tauri/ios/project.yml', '--project', 'src-tauri/gen/apple'])
+  run('ditto', ['native/ios/Assets.xcassets', 'native/gen/apple/Assets.xcassets'])
+  run('xcodegen', ['generate', '--spec', 'native/ios/project.yml', '--project', 'native/gen/apple'])
   // XcodeGen 负责系统字段，应用补充元数据只维护一份 plist。
-  run('ditto', ['src-tauri/ios/Info.plist', 'src-tauri/gen/apple/Motion-Info.plist'])
+  run('ditto', ['native/ios/Info.plist', 'native/gen/apple/Motion-Info.plist'])
   const build = process.env.MOTION_BUILD_NUMBER ?? '1'
   if (!/^\d+(\.\d+){0,2}$/.test(build)) throw new Error('MOTION_BUILD_NUMBER 必须为数字构建版本。')
-  run('/usr/libexec/PlistBuddy', ['-c', `Set :CFBundleVersion ${build}`, 'src-tauri/gen/apple/Motion-Info.plist'])
-  const version = JSON.parse(readFileSync('src-tauri/tauri.ios.conf.json', 'utf8')).version
-  run('/usr/libexec/PlistBuddy', ['-c', `Set :CFBundleShortVersionString ${version}`, 'src-tauri/gen/apple/Motion-Info.plist'])
+  run('/usr/libexec/PlistBuddy', ['-c', `Set :CFBundleVersion ${build}`, 'native/gen/apple/Motion-Info.plist'])
+  const version = JSON.parse(readFileSync('native/tauri.ios.conf.json', 'utf8')).version
+  run('/usr/libexec/PlistBuddy', ['-c', `Set :CFBundleShortVersionString ${version}`, 'native/gen/apple/Motion-Info.plist'])
 }
 initialize()
 if (action === 'init') process.exit(0)
 run('npm', ['run', 'build:ios'], { TAURI_ENV_PLATFORM: 'ios' })
-const parameters = ['-project', 'src-tauri/gen/apple/motion.xcodeproj', '-scheme', 'motion_iOS', '-configuration', debug ? 'Debug' : 'Release', '-sdk', simulator ? 'iphonesimulator' : 'iphoneos', '-destination', simulator ? (device ? `id=${device}` : 'generic/platform=iOS Simulator') : 'generic/platform=iOS', '-derivedDataPath', 'src-tauri/target/ios', action === 'test' ? 'test' : action === 'archive' ? 'archive' : 'build']
-if (action === 'archive') parameters.push('-archivePath', resolve('src-tauri/target/ios/Motion.xcarchive'))
-if (action === 'test') parameters.push('-resultBundlePath', `src-tauri/target/ios/TestResults-${Date.now()}.xcresult`, '-parallel-testing-enabled', 'NO')
+const parameters = ['-project', 'native/gen/apple/motion.xcodeproj', '-scheme', 'motion_iOS', '-configuration', debug ? 'Debug' : 'Release', '-sdk', simulator ? 'iphonesimulator' : 'iphoneos', '-destination', simulator ? (device ? `id=${device}` : 'generic/platform=iOS Simulator') : 'generic/platform=iOS', '-derivedDataPath', 'native/target/ios', action === 'test' ? 'test' : action === 'archive' ? 'archive' : 'build']
+if (action === 'archive') parameters.push('-archivePath', resolve('native/target/ios/Motion.xcarchive'))
+if (action === 'test') parameters.push('-resultBundlePath', `native/target/ios/TestResults-${Date.now()}.xcresult`, '-parallel-testing-enabled', 'NO')
 if (noSign) parameters.push('CODE_SIGNING_ALLOWED=NO')
 else {
   parameters.push(`DEVELOPMENT_TEAM=${team}`)
@@ -48,8 +48,8 @@ else {
 }
 if (simulator) parameters.push(`ARCHS=${process.arch === 'x64' ? 'x86_64' : 'arm64'}`, 'ONLY_ACTIVE_ARCH=YES')
 run('xcodebuild', parameters)
-if (action === 'archive') { console.log('归档已生成：src-tauri/target/ios/Motion.xcarchive'); process.exit(0) }
-const app = resolve(`src-tauri/target/ios/Build/Products/${debug ? 'Debug' : 'Release'}-${simulator ? 'iphonesimulator' : 'iphoneos'}/Motion.app`)
+if (action === 'archive') { console.log('归档已生成：native/target/ios/Motion.xcarchive'); process.exit(0) }
+const app = resolve(`native/target/ios/Build/Products/${debug ? 'Debug' : 'Release'}-${simulator ? 'iphonesimulator' : 'iphoneos'}/Motion.app`)
 console.log(`应用已构建：${app}`)
 if (action === 'run') {
   const target = device ?? 'booted'

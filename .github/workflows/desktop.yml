@@ -30,13 +30,13 @@ jobs:
     timeout-minutes: 35
     env:
       RUST_TARGET: ${{ matrix.target || '' }}
-      BUNDLE_DIR: ${{ matrix.target && format('src-tauri/target/{0}/release/bundle', matrix.target) || 'src-tauri/target/release/bundle' }}
+      BUNDLE_DIR: ${{ matrix.target && format('native/target/{0}/release/bundle', matrix.target) || 'native/target/release/bundle' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-arm64
-            # Use the Intel pool so releases do not depend on native arm64 runner availability.
+            # 使用 Intel runner 交叉构建，避免发布依赖原生 ARM64 runner 的可用性。
             runner: macos-15-intel
             target: aarch64-apple-darwin
             arch: arm64
@@ -74,9 +74,9 @@ jobs:
         run: |
           npm run build
           if [[ -n "$RUST_TARGET" ]]; then
-            cargo check --locked --target "$RUST_TARGET" --manifest-path src-tauri/Cargo.toml
+            cargo check --locked --target "$RUST_TARGET" --manifest-path native/Cargo.toml
           else
-            cargo test --locked --manifest-path src-tauri/Cargo.toml
+            cargo test --locked --manifest-path native/Cargo.toml
           fi
       - name: Check the release version
         if: env.RELEASE_TAG != ''

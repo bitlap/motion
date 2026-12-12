@@ -5,7 +5,7 @@ import { build } from 'esbuild'
 
 // 打包实际同步适配器，仅替换原生 IPC 和本地二进制数据辅助函数。
 const bundled = await build({
-  entryPoints: ['src/shared/sync/objectStorage.ts'], bundle: true, write: false, format: 'esm', platform: 'node', define: { 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify('macos') },
+  entryPoints: ['frontend/src/shared/sync/objectStorage.ts'], bundle: true, write: false, format: 'esm', platform: 'node', define: { 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify('macos') },
   plugins: [{ name: 'native-fixture', setup(build) {
     build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, () => ({ path: 'ipc', namespace: 'fixture' }))
     build.onResolve({ filter: /data\/storage$/ }, () => ({ path: 'blob', namespace: 'fixture' }))
@@ -113,11 +113,11 @@ test('兼容序列化二进制响应，并按账户隔离同步记录', async ()
 
 test('Bundle ID、原生容器、权限和构建配置保持一致', async () => {
   const [config, signing, entitlements, info, native, ignore] = await Promise.all([
-    readFile('src-tauri/tauri.conf.json', 'utf8').then(JSON.parse),
-    readFile('src-tauri/tauri.icloud.conf.json', 'utf8').then(JSON.parse),
-    readFile('src-tauri/Entitlements.icloud.plist', 'utf8'),
-    readFile('src-tauri/Info.icloud.plist', 'utf8'),
-    readFile('src-tauri/src/platform/apple/icloud.rs', 'utf8'),
+    readFile('native/tauri.conf.json', 'utf8').then(JSON.parse),
+    readFile('native/tauri.icloud.conf.json', 'utf8').then(JSON.parse),
+    readFile('native/Entitlements.icloud.plist', 'utf8'),
+    readFile('native/Info.icloud.plist', 'utf8'),
+    readFile('native/src/platform/apple/icloud.rs', 'utf8'),
     readFile('.gitignore', 'utf8'),
   ])
   const container = `iCloud.${config.identifier}`
@@ -136,5 +136,5 @@ test('Bundle ID、原生容器、权限和构建配置保持一致', async () =>
   assert.ok(info.includes(`<key>${container}</key>`))
   assert.ok(native.includes(`const CONTAINER: &str = "${container}"`))
   assert.equal(signing.bundle.macOS.files['embedded.provisionprofile'], '.signing/Motion.provisionprofile')
-  assert.ok(ignore.split(/\r?\n/).includes('src-tauri/.signing/'))
+  assert.ok(ignore.split(/\r?\n/).includes('native/.signing/'))
 })

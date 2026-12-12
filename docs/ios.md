@@ -14,7 +14,7 @@ Motion 的 iOS 版使用 Tauri、React 和 Rust，最低支持 iOS 16.4，覆盖
 | COS / S3 | 共用 Rust 网络实现；凭据保持当前进程内有效 |
 | 关闭前保存 | 编辑时自动保存，失活时提交待写入内容，并申请短时后台收尾 |
 | 自动同步 | 启动、网络恢复、前台定时检查及回到前台时检查；不承诺无限后台执行 |
-| 检查更新 | 通过 TestFlight 或 App Store 分发；不注册桌面安装器更新 |
+| 检查更新 | 使用 TestFlight / App Store 渠道（尚未公开）；不注册桌面安装器更新 |
 | 关于与许可 | 设置 → 关于 Motion；含版本、作者、源代码、反馈、隐私、帮助、完整 GPL 与第三方许可 |
 
 原生构建显式使用 Rust stable 对应的编译器，避免 Xcode 或 Homebrew 的 PATH 改写让编译器与已安装目标不一致。
@@ -35,7 +35,7 @@ Motion 的 iOS 版使用 Tauri、React 和 Rust，最低支持 iOS 16.4，覆盖
 
 ```sh
 npm ci
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+rustup target add --toolchain stable aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 npm run ios:init
 npm run ios:build -- --simulator
 xcrun simctl list devices available
@@ -43,9 +43,9 @@ npm run ios:dev -- --device=SIMULATOR_UDID
 npm run ios:test -- --device=SIMULATOR_UDID
 ```
 
-iOS 独立营销版本由 `src-tauri/tauri.ios.conf.json` 的 `version` 提供，关于页、Tauri 和 Info.plist 使用同一版本；不与桌面版本绑定。
+iOS 独立营销版本由 `native/tauri.ios.conf.json` 的 `version` 提供，关于页、Tauri 和 Info.plist 使用同一版本；不与桌面版本绑定。
 
-`ios:init` 从 `src-tauri/ios/project.yml` 生成 `src-tauri/gen/apple/motion.xcodeproj`。原生插件通过 Cargo 和 Swift Package 构建，不需要 CocoaPods。`ios:build` 调用标准 `xcodebuild`，在编译阶段链接 Rust 静态库。模拟器产物位于 `src-tauri/target/ios/Build/Products/Debug-iphonesimulator/Motion.app`。开发命令使用打包后的前端资源，修改后重新执行即可。iOS 前端独立输出到 `dist-ios/`，桌面仍使用 `dist/`，避免两种构建互相覆盖。构建号可通过 `MOTION_BUILD_NUMBER` 配置。
+`ios:init` 从 `native/ios/project.yml` 生成 `native/gen/apple/motion.xcodeproj`。原生插件通过 Cargo 和 Swift Package 构建，不需要 CocoaPods。`ios:build` 调用标准 `xcodebuild`，在编译阶段链接 Rust 静态库。模拟器产物位于 `native/target/ios/Build/Products/Debug-iphonesimulator/Motion.app`。开发命令使用打包后的前端资源，修改后重新执行即可。iOS 前端独立输出到 `dist-ios/`，桌面仍使用 `dist/`，避免两种构建互相覆盖。构建号可通过 `MOTION_BUILD_NUMBER` 配置。
 
 真机构建先在本机配置 `APPLE_DEVELOPMENT_TEAM`，再执行 `npm run ios:build`。`--debug` 可生成真机调试构建，`--no-sign` 仅用于编译检查，生成的未签名应用不能直接安装到设备。`npm run ios:archive` 可生成真机归档。独立 CI、分发签名、`ios-vX.Y.Z` 标签与 IPA 发布见 [独立发布说明](releases.md)；流水线不自动上传 Apple 或提交审核。
 
@@ -57,13 +57,13 @@ iOS 独立营销版本由 `src-tauri/tauri.ios.conf.json` 的 `version` 提供�
 
 ## 应用说明与隐私
 
-使用系统文件选择器、相机或照片导入内容时，只在用户主动操作时请求相应能力。导出经过系统分享面板；临时导出文件在面板结束后清理。隐私清单位于 `src-tauri/ios/Resources/PrivacyInfo.xcprivacy`，权限用途提供中文和英文说明。
+使用系统文件选择器、相机或照片导入内容时，只在用户主动操作时请求相应能力。导出经过系统分享面板；临时导出文件在面板结束后清理。隐私清单位于 `native/ios/Resources/PrivacyInfo.xcprivacy`，权限用途提供中文和英文说明。
 
 关于页的项目许可来自根目录 `LICENSE`。第三方声明由 `npm run notices:generate` 根据安装的 npm 运行依赖和 Cargo 元数据生成，保留上游许可及版权文本；更新依赖后应重新生成并审查。GPL 授权范围和无担保条款以许可证原文为准。
 
 ## 验证
 
-- 本地与桌面回归：`npm run build`、`cargo test --locked --manifest-path src-tauri/Cargo.toml`。
+- 本地与桌面回归：`npm run build`、`cargo test --locked --manifest-path native/Cargo.toml`。
 - 移动能力隔离：`npm run test:mobile`，覆盖 iPhone、iPad 的 Mac 标识、Windows 和浏览器。
 - 原生编译：iOS 模拟器构建与 ARM 真机目标编译，确保桌面菜单和更新插件未进入移动构建。
 - UI 测试：后台保存后重启恢复、Markdown 系统分享面板、设置、作者和许可说明、云同步入口及顶部安全区域；在专用模拟器执行，不使用个人资料库。
@@ -72,17 +72,7 @@ iOS 独立营销版本由 `src-tauri/tauri.ios.conf.json` 的 `version` 提供�
 
 模拟器构建通过不等同于双设备同步和商店分发验证完成，应分别记录实际测试结果。
 
-## 本次验证记录
-
-2026-12-12，在 Xcode 26.6、iOS 26.5 iPhone 模拟器上完成以下检查：
-
-- 模拟器应用完整构建，并在 iPhone 与 iPad Air 模拟器安装启动、检查初始布局。
-- 3 项 XCTest UI 测试通过：后台保存与重启恢复、Markdown 系统分享、设置和关于及云同步入口；包含原生安全区域断言。
-- 5 项移动平台与画板手势检查、9 项 iCloud 协议检查、17 项桌面 Rust 测试通过。
-- 桌面前端构建、桌面与 ARM iOS 目标的严格 Clippy 检查通过。
-- 450 项第三方依赖许可声明已重新生成。
-
-ARM 检查尚不包含真机安装签名；iPhone 与 Mac 的真实账户双向 iCloud 同步仍待设备联调。中文输入法、附件大文件与系统打印需按前述发布前清单继续在真机验收。
+历史验证结果另见 [2026-12-12 记录](validation/ios-2026-12-12.md)。
 
 ## 调试启动兼容
 
