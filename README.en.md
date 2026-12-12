@@ -3,6 +3,8 @@
 <p align="center">An open-source, local-first knowledge workspace</p>
 <p align="center"><a href="./README.md">简体中文</a> · <a href="https://github.com/bitlap/motion/releases/latest">Download</a> · <a href="./docs/README.md">Documentation</a></p>
 <p align="center">
+  <a href="https://github.com/bitlap/motion/releases/latest"><img src="https://img.shields.io/github/v/release/bitlap/motion?style=flat" alt="Latest release"></a>
+  <a href="#download"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS-64748b?style=flat" alt="Supported platforms: macOS, Windows, iOS"></a>
   <a href="https://github.com/bitlap/motion/actions/workflows/ci.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
