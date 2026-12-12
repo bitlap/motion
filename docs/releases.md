@@ -18,7 +18,7 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号，以单个 `vX.Y.Z` 标签发�
 - `ios.yml`：普通 PR、`master` 推送与手动运行只检查模拟器应用和 ARM64 后端；统一发布时额外签名归档、导出 IPA 并上传 TestFlight。
 - `release.yml`：仅由 `v*` 标签推送启动，先严格校验 `vX.Y.Z` 和对应版本说明，再调用桌面及 iOS 构建。所有平台成功、Apple 接收上传后，才汇总产物并发布一个 GitHub Release。
 
-普通检查无需 Apple 凭据。iOS 使用固定版本并校验 SHA-256 的官方 XcodeGen。安装包先作为 Actions 产物保存；公开发布前校验所有安装包和三份桌面更新签名，生成统一 `SHA256SUMS.txt` 和 `latest.json`。桌面更新清单仅包含 macOS 与 Windows，iOS 通过 TestFlight / App Store 更新。
+普通检查无需 Apple 凭据。iOS 使用 macOS 26 runner 与 iOS 26 或更高版本 SDK，并在构建前检查 SDK 版本；XcodeGen 使用固定版本并校验官方二进制的 SHA-256。安装包先作为 Actions 产物保存；公开发布前校验所有安装包和三份桌面更新签名，生成统一 `SHA256SUMS.txt` 和 `latest.json`。桌面更新清单仅包含 macOS 与 Windows，iOS 通过 TestFlight / App Store 更新。
 
 ## 凭据
 
