@@ -3,9 +3,14 @@ import type { PageIcon } from '../ui/icons'
 import { boardAssetIds, type Board } from './board'
 
 export type { PageIcon } from '../ui/icons'
-export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'divider' | 'toggle' | 'image' | 'file' | 'page' | 'markdown' | 'board'
+export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'divider' | 'toggle' | 'image' | 'file' | 'page' | 'markdown' | 'board' | 'database'
 export type FieldKind = 'text' | 'select' | 'number' | 'date' | 'checkbox' | 'url'
 export type View = 'table' | 'board' | 'calendar'
+export type DatabaseViewSettings = {
+  view: View; groupField?: string; dateField?: string
+  filter?: { field: string; text: string }; sort?: { field: string; direction: 'asc' | 'desc' }
+}
+export type PageType = 'document' | 'sheet' | 'database'
 export type Cell = string | number | boolean
 const textColorIds = ['gray', 'red', 'orange', 'green', 'blue', 'purple'] as const
 export type TextColor = typeof textColorIds[number]
@@ -14,19 +19,29 @@ export type PageFont = 'sans' | 'serif' | 'mono'
 export type OutlineSide = 'left' | 'right'
 export type ColorRange = { from: number; to: number; color: TextColor }
 export type BlockColumn = { group: string; index: 0 | 1 }
+export type ImageAlignment = 'left' | 'center' | 'right'
+export type ImageCrop = { left: number; top: number; right: number; bottom: number }
+export function isImageCrop(value: unknown): value is ImageCrop {
+  if (!value || typeof value !== 'object') return false
+  const { left, top, right, bottom } = value as ImageCrop
+  return [left, top, right, bottom].every(edge => typeof edge === 'number' && Number.isFinite(edge) && edge >= 0 && edge <= 1) &&
+    left < right && top < bottom
+}
 export type Block = {
   id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; asset?: string; extra?: string; fence?: string
   color?: TextColor; colors?: ColorRange[]; column?: BlockColumn; board?: Board; calloutIcon?: PageIcon
+  imageWidth?: number; imageCaption?: string; imageAlign?: ImageAlignment; imageOriginal?: string; imageCrop?: ImageCrop
+  databaseView?: DatabaseViewSettings
 }
 export type Field = { id: string; name: string; kind: FieldKind; options?: string[] }
 export type Row = { pageId: string; values: Record<string, Cell> }
-export type Database = { fields: Field[]; rows: Row[]; view: View; groupField?: string; dateField?: string }
+export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[] }
 export type PageVersion = { id: string; capturedAt: string; title: string; blocks: Block[] }
 export type Page = {
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
   favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; fullWidth?: boolean
   font?: PageFont; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
-  database?: Database; row?: boolean; versions?: PageVersion[]
+  database?: Database; sheet?: boolean; row?: boolean; versions?: PageVersion[]
   syncConflict?: { pageId: string; version: string }
 }
 export type PageAppearance = Pick<Page, 'font' | 'fullWidth' | 'showOutline' | 'outlineSide'>
@@ -78,10 +93,11 @@ export function expandLegacyToggles(blocks: Block[]) {
 export const newPage = (parentId: string | null, title = '', icon: PageIcon = 'file'): Page =>
   ({ id: key(), title, parentId, icon, blocks: [block()], updatedAt: now(), favorite: false })
 
-export function blockAssetIds(blocks: Block[]) {
+export function blockAssetIds(blocks: Block[], includeOriginals = true) {
   const ids = new Set<string>()
   for (const block of blocks) {
     if (block.asset) ids.add(block.asset)
+    if (includeOriginals && block.imageOriginal) ids.add(block.imageOriginal)
     if (block.board) for (const id of boardAssetIds(block.board.shapes)) ids.add(id)
     for (const match of `${block.text}\n${block.extra ?? ''}`.matchAll(/motion-asset:([\da-f]{64})/gi)) ids.add(match[1])
   }

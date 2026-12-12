@@ -28,7 +28,7 @@ type DocumentActions = {
   page: Page; pages: Page[]; outline: boolean; navigate: OpenPage
   setAppearance: (value: PageAppearance) => void
   toggleCover: () => void; addChild: () => void; duplicate: () => void; move?: () => void; trash?: () => void
-  history: () => void; find: () => void; exportMarkdown: () => void; exportPdf: () => void
+  history: () => void; find: () => void; exportMarkdown: () => void; exportCsv?: () => void; exportPdf: () => void
 }
 
 export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { open: boolean; setOpen: (value: boolean) => void }) {
@@ -71,7 +71,7 @@ export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { 
 }
 
 function DocumentActionsPanel({
-  id, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash, history, find, exportMarkdown, exportPdf,
+  id, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash, history, find, exportMarkdown, exportCsv, exportPdf,
 }: DocumentActions & {
   id: string; run: (action: () => void) => void
 }) {
@@ -84,8 +84,8 @@ function DocumentActionsPanel({
   const filter = query.trim().toLocaleLowerCase()
   const matches = (label: string) => (label + ' ' + t(label)).toLocaleLowerCase().includes(filter)
   const fontMatch = matches(t('外观与布局 字体 默认 无衬线 衬线 等宽'))
-  const widthMatch = !page.database && matches(t('外观与布局 全宽 宽度'))
-  const outlineMatch = !page.database && matches(t('外观与布局 显示目录 目录位置 左侧 右侧 无 大纲'))
+  const widthMatch = !page.database && !page.sheet && matches(t('外观与布局 全宽 宽度'))
+  const outlineMatch = !page.database && !page.sheet && matches(t('外观与布局 显示目录 目录位置 左侧 右侧 无 大纲'))
   const outlineChoice = outline ? pageOutlineSide(page) : 'none'
   const coverMatch = matches(t('外观与布局 添加封面 移除封面'))
   const appearanceMatch = fontMatch || widthMatch || outlineMatch || coverMatch
@@ -98,6 +98,7 @@ function DocumentActionsPanel({
     { label: t('移动页面'), keywords: t('目录 空间'), icon: ArrowRightToLine, action: move },
     { label: t('添加子页面'), keywords: t('新建'), icon: FilePlus2, action: addChild },
     { label: t('导出 Markdown'), keywords: 'Markdown', icon: FileDown, action: exportMarkdown },
+    ...(exportCsv ? [{ label: t('导出 CSV'), keywords: 'CSV', icon: FileDown, action: exportCsv }] : []),
     { label: t('导出 PDF'), keywords: 'PDF', icon: FileDown, action: exportPdf },
   ].filter(item => item.action && matches(`${item.label} ${item.keywords}`))
   const trashMatch = trash && matches(t('移入回收站 删除页面'))

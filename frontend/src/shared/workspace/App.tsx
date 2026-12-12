@@ -2,17 +2,19 @@ import { exportFile } from '../data/export'
 import { watchWorkspaceLifecycle } from '../../platform/lifecycle'
 import { useTranslation } from '../i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
-import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, X } from 'lucide-react'
-import { exportArchive, exportPageMarkdown, type ImportResult } from '../data/archive'
+import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, TableProperties, X } from 'lucide-react'
+import { exportArchive, exportPageCsv, exportPageMarkdown, type ImportResult } from '../data/archive'
 import { keepPreviousPageVersion, savePageVersion } from '../data/page-versions'
 import { CloudSyncStatus } from '../sync/CloudSyncPanels'
 import { CellEditor, DatabaseView } from '../database/Database'
+import { DatabaseBlock } from '../database/DatabaseBlock'
 import { documentFont, DocumentMenu } from '../editor/DocumentMenu'
 import { DocumentOutline } from '../editor/DocumentOutline'
 import { Editor } from '../editor/Editor'
+import { newMarkdownTable } from '../editor/markdown-input'
 import { documentLayout, revealSection, toggleHeading } from '../editor/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Block, type Cell, type Page, type PageAppearance, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './PageMovePanel'
 import { placePage, purgeTrashedPages, type Placement } from './page-tree'
 import { restoreTrashedPage } from './restore-pages'
@@ -61,23 +63,34 @@ function DocumentTitle({ page, change }: { page: Page; change: (title: string) =
     <span aria-hidden="true" className="document-title title-measure">{page.title || t('未命名页面')}</span>
     <textarea aria-label={t('页面标题')} className="document-title" rows={1} value={page.title} placeholder={t('未命名页面')} spellCheck={false}
       onKeyDown={event => {
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.preventDefault()
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
+        event.preventDefault()
+        if (page.sheet) event.currentTarget.closest('.document')?.querySelector<HTMLElement>('.table-cell-input')?.focus()
+        else if (!page.database && page.blocks.every(item => item.kind === 'text' && !item.text)) {
+          event.currentTarget.closest('.document')?.querySelector<HTMLElement>('[data-editor-entry] .inline-block-input')?.focus()
+        }
       }}
       onChange={event => change(event.target.value.replace(/[\r\n]+/g, ' '))} />
   </div>
 }
 
-function CreatePanel({ parent, close, create }: { parent?: Page; close: () => void; create: (title: string, database: boolean) => void }) {
+const pageTypes = [
+  { id: 'document', label: '文档', Icon: FilePlus2 },
+  { id: 'sheet', label: '表格', Icon: Table2 },
+  { id: 'database', label: '多维表格', Icon: TableProperties },
+] as const
+
+function CreatePanel({ parent, close, create }: { parent?: Page; close: () => void; create: (title: string, type: PageType) => void }) {
   const t = useTranslation()
   const [title, setTitle] = useState('')
-  const [database, setDatabase] = useState(false)
+  const [type, setType] = useState<PageType>('document')
   const name = useRef<HTMLInputElement>(null)
   return <Modal title={parent ? t('新建子页面') : t('新建页面')} close={close} initialFocus={name}>{dismiss => <>
-    <form className="form-stack" onSubmit={(event: FormEvent) => { event.preventDefault(); create(title.trim(), database) }}>
+    <form className="form-stack" onSubmit={(event: FormEvent) => { event.preventDefault(); create(title.trim(), type) }}>
       <label>{t('页面名称')}<input ref={name} value={title} onChange={event => setTitle(event.target.value)} placeholder={t('未命名页面')} /></label>
       <div className="template-choices">
-        <button type="button" aria-pressed={!database} onClick={() => setDatabase(false)}><FilePlus2 size={18} />{t('文档')}</button>
-        <button type="button" aria-pressed={database} onClick={() => setDatabase(true)}><Table2 size={18} />{t('数据库')}</button>
+        {pageTypes.map(({ id, label, Icon }) => <button type="button" key={id} aria-pressed={type === id}
+          onClick={() => setType(id)}><Icon size={18} />{t(label)}</button>)}
       </div>
       <div className="modal-actions"><button type="button" className="soft-button" onClick={dismiss}>{t('取消')}</button><button className="primary" type="submit">{t('创建页面')}</button></div>
     </form>
@@ -298,8 +311,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const parent = page?.parentId ? available.find(item => item.id === page.parentId) : undefined
   const children = available.filter(item => item.parentId === page?.id && !item.row)
   const row = page?.row ? parent?.database?.rows.find(item => item.pageId === page.id) : undefined
-  const showOutline = !!page && !page.database && (page.showOutline ?? (headings.length > 0))
-  const fullWidth = !!(page?.database || page?.fullWidth)
+  const showOutline = !!page && !page.database && !page.sheet && (page.showOutline ?? (headings.length > 0))
+  const fullWidth = !!(page?.database || page?.sheet || page?.fullWidth)
   const editingPageId = page?.id
   const blockHistory = useMemo(() => session.editHistory.get(editingPageId ?? '') ?? { past: [], future: [] }, [editingPageId, editorReset, session])
 
@@ -324,12 +337,12 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     inform(t('已恢复页面版本'))
   }
 
-  async function downloadPage(id: string) {
+  async function downloadPage(id: string, format: 'markdown' | 'csv' = 'markdown') {
     try {
       const current = session.snapshot().workspace
       const item = current.pages.find(candidate => candidate.id === id)
       if (!item) throw new Error()
-      const { filename, blob } = await exportPageMarkdown(item, current)
+      const { filename, blob } = format === 'csv' ? exportPageCsv(item, current) : await exportPageMarkdown(item, current)
       if (!await exportFile(blob, filename, true)) return
       inform(t('页面已导出'))
     } catch { inform(t('无法导出页面，请重试'), true) }
@@ -370,23 +383,45 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     catch (failure) { inform(failure instanceof Error ? failure.message : t('无法移动页面'), true) }
   }
 
-  function create(parentId: string | null, title: string, database: boolean) {
-    const next = newPage(parentId, title, database ? 'database' : 'file')
-    if (database) { next.database = defaultDatabase(); next.blocks = [] }
-    void commit(latest => ({ ...latest, pages: [...latest.pages, next] }))
+  function createTypedPage(parentId: string | null, title: string, type: PageType) {
+    const next = newPage(parentId, title, type === 'document' ? 'file' : type)
+    if (type === 'database') { next.database = defaultDatabase(); next.blocks = [] }
+    if (type === 'sheet') {
+      next.sheet = true
+      next.blocks = [block('markdown', newMarkdownTable(Array<string>(5).fill(''), 5))]
+    }
+    return { next, saved: commit(latest => ({ ...latest, pages: [...latest.pages, next] })) }
+  }
+
+  function create(parentId: string | null, title: string, type: PageType) {
+    const { next, saved } = createTypedPage(parentId, title, type)
+    void saved.catch(() => inform(t('无法保存页面，请重试'), true))
     close()
     navigate(next.id)
   }
 
-  function addRecord(id: string, values: Record<string, Cell> = {}) {
+  function addRecord(id: string, values: Record<string, Cell> = {}, openRecord = true) {
     const record = { ...newPage(id), row: true }
-    void commit(latest => ({
-      ...latest,
-      pages: [...latest.pages.map(item => item.id === id && item.database
-        ? revisePage(item, { ...item, database: { ...item.database, rows: [...item.database.rows, { pageId: record.id, values }] } })
-        : item), record],
-    }))
-    navigate(record.id)
+    void commit(latest => {
+      if (!latest.pages.some(item => item.id === id && !item.deleted && item.database)) return latest
+      return {
+        ...latest,
+        pages: [...latest.pages.map(item => item.id === id && item.database
+          ? revisePage(item, { ...item, database: { ...item.database, rows: [...item.database.rows, { pageId: record.id, values }] } })
+          : item), record],
+      }
+    }).catch(() => inform(t('无法保存页面，请重试'), true))
+    if (openRecord) navigate(record.id)
+  }
+
+  function databaseActions(sourceId: string, embedded = false) {
+    return {
+      update: (apply: (database: Database) => Database) => patchPage(sourceId, value =>
+        value.database ? { ...value, database: apply(value.database) } : value),
+      open: navigate,
+      add: (values?: Record<string, Cell>) => addRecord(sourceId, values, !embedded),
+      rename: (id: string, title: string) => patchPage(id, value => ({ ...value, title })),
+    }
   }
 
   function updateRecord(parentId: string, pageId: string, fieldId: string, value: Cell) {
@@ -503,6 +538,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
             setAppearance={value => setPageAppearance(page.id, value)}
             history={() => setOverlay({ kind: 'history', pageId: page.id })}
             exportMarkdown={() => void downloadPage(page.id)}
+            exportCsv={page.sheet || page.database ? () => void downloadPage(page.id, 'csv') : undefined}
             exportPdf={() => setPrint({ id: key(), page, workspace })}
             toggleCover={() => { void patchPage(page.id, value => ({ ...value, cover: !value.cover })).catch(() => inform(t('无法保存封面，请重试'), true)) }}
             addChild={() => setOverlay({ kind: 'new', parentId: page.id })} duplicate={() => duplicate(page)}
@@ -533,13 +569,29 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
               {parent.database.fields.map(field => <label key={field.id}><span>{field.name}</span><CellEditor field={field} value={row.values[field.id]}
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
-            {page.database ? <DatabaseView database={page.database} pages={available} update={database => patchPage(page.id, value => ({ ...value, database }))} open={navigate} add={values => addRecord(page.id, values)} />
+            {page.database ? <DatabaseView database={page.database} pages={available} {...databaseActions(page.id)} />
               : <Editor blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
-                pages={available} assets={workspace.assets} history={blockHistory} update={blocks => {
+                pages={available} assets={workspace.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
                 session.editHistory.set(page.id, blockHistory)
                 void patchPage(page.id, value => ({ ...value, blocks }))
               }}
                 openPage={navigate} addAttachment={addAttachment}
+                renderDatabase={(item, patch) => {
+                  const source = available.find(candidate => candidate.id === item.target && candidate.database)
+                  return <DatabaseBlock source={source} pages={available} select={id => patch({ target: id, databaseView: undefined })}
+                    create={async title => {
+                      const { next, saved } = createTypedPage(page.id, title, 'database')
+                      await saved
+                      return next.id
+                    }} view={source ? {
+                      ...databaseActions(source.id, true), settings: item.databaseView,
+                      updateSettings: settings => patch({ databaseView: { view: 'table', ...item.databaseView, ...settings } }),
+                    } : undefined} />
+                }}
+                readPageBlocks={() => {
+                  const latest = session.snapshot().workspace.pages.find(item => item.id === page.id && !item.deleted)
+                  return latest && expandLegacyToggles(latest.blocks)
+                }}
                 report={message => inform(message, true)} />}
             {children.length > 0 && <section className="child-pages"><h2>{t('子页面')}</h2>{children.map(child =>
               <button key={child.id} onClick={event => navigate(child.id, event)}><PageGlyph icon={child.icon} /><span>{titleOf(child)}</span><ChevronRight size={14} /></button>
@@ -569,7 +621,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           if (!foreground) inform(t('已在「{0}」打开新标签', name))
         }
       }} />}
-    {overlay?.kind === 'new' && <CreatePanel parent={available.find(item => item.id === overlay.parentId)} close={close} create={(title, database) => create(overlay.parentId, title, database)} />}
+    {overlay?.kind === 'new' && <CreatePanel parent={available.find(item => item.id === overlay.parentId)} close={close} create={(title, type) => create(overlay.parentId, title, type)} />}
     {overlay?.kind === 'space-editor' && <SpaceEditor space={overlay.space} close={close} busy={switching}
       save={details => overlay.space ? editSpace(overlay.space.id, details) : createSpace(details)} />}
     {overlay?.kind === 'delete-space' && <DeleteSpacePanel space={overlay.space} close={close} busy={switching}

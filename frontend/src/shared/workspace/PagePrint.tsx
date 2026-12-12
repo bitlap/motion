@@ -23,7 +23,7 @@ export function PagePrint({ document: print, failed, finish }: {
   useEffect(() => {
     let mounted = true
     const urls = new Map<string, string>()
-    void Promise.all([...blockAssetIds(print.page.blocks)].map(async id => {
+    void Promise.all([...blockAssetIds(print.page.blocks, false)].map(async id => {
       const asset = print.workspace.assets[id]
       if (!asset?.type.startsWith('image/')) return
       try {

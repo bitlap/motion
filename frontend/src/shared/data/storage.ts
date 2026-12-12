@@ -221,6 +221,7 @@ export async function hashAsset(bytes: Uint8Array) {
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+export const downloadImageAsset = (id: string, filename: string) => invoke<boolean>('download_image', { id, filename })
 
 export type NativeStorageSettings = { dataDirectory: string; theme: Theme }
 export const loadNativeStorage = (initialTheme: Theme) =>

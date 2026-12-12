@@ -1,11 +1,12 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
-export function BlockPopover({ anchor, atCaret, animated, focusFirst, panel, children, className = '' }: {
+export function BlockPopover({ anchor, atCaret, animated, focusFirst, insertMenu, panel, children, className = '' }: {
   anchor: HTMLElement
   atCaret?: boolean
   animated?: boolean
   focusFirst?: boolean
+  insertMenu?: boolean
   panel: RefObject<HTMLDivElement | null>
   children: ReactNode
   className?: string
@@ -35,13 +36,29 @@ export function BlockPopover({ anchor, atCaret, animated, focusFirst, panel, chi
       const top = Math.max(viewportTop + margin, bounds?.top ?? 0)
       const bottom = Math.min(viewportBottom - margin, bounds?.bottom ?? viewportBottom)
       popover.style.visibility = source.bottom < top || source.top > bottom ? 'hidden' : ''
+      const heightLimit = insertMenu ? 480 : 260
+      const rightEdge = viewportRight - margin
+      if (insertMenu) {
+        const left = source.left - gap - popover.offsetWidth
+        const right = source.right + gap
+        const side = left >= viewportLeft + margin ? left : right + popover.offsetWidth <= rightEdge ? right : undefined
+        if (side !== undefined) {
+          popover.style.maxHeight = `${Math.max(0, Math.min(heightLimit, bottom - top))}px`
+          const height = popover.offsetHeight
+          const anchorCenter = source.top + source.height / 2
+          const preferredTop = anchorCenter - height / 2 - Math.min(32, height * 0.08)
+          popover.style.top = `${Math.max(top, Math.min(preferredTop, bottom - height))}px`
+          popover.style.left = `${side}px`
+          return
+        }
+      }
       const below = bottom - source.bottom - gap
       const above = source.top - top - gap
       // 先恢复自然上限再测量，避免短视口收紧后，内部列表一直保持旧高度。
-      popover.style.maxHeight = '260px'
-      const height = Math.min(260, popover.scrollHeight + 2)
+      popover.style.maxHeight = `${heightLimit}px`
+      const height = Math.min(heightLimit, popover.scrollHeight + 2)
       const opensAbove = below < height && above > below
-      const maxHeight = Math.max(0, Math.min(260, opensAbove ? above : below))
+      const maxHeight = Math.max(0, Math.min(heightLimit, opensAbove ? above : below))
 
       popover.style.maxHeight = `${maxHeight}px`
       popover.style.top = `${opensAbove ? source.top - gap - popover.offsetHeight : source.bottom + gap}px`
@@ -68,11 +85,11 @@ export function BlockPopover({ anchor, atCaret, animated, focusFirst, panel, chi
       viewport?.removeEventListener('resize', schedule)
       viewport?.removeEventListener('scroll', schedule)
     }
-  }, [anchor, atCaret, panel, children])
+  }, [anchor, atCaret, insertMenu, panel, children])
 
   useLayoutEffect(() => {
     if (focusFirst) panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [focusFirst, panel])
 
-  return createPortal(<div ref={panel} className={`block-popover popover ${animated ? 'popover-enter' : ''} ${className}`}>{children}</div>, anchor.ownerDocument.body)
+  return createPortal(<div ref={panel} className={`block-popover popover ${insertMenu ? 'block-insert-popover' : ''} ${animated ? 'popover-enter' : ''} ${className}`}>{children}</div>, anchor.ownerDocument.body)
 }

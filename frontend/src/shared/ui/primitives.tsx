@@ -1,5 +1,5 @@
 import { useTranslation } from '../i18n'
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react'
 import { useDialogMotion } from './useDialogMotion'
 import { useCompactLayout } from './useCompactLayout'
 import { isMobile } from '../../platform/runtime'
@@ -11,9 +11,9 @@ export function PageGlyph({ icon, size = 16 }: { icon: PageIcon; size?: number }
   return <Icon size={size} aria-hidden="true" />
 }
 
-export function Modal({ title, close, children, wide = false, initialFocus, className = '', showClose = true, presentation, fitContent = false, dismissDisabled = false }: {
+export function Modal({ title, close, children, wide = false, initialFocus, className = '', showClose = true, presentation, fitContent = false, dismissDisabled = false, onKeyDown }: {
   title: string; close: () => void; children: ReactNode | ((dismiss: () => void) => ReactNode); wide?: boolean; initialFocus?: RefObject<HTMLElement | null>; className?: string
-  showClose?: boolean; presentation?: 'page' | 'sheet'; fitContent?: boolean; dismissDisabled?: boolean
+  showClose?: boolean; presentation?: 'page' | 'sheet'; fitContent?: boolean; dismissDisabled?: boolean; onKeyDown?: KeyboardEventHandler<HTMLDialogElement>
 }) {
   const t = useTranslation()
   const compact = useCompactLayout()
@@ -38,7 +38,7 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
   }, [initialFocus, compact])
   return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''} ${className} ${fitContent && (compact || isMobile) ? 'content-sheet' : ''}`} data-presentation={presentation ?? (wide ? 'page' : 'sheet')} aria-label={title}
     data-motion={motionKind} data-closing={closing || undefined}
-    onAnimationEnd={onAnimationEnd} onKeyDownCapture={event => {
+    onAnimationEnd={onAnimationEnd} onKeyDown={onKeyDown} onKeyDownCapture={event => {
     // 嵌套面板的 Escape 由最内层处理，不能先关闭外层设置窗口。
     if (event.target instanceof Element && event.target.closest('dialog') !== event.currentTarget) return
     // WebKit 搜索框可能在 dialog 收到取消事件之前消费 Escape。

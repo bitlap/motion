@@ -1,19 +1,22 @@
 import { useTranslation, translate } from '../i18n'
 import { Children, cloneElement, createContext, isValidElement, lazy, memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import { AlignLeft, ArrowDown, ArrowUp, ArrowUpRight, Bold, CheckSquare, ChevronDown, ChevronRight, Code2, Columns2, FileText, GripVertical, Heading1, Heading2, Heading3, Image, Info, Italic, Link, List, ListOrdered, Minus, Palette, Paperclip, Plus, Quote, Shapes, Table2, Trash2, type LucideIcon } from 'lucide-react'
+import { AlignLeft, ArrowDown, ArrowUp, ArrowUpRight, Bold, CheckSquare, ChevronDown, ChevronRight, Code2, Columns2, FileText, GripVertical, Heading1, Heading2, Heading3, Image, Info, Italic, Link, List, ListOrdered, Minus, Palette, Paperclip, Plus, Quote, Shapes, Table2, TableProperties, Trash2, type LucideIcon } from 'lucide-react'
 import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { block, headingLevel, isListKind, listStart, titleOf, type Asset, type Block, type BlockKind, type ColorRange, type Page, type TextColor } from '../data/model'
+import { block, headingLevel, isListKind, listStart, titleOf, type Asset, type Block, type BlockKind, type ColorRange, type ImageCrop, type Page, type TextColor } from '../data/model'
 import { emptyBoard } from '../data/board'
 import { useBlockDrag } from './block-drag'
 import { recordBlocks, restoreBlocks, type BlockHistory } from './block-history'
 import { normalizeColumns, placeBlock, removeFromColumns, type BlockSide } from './block-layout'
 import type { documentLayout } from './section-layout'
-import { codeFenceAt, emptyTableCell, hasInlineMarkdown, lineRange, markdownParagraph, markdownShortcut, pastedMarkdownBlocks,
-  plainTableCell, readMarkdownFence, readMarkdownTable, remarkEditableParagraphs, remarkPreserveLines, stripClosingFence,
+import { codeFenceAt, hasInlineMarkdown, lineRange, markdownParagraph, markdownShortcut, newMarkdownTable, pastedMarkdownBlocks,
+  readMarkdownFence, readMarkdownTable, remarkEditableParagraphs, remarkPreserveLines, stripClosingFence,
   updateMarkdownFence, writeMarkdownTable, type MarkdownFence, type MarkdownTable } from './markdown-input'
 import { TableBlock } from './TableBlock'
-import { InlineBlockInput, readBlockField, selectBlockField, splitBlockField, type BlockField } from './InlineBlockInput'
+import { DocumentImage, type ImageLayout } from './DocumentImage'
+import { ImagePreview, type GalleryImage } from './ImagePreview'
+import { useAssetUrl } from './asset-url'
+import { InlineBlockInput, blockFieldAtStart, readBlockField, selectBlockField, splitBlockField, type BlockField } from './InlineBlockInput'
 import { BlockPopover } from './BlockPopover'
 import { IconPicker } from '../ui/IconPicker'
 import { isPageIcon } from '../ui/icons'
@@ -23,7 +26,6 @@ import { isMobile } from '../../platform/runtime'
 import { InsertBlockMenu } from './InsertBlockMenu'
 import { Redo2, Undo2 } from 'lucide-react'
 import { BoardBlock } from './board/BoardBlock'
-import { blobBuffer, readAsset } from '../data/storage'
 import type { OpenPage } from '../workspace/tabs'
 import { paintText, remarkTextColors, shiftTextColors, textColors } from './text-colors'
 
@@ -31,58 +33,53 @@ const CodeBlock = lazy(() => import('./CodeBlock').then(module => ({ default: mo
 
 type BlockChoice = Exclude<BlockKind, 'toggle'> | 'table'
 
-const choices: { kind: BlockChoice; label: string; icon: LucideIcon; keywords: string }[] = [
-  { kind: 'text', label: '正文', icon: AlignLeft, keywords: 'text paragraph' },
-  { kind: 'h1', label: '一级标题', icon: Heading1, keywords: 'h1 heading' },
-  { kind: 'h2', label: '二级标题', icon: Heading2, keywords: 'h2 heading' },
-  { kind: 'h3', label: '三级标题', icon: Heading3, keywords: 'h3 heading' },
-  { kind: 'bullet', label: '项目列表', icon: List, keywords: 'bullet list' },
-  { kind: 'numbered', label: '数字列表', icon: ListOrdered, keywords: 'number ordered list' },
-  { kind: 'todo', label: '待办事项', icon: CheckSquare, keywords: 'todo checkbox' },
-  { kind: 'quote', label: '引用', icon: Quote, keywords: 'quote' },
-  { kind: 'callout', label: '提示框', icon: Info, keywords: 'callout info' },
-  { kind: 'code', label: '代码', icon: Code2, keywords: 'code' },
-  { kind: 'divider', label: '分割线', icon: Minus, keywords: 'divider' },
-  { kind: 'page', label: '页面链接', icon: Link, keywords: 'link page' },
-  { kind: 'image', label: '图片', icon: Image, keywords: 'image photo' },
-  { kind: 'file', label: '附件', icon: Paperclip, keywords: 'file' },
-  { kind: 'table', label: '表格', icon: Table2, keywords: 'table grid' },
-  { kind: 'board', label: '画板', icon: Shapes, keywords: 'board whiteboard diagram flowchart 白板 流程图' },
-  { kind: 'markdown', label: 'Markdown', icon: FileText, keywords: 'markdown' },
+const blockChoiceGroups = [
+  { id: 'basic', label: '基础' },
+  { id: 'content', label: '文档内容' },
+  { id: 'media', label: '媒体与工具' },
+] as const
+type BlockChoiceGroup = typeof blockChoiceGroups[number]['id']
+
+const choices: { kind: BlockChoice; label: string; icon: LucideIcon; keywords: string; group: BlockChoiceGroup }[] = [
+  { kind: 'text', label: '正文', icon: AlignLeft, keywords: 'text paragraph', group: 'basic' },
+  { kind: 'h1', label: '一级标题', icon: Heading1, keywords: 'h1 heading', group: 'basic' },
+  { kind: 'h2', label: '二级标题', icon: Heading2, keywords: 'h2 heading', group: 'basic' },
+  { kind: 'h3', label: '三级标题', icon: Heading3, keywords: 'h3 heading', group: 'basic' },
+  { kind: 'bullet', label: '项目列表', icon: List, keywords: 'bullet list', group: 'basic' },
+  { kind: 'numbered', label: '数字列表', icon: ListOrdered, keywords: 'number ordered list', group: 'basic' },
+  { kind: 'todo', label: '待办事项', icon: CheckSquare, keywords: 'todo checkbox', group: 'basic' },
+  { kind: 'quote', label: '引用', icon: Quote, keywords: 'quote', group: 'basic' },
+  { kind: 'callout', label: '提示框', icon: Info, keywords: 'callout info', group: 'content' },
+  { kind: 'code', label: '代码', icon: Code2, keywords: 'code', group: 'content' },
+  { kind: 'divider', label: '分割线', icon: Minus, keywords: 'divider', group: 'content' },
+  { kind: 'page', label: '页面链接', icon: Link, keywords: 'link page', group: 'content' },
+  { kind: 'image', label: '图片', icon: Image, keywords: 'image photo', group: 'media' },
+  { kind: 'file', label: '附件', icon: Paperclip, keywords: 'file', group: 'media' },
+  { kind: 'table', label: '表格', icon: Table2, keywords: 'table grid', group: 'media' },
+  { kind: 'database', label: '多维表格', icon: TableProperties, keywords: 'database base bitable 多维表格 数据库', group: 'media' },
+  { kind: 'board', label: '画板', icon: Shapes, keywords: 'board whiteboard diagram flowchart 白板 流程图', group: 'media' },
+  { kind: 'markdown', label: 'Markdown', icon: FileText, keywords: 'markdown', group: 'content' },
 ]
 const formatActions = [
   { Icon: Bold, marker: '**', label: '粗体' },
   { Icon: Italic, marker: '*', label: '斜体' },
   { Icon: Code2, marker: '`', label: '行内代码' },
 ]
+const groupedChoices = blockChoiceGroups.flatMap(({ id }) => choices.filter(choice => choice.group === id))
 
-export function useAssetUrl(id: string | undefined, type: string | undefined) {
-  const [result, setResult] = useState<{ id: string; url: string }>()
-  useEffect(() => {
-    if (!id) return
-    let active = true
-    let url = ''
-    readAsset(id).then(bytes => {
-      if (!active) return
-      url = URL.createObjectURL(new Blob([blobBuffer(bytes)], { type }))
-      setResult({ id, url })
-    }).catch(() => {
-      if (active) setResult({ id, url: '' })
-    })
-    return () => {
-      active = false
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [id, type])
-  return result?.id === id ? result?.url : undefined
-}
-
-export function Attachment({ id, text, image, assets }: { id: string; text?: string; image?: boolean; assets: Record<string, Asset> }) {
+export function Attachment({ id, text, image, assets, imageLayout }: {
+  id: string; text?: string; image?: boolean; assets: Record<string, Asset>; imageLayout?: ImageLayout
+}) {
   const t = useTranslation()
   const asset = Object.hasOwn(assets, id) ? assets[id] : undefined
   const url = useAssetUrl(asset ? id : undefined, asset?.type)
   if (!asset || url === '') return <span className="inline-missing">{t('附件不可用')}{text}</span>
   if (!url) return <span className="inline-missing">{t('加载附件…')}</span>
+  if (image && imageLayout) {
+    const originalId = imageLayout.imageOriginal ?? id
+    const original = Object.hasOwn(assets, originalId) ? { ...assets[originalId], id: originalId } : undefined
+    return <DocumentImage src={url} alt={text || asset.name} layout={imageLayout} original={original} />
+  }
   if (image) return <img className="note-image" alt={text || asset.name} src={url} loading="lazy" />
   return <a className="file-link" href={url} download={asset.name}><Paperclip size={15} />{text || asset.name}</a>
 }
@@ -93,6 +90,7 @@ type FencedMarkdown = {
   editText?: (start: number, end: number, text: string, typing?: boolean) => void
   listCaret?: RefObject<number | undefined>
   exitList?: (start: number, end: number) => void
+  splitParagraph?: (start: number, end: number, before: string, after: string) => void
   report: (message: string) => void
 }
 const FencedMarkdownContext = createContext<FencedMarkdown | undefined>(undefined)
@@ -108,7 +106,9 @@ function editableParagraph(Tag: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
     const list = useContext(MarkdownListContext)
     const field = useRef<BlockField>(null)
     const initialCaret = useRef(0)
+    const nextCaret = useRef<number>(undefined)
     const [editing, setEditing] = useState(false)
+    const [draft, setDraft] = useState<{ text: string; end: number; source: string }>()
     const start = node?.position?.start.offset
     const end = node?.position?.end.offset
     const paragraph = context?.editText && start !== undefined && end !== undefined
@@ -128,31 +128,51 @@ function editableParagraph(Tag: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
       selectBlockField(field.current, initialCaret.current)
     }, [editing])
 
+    useLayoutEffect(() => {
+      if (!field.current || nextCaret.current === undefined) return
+      selectBlockField(field.current, nextCaret.current)
+      nextCaret.current = undefined
+    }, [draft])
+
     if (!context || !paragraph) return <Tag>{children}</Tag>
     if (editing) {
+      const local = draft?.source === context.source ? draft : undefined
+      const textEnd = local?.end ?? paragraph.end
+      const text = local?.text ?? paragraph.text
+      const saveText = (text: string, typing?: boolean) => {
+        const formatted = paragraph.format(text)
+        context.editText?.(paragraph.start, textEnd, formatted, typing)
+        // The Markdown parser omits trailing whitespace from a paragraph's range.
+        setDraft({ text, end: paragraph.start + formatted.length,
+          source: context.source.slice(0, paragraph.start) + formatted + context.source.slice(textEnd) })
+      }
       const tasks = Children.toArray(children).filter(child => isValidElement(child) && child.type === MarkdownTask)
       return <div className="markdown-paragraph-edit" data-tag={Tag}>
         {tasks}
-        <InlineBlockInput field={field} source={paragraph.text} label={t('编辑块')} placeholder={t('输入正文')}
-          change={text => context.editText?.(paragraph.start, paragraph.end, paragraph.format(text), true)}
-          onBlur={() => setEditing(false)} onPaste={() => {}} onCompositionStart={() => {}} onCompositionEnd={() => {}}
+        <InlineBlockInput field={field} source={text} label={t('编辑块')} placeholder={t('输入正文')}
+          change={text => saveText(text, true)}
+          onBlur={() => { setEditing(false); setDraft(undefined) }} onPaste={() => {}} onCompositionStart={() => {}} onCompositionEnd={() => {}}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return
             if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey) {
               event.preventDefault()
               const [before, after] = splitBlockField(event.currentTarget)
               if (listEntry && !event.shiftKey && context.listCaret) {
-                if (!paragraph.text.trim()) {
-                  context.exitList?.(listEntry.from, paragraph.end)
+                if (!text.trim()) {
+                  context.exitList?.(listEntry.from, textEnd)
                   return
                 }
                 const prefix = paragraph.format(before)
                 context.listCaret.current = paragraph.start + prefix.length + listEntry.nextMarker.length
-                context.editText?.(paragraph.start, paragraph.end, prefix + listEntry.nextMarker + paragraph.format(after))
+                context.editText?.(paragraph.start, textEnd, prefix + listEntry.nextMarker + paragraph.format(after))
+              } else if (!event.shiftKey && !list && start !== undefined && end !== undefined &&
+                  /^ {0,3}$/.test(context.source.slice(lineRange(context.source, start)[0], start))) {
+                const prefix = context.source.slice(start, paragraph.start)
+                const suffix = context.source.slice(textEnd, end)
+                context.splitParagraph?.(start, Math.max(end, textEnd), prefix + paragraph.format(before) + suffix, after)
               } else if (Tag === 'p') {
-                const caret = before.length + 1
-                context.editText?.(paragraph.start, paragraph.end, paragraph.format(before + '\n' + after))
-                requestAnimationFrame(() => { if (field.current) selectBlockField(field.current, caret) })
+                nextCaret.current = before.length + 1
+                saveText(before + '\n' + after)
               } else event.currentTarget.blur()
             } else if (event.key === 'Escape') {
               event.preventDefault()
@@ -293,6 +313,7 @@ type MarkdownActions = {
   openPage: OpenPage
   report: (message: string) => void
   exitList: (item: Block, start: number, end: number) => void
+  splitParagraph: (item: Block, start: number, end: number, before: string, after: string) => void
 }
 
 const RenderedMarkdownBlock = memo(function RenderedMarkdownBlock({ item, definitions, assets, actions }: {
@@ -305,6 +326,7 @@ const RenderedMarkdownBlock = memo(function RenderedMarkdownBlock({ item, defini
       source: item.text,
       listCaret,
       exitList: (start, end) => actions.current.exitList(item, start, end),
+      splitParagraph: (start, end, before, after) => actions.current.splitParagraph(item, start, end, before, after),
       report: message => actions.current.report(message),
       editText: item.kind === 'markdown' ? (start, end, text, typing) => {
         const live = actions.current.blocks.current.find(block => block.id === item.id)
@@ -375,14 +397,15 @@ function sourceCaret(container: HTMLElement, source: string, x: number, y: numbe
   return from + rawOffset
 }
 
-function BlockMenu({ id, query, selected, focus, select, pick, close }: {
-  id: string; query: string; selected: number; focus: boolean
-  select: (index: number) => void; pick: (kind: BlockChoice) => void; close: () => void
+type Suggestion = { id: string; label: string; icon: ReactNode; group?: BlockChoiceGroup }
+
+function SuggestionMenu({ id, query, selected, focus, label, empty, matching, grouped, select, pick, close }: {
+  id: string; query: string; selected: number; focus: boolean; label: string; empty: string; matching: Suggestion[]; grouped: boolean
+  select: (index: number) => void; pick: (id: string) => void; close: () => void
 }) {
   const t = useTranslation()
   const list = useRef<HTMLDivElement>(null)
-  const matching = matchChoices(query)
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (focus) list.current?.focus({ preventScroll: true })
   }, [focus])
   useEffect(() => {
@@ -394,26 +417,48 @@ function BlockMenu({ id, query, selected, focus, select, pick, close }: {
     if (top < container.scrollTop) container.scrollTop = top
     else if (bottom > container.scrollTop + container.clientHeight) container.scrollTop = bottom - container.clientHeight
   }, [selected, query])
-  return <div ref={list} id={id} role="listbox" aria-label={t('块类型')}
+
+  function renderOption({ id: optionId, label, icon, group }: Suggestion, index: number) {
+    return <button key={optionId} id={`${id}-${index}`} type="button" role="option" aria-selected={selected === index} tabIndex={-1}
+      title={grouped && group === 'basic' ? label : undefined}
+      onMouseDown={event => event.preventDefault()} onClick={() => pick(optionId)}>
+      <span className="choice-icon" aria-hidden="true">{icon}</span><span className="suggestion-label">{label}</span>
+    </button>
+  }
+
+  return <div ref={list} id={id} role="listbox" aria-label={label}
     tabIndex={focus ? -1 : undefined} aria-activedescendant={matching.length ? `${id}-${selected}` : undefined}
     onKeyDown={event => {
       if (event.key === 'Escape') close()
       if (!matching.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return
       event.preventDefault()
-      if (event.key === 'Enter') pick(matching[selected].kind)
+      if (event.key === 'Enter') pick(matching[selected].id)
       else select((selected + (event.key === 'ArrowDown' ? 1 : -1) + matching.length) % matching.length)
     }}>
-    {matching.length ? matching.map(({ kind, label, icon: Icon }, index) => (
-      <button key={kind} id={`${id}-${index}`} type="button" role="option" aria-selected={selected === index} tabIndex={-1}
-        onMouseDown={event => event.preventDefault()} onClick={() => pick(kind)}>
-        <span className="choice-icon"><Icon size={16} /></span>{t(label)}
-      </button>
-    )) : <div className="quiet-empty">{t('没有匹配的块')}</div>}
+    {grouped ? blockChoiceGroups.map(group => (
+      <div key={group.id} className="block-insert-group" role="group" aria-labelledby={`${id}-${group.id}`}>
+        <div className="block-insert-label" id={`${id}-${group.id}`}>{t(group.label)}</div>
+        <div className={group.id === 'basic' ? 'block-insert-grid' : undefined}>
+          {matching.map((option, index) => option.group === group.id ? renderOption(option, index) : null)}
+        </div>
+      </div>
+    )) : matching.length ? matching.map(renderOption) : <div className="quiet-empty">{empty}</div>}
   </div>
 }
 
 const matchChoices = (query: string) => choices.filter(item => `${item.label} ${translate(item.label)} ${item.keywords}`.toLowerCase().includes(query.toLowerCase()))
 const choiceByKind = new Map(choices.map(choice => [choice.kind, choice]))
+const matchPages = (pages: Page[] | undefined, query: string) => pages?.filter(page =>
+  titleOf(page).normalize('NFKC').toLocaleLowerCase().includes(query.trim().normalize('NFKC').toLocaleLowerCase())).slice(0, 12) ?? []
+const blankText = (item?: Block) => item?.kind === 'text' && item.text === '' && !item.column && !item.color
+
+function mentionAt(text: string, caret: number) {
+  const [from] = lineRange(text, caret)
+  const line = text.slice(from, caret)
+  const match = /(?:^|[\s(（：:，、。；;！？!?]|\p{Script=Han})[@＠]([^@＠\n\[\]()（）`：:，。；;！？!?]*)$/u.exec(line)
+  if (!match || (line.slice(0, match.index).match(/`/g)?.length ?? 0) % 2) return
+  return { query: match[1], start: caret - match[1].length - 1 }
+}
 const inlinePreviewElements = ['p', 'strong', 'em', 'del', 'code', 'a', 'br', 'span']
 
 function InlinePreview({ text, colors }: { text: string; colors?: ColorRange[] }) {
@@ -426,21 +471,25 @@ function InlinePreview({ text, colors }: { text: string; colors?: ColorRange[] }
 
 type EditorProps = {
   blocks: Block[]; pages: Page[]; assets: Record<string, Asset>
+  autoFocusBody?: boolean; sheet?: boolean
   sections: ReturnType<typeof documentLayout>; folded: ReadonlySet<string>
   toggleFold: (id: string) => void; reveal: (id: string) => void
   history: BlockHistory
   update: (blocks: Block[]) => void; openPage: OpenPage
+  readPageBlocks: () => Block[] | undefined
   addAttachment: (file: File) => Promise<string>; report: (message: string) => void
+  renderDatabase?: (item: Block, patch: (value: Partial<Block>) => void) => ReactNode
 }
 
 type BlockMenuState = {
-  id: string; mode: 'type' | 'options' | 'link' | 'color'; query: string
+  id: string; mode: 'type' | 'options' | 'link' | 'color' | 'mention'; query: string
   anchor?: HTMLElement; selected?: number; animated?: boolean; range?: [number, number]; command?: [number, number]
 }
 
 type RowPresentation = {
   item: Block; index: number; last: boolean; selected: boolean; retained: boolean
   foldable: boolean; folded: boolean; hidden: boolean; listNumber?: number
+  entry: boolean; focusEnd: boolean
   visibleMenu?: BlockMenuState; dropSide?: BlockSide; dragging: boolean
   definitions: string; assets: Record<string, Asset>; pages?: Page[]; t: ReturnType<typeof useTranslation>
 }
@@ -451,18 +500,23 @@ const EditorRow = memo(function EditorRow({ render, ...row }: RowPresentation & 
   return render.current(row)
 })
 
-export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, addAttachment, report }: EditorProps) {
+export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const [inserting, setInserting] = useState(false)
-  const [editing, setEditing] = useState<string>()
+  const [draft, setDraft] = useState(() => block())
+  const lastBlock = blocks.at(-1)
+  const emptyDocument = blocks.length === 0 || blocks.length === 1 && blankText(lastBlock)
+  const entryId = lastBlock && blankText(lastBlock) && !sections.owners.get(lastBlock.id)?.some(id => folded.has(id)) ? lastBlock.id : draft.id
+  const [editing, setEditing] = useState<string | undefined>(() => autoFocusBody && emptyDocument ? entryId : undefined)
   const [menu, setMenu] = useState<BlockMenuState>()
   const [iconTarget, setIconTarget] = useState<Block>()
+  const [previewId, setPreviewId] = useState<string>()
   const popover = useRef<HTMLDivElement>(null)
   const input = useRef<BlockField>(null)
   const editor = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
-  const pendingCaret = useRef<{ id: string; offset: number }>(undefined)
+  const pendingCaret = useRef<{ id: string; offset: number; atEnd?: boolean }>(undefined)
   const attachment = useRef<HTMLInputElement>(null)
   const pendingAsset = useRef<{ id: string; kind: 'image' | 'file' } | null>(null)
   const current = useRef(blocks)
@@ -473,9 +527,9 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   if (editing) retainedBlock.current = editing
   const latestRow = useRef(renderRow)
   latestRow.current = renderRow
-  const markdownActions = useRef<MarkdownActions>({ blocks: current, change, openPage, report, exitList })
-  markdownActions.current = { blocks: current, change, openPage, report, exitList }
-  const editingKind = blocks.find(item => item.id === editing)?.kind
+  const markdownActions = useRef<MarkdownActions>({ blocks: current, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph })
+  markdownActions.current = { blocks: current, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph }
+  const editingKind = editing === draft.id ? draft.kind : blocks.find(item => item.id === editing)?.kind
   const drag = useBlockDrag(editor, (id, target) => move(id, target.id, target.side), () => setMenu(undefined))
 
   useEffect(() => () => { history.group = undefined }, [history])
@@ -491,14 +545,17 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   function update(blocks: Block[], typing?: string) {
     recordBlocks(history, editState(), blocks, typing)
     current.current = blocks
+    if (blocks.some(item => item.id === draft.id)) setDraft(block())
     saveBlocks(blocks)
   }
 
   function undoOrRedo(redo: boolean) {
     const entry = restoreBlocks(history, editState(), redo)
     if (!entry) return
-    pendingCaret.current = entry.caret
-    setEditing(entry.caret?.id)
+    const caret = entry.caret && (entry.blocks.some(item => item.id === entry.caret?.id)
+      ? entry.caret : { id: draft.id, offset: 0 })
+    pendingCaret.current = caret
+    setEditing(caret?.id)
     setMenu(undefined)
     current.current = entry.blocks
     saveBlocks(entry.blocks)
@@ -549,13 +606,24 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       reveal(editing)
       return
     }
-    if (!input.current) return
-    if (document.activeElement !== input.current) input.current.focus({ preventScroll: true })
-    if (pendingCaret.current?.id === editing) {
-      const { offset } = pendingCaret.current
-      selectBlockField(input.current, offset)
+    const caret = pendingCaret.current?.id === editing ? pendingCaret.current : undefined
+    const row = document.getElementById(`block-${editing}`)
+    const field = input.current
+    if (field && row?.contains(field)) {
+      if (document.activeElement !== field) field.focus({ preventScroll: true })
+      if (caret) {
+        selectBlockField(field, caret.offset)
+        pendingCaret.current = undefined
+      }
+    } else if (caret?.atEnd && row) {
       pendingCaret.current = undefined
+      const target = row.querySelector<HTMLElement>('.page-link-block, .file-link, .board-open, .image-select')
+      if (editingKind !== 'code' && row.dataset.kind !== 'table') {
+        (target ?? row).focus({ preventScroll: true })
+        setEditing(undefined)
+      }
     }
+    if (caret?.atEnd) row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [editing, editingKind, blocks, folded, sections, reveal])
 
   useEffect(() => {
@@ -568,19 +636,24 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   const definitions = useMemo(() => blocks.filter(item => /^\[[^\]]+\]:\s/.test(item.text)).map(item => item.text).join('\n'), [blocks])
 
   function change(id: string, patch: Partial<Block>, typing: boolean | string = false) {
-    if (!current.current.some(item => item.id === id)) return
-    update(current.current.map(item => item.id === id ? { ...item,
-      ...(patch.text !== undefined && { colors: shiftTextColors(item.colors, item.text, patch.text) }), ...patch,
+    const source = id === draft.id && !current.current.some(item => item.id === id) ? [...current.current, draft] : current.current
+    if (!source.some(item => item.id === id)) return
+    update(source.map(item => item.id === id ? { ...item,
+      ...(patch.text !== undefined && { colors: shiftTextColors(item.colors, item.text, patch.text) }),
+      ...(patch.kind !== undefined && patch.kind !== item.kind && {
+        imageWidth: undefined, imageCaption: undefined, imageAlign: undefined, imageOriginal: undefined, imageCrop: undefined,
+      }),
+      ...patch,
     } : item), typeof typing === 'string' ? typing : typing ? id : undefined)
   }
 
-  function add(afterId?: string) {
-    const index = afterId ? current.current.findIndex(candidate => candidate.id === afterId) : -1
+  function add(afterId: string) {
+    const index = current.current.findIndex(candidate => candidate.id === afterId)
+    if (index < 0) return
     const item = { ...block(), column: current.current[index]?.column }
-    if (afterId && folded.has(afterId)) toggleFold(afterId)
-    const position = index === -1 ? current.current.length : index + 1
+    if (folded.has(afterId)) toggleFold(afterId)
     const next = [...current.current]
-    next.splice(position, 0, item)
+    next.splice(index + 1, 0, item)
     update(next)
     setEditing(item.id)
     setMenu(undefined)
@@ -594,10 +667,11 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   function replaceAndInsert(item: Block, patch: Partial<Block>, next: Block) {
-    const index = current.current.findIndex(candidate => candidate.id === item.id)
+    const isDraft = item.id === draft.id
+    const index = isDraft ? current.current.length : current.current.findIndex(candidate => candidate.id === item.id)
     if (index < 0) return
     const blocks = [...current.current]
-    blocks.splice(index, 1, { ...item, ...patch }, { ...next, column: item.column })
+    blocks.splice(index, isDraft ? 0 : 1, { ...item, ...patch }, { ...next, column: item.column })
     pendingCaret.current = { id: next.id, offset: 0 }
     update(blocks)
     setEditing(next.id)
@@ -612,7 +686,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   function insertBlocks(item: Block, start: number, end: number, inserted: Block[], focusIndex: number) {
-    const index = current.current.findIndex(candidate => candidate.id === item.id)
+    const index = item.id === draft.id ? current.current.length : current.current.findIndex(candidate => candidate.id === item.id)
     if (index < 0) return
     const before = item.text.slice(0, start).replace(/\r?\n$/, '')
     const tail = item.text.slice(end)
@@ -638,8 +712,95 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     return focus.id
   }
 
+  async function pasteAttachments(files: File[], item: Block, field: BlockField) {
+    const selection = readBlockField(field)
+    const parts = item.kind === 'text' && field === input.current ? splitBlockField(field) : undefined
+    const inserted: Block[] = []
+    let failure: string | undefined
+    for (const file of files) {
+      const kind = file.type.startsWith('image/') ? 'image' : 'file'
+      const name = file.name || t(kind === 'image' ? '图片' : '附件')
+      try {
+        const asset = await addAttachment(file.name ? file : new File([file], name, { type: file.type }))
+        inserted.push({ ...block(kind, name), asset })
+      } catch (error) {
+        failure ??= error instanceof Error ? error.message : t('无法保存附件')
+      }
+    }
+    if (failure) report(failure)
+    if (!inserted.length) return
+
+    const mounted = !!editor.current
+    const source = mounted ? current.current : readPageBlocks()
+    if (!source) return
+    const index = source.findIndex(candidate => candidate.id === item.id)
+    if (index < 0 && item.id !== draft.id) return
+    const live = source[index] ?? item
+    const unchanged = live.kind === item.kind && live.text === item.text
+    const caret = document.activeElement === field && unchanged ? readBlockField(field) : undefined
+    const keepTyping = mounted && caret?.start === selection.start && caret.end === selection.end
+    const replacement: Block[] = inserted.map(attachment => ({ ...attachment, column: live.column }))
+    const next = [...source]
+    let continuation: Block | undefined
+    if (parts && unchanged) {
+      const [before, after] = parts
+      if (before) replacement.unshift({ ...live, text: before, colors: shiftTextColors(live.colors, live.text, before) })
+      else replacement[0].id = item.id
+      if (after || keepTyping) {
+        const colors = after === selection.value.slice(selection.end) ? live.colors?.flatMap(range => range.to > selection.end
+          ? [{ ...range, from: Math.max(0, range.from - selection.end), to: range.to - selection.end }] : []) : undefined
+        continuation = { ...block('text', after), column: live.column, color: live.color, colors }
+      }
+      if (continuation) replacement.push(continuation)
+      next.splice(index < 0 ? next.length : index, index < 0 ? 0 : 1, ...replacement)
+    } else {
+      if (keepTyping) {
+        continuation = { ...block(), column: live.column }
+        replacement.push(continuation)
+      }
+      // A changed or structured block stays intact while its attachments are saved.
+      next.splice(index < 0 ? next.length : index + 1, 0, ...replacement)
+    }
+    if (!mounted) {
+      recordBlocks(history, { blocks: source }, next)
+      saveBlocks(next)
+      return
+    }
+    update(next)
+    if (continuation && keepTyping) {
+      pendingCaret.current = { id: continuation.id, offset: 0 }
+      setEditing(continuation.id)
+    }
+  }
+
+  function handleAttachmentPaste(event: ClipboardEvent<HTMLDivElement>) {
+    const field = event.target instanceof Element ? event.target.closest<BlockField>('.inline-block-input, .block-edit textarea') : null
+    if (!field) return
+    const { files, items } = event.clipboardData
+    const attachments = files.length ? [...files] : [...items].flatMap(item => {
+      const file = item.kind === 'file' ? item.getAsFile() : null
+      return file ? [file] : []
+    })
+    if (!attachments.length) return
+    const id = field.closest<HTMLElement>('[data-editor-block]')?.dataset.editorBlock
+    const item = current.current.find(candidate => candidate.id === id) ?? (id === draft.id ? draft : undefined)
+    if (!item) return
+    event.preventDefault()
+    setMenu(undefined)
+    void pasteAttachments(attachments, item, field)
+  }
+
   function exitList(item: Block, start: number, end: number) {
     insertBlocks(item, start, end, [block()], 0)
+  }
+
+  function splitMarkdownParagraph(item: Block, start: number, end: number, before: string, after: string) {
+    const live = current.current.find(candidate => candidate.id === item.id)
+    if (live?.text !== item.text) return
+    const text = item.text.slice(0, start) + before + item.text.slice(end)
+    const offset = start + before.length
+    const id = insertBlocks({ ...item, text, colors: shiftTextColors(item.colors, item.text, text) }, offset, offset, [block('text', after)], 0)
+    if (id) pendingCaret.current = { id, offset: 0 }
   }
 
   function choose(item: Block, kind: BlockChoice, append = false) {
@@ -659,6 +820,14 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       setEditing(item.id)
       return item.id
     }
+    if (kind === 'database') {
+      const entry = block('database')
+      if (text.trim() || item.asset || item.target || item.extra) replaceAndInsert(item, {}, entry)
+      else applyChoice({ kind, text: '', target: undefined, databaseView: undefined })
+      setEditing(undefined)
+      pendingCaret.current = undefined
+      return
+    }
     if (kind === 'board') {
       const shapeBlock = { ...block('board'), board: emptyBoard }
       if (text.trim() || item.asset || item.target || item.extra) replaceAndInsert(item, {}, shapeBlock)
@@ -671,11 +840,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
         applyChoice({ kind: 'markdown', text })
         return
       }
-      const source = writeMarkdownTable({
-        align: [null, null, null],
-        rows: [[1, 2, 3].map(index => plainTableCell(t('列 {0}', index))),
-          Array(3).fill(emptyTableCell), Array(3).fill(emptyTableCell)],
-      })
+      const source = newMarkdownTable([1, 2, 3].map(index => t('列 {0}', index)))
       if (text.trim() || item.asset || item.target || item.extra) replaceAndInsert(item, {}, block('markdown', source))
       else applyChoice({ kind: 'markdown', text: source })
       pendingCaret.current = undefined
@@ -714,6 +879,22 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   function move(from: string, target: string, side: BlockSide) {
     const next = placeBlock(current.current, from, target, side)
     if (next !== current.current) update(next)
+  }
+
+  function removeBlock(id: string) {
+    update(normalizeColumns(current.current.filter(item => item.id !== id)))
+    setMenu(undefined)
+  }
+
+  async function saveImageCrop(item: Block, box?: ImageCrop, file?: File) {
+    const original = item.imageOriginal ?? item.asset
+    if (!original || box && !file) throw new Error(t('无法裁剪图片'))
+    const asset = file ? await addAttachment(file) : original
+    const live = current.current.find(candidate => candidate.id === item.id)
+    if (!editor.current || live?.kind !== 'image' || live.asset !== item.asset || live.imageOriginal !== item.imageOriginal) {
+      throw new Error(t('图片已更改，请重试'))
+    }
+    change(item.id, { asset, imageOriginal: box ? original : undefined, imageCrop: box })
   }
 
   function splitColumn(item: Block) {
@@ -755,14 +936,62 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     })
   }
 
+  function mentionPage(item: Block, page: Page, range: [number, number]) {
+    const [from, to] = range
+    const selection = input.current && readBlockField(input.current)
+    setMenu(undefined)
+    if (!selection || selection.start !== to || selection.end !== to) return
+    const label = titleOf(page).replace(/[\\`*_~\[\]<>]/g, '\\$&').replaceAll('&', '&amp;')
+    const tail = item.text.slice(to)
+    const space = !tail || !/^[\s,.;:!?，。；：！？]/.test(tail) ? ' ' : ''
+    const link = `[@${label}](motion-page:${page.id})${space}`
+    pendingCaret.current = { id: item.id, offset: from + link.length }
+    change(item.id, { text: item.text.slice(0, from) + link + tail })
+  }
+
+  function backspaceAtStart(item: Block, index: number, value: string) {
+    const source = current.current
+    let previousIndex = index - 1
+    while (previousIndex >= 0 && isHidden(source[previousIndex])) previousIndex--
+    const previous = source[previousIndex]
+    if (!previous) {
+      if (value || !['h1', 'h2', 'h3', 'bullet', 'numbered', 'todo', 'quote'].includes(item.kind)) return false
+      turnInto(item, { kind: 'text' })
+      return true
+    }
+
+    const offset = previous.text.length
+    const sameColumn = previous.column?.group === item.column?.group && previous.column?.index === item.column?.index
+    const merge = value && previous.kind === 'text' && item.kind !== 'markdown' && sameColumn
+    if (merge) {
+      let colors = previous.colors
+      if (item.color && item.color !== previous.color) colors = paintText(colors, offset, offset + value.length, item.color)
+      for (const range of item.colors ?? []) colors = paintText(colors, offset + range.from, offset + range.to, range.color)
+      const next = [...source]
+      next[previousIndex] = { ...previous, text: previous.text + value, colors }
+      next.splice(index, 1)
+      update(normalizeColumns(next))
+    } else if (!value && item.id !== draft.id) {
+      update(normalizeColumns(source.filter(candidate => candidate.id !== item.id)))
+    }
+    pendingCaret.current = { id: previous.id, offset, atEnd: !merge }
+    setEditing(previous.id)
+    setMenu(undefined)
+    return true
+  }
+
   function handleKey(event: KeyboardEvent<BlockField>, item: Block, index: number) {
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
     const field = event.currentTarget
     const { start, end, value } = readBlockField(field)
-    const plainKey = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+    const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey
+    const plainKey = unmodified && !event.shiftKey
     const atEnd = start === value.length && end === value.length
     const matching = menu?.id === item.id && menu.mode === 'type' && !event.shiftKey &&
       ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key) ? matchChoices(menu.query) : []
+    const mentioned = plainKey && menu?.mode === 'mention' && menu.id === item.id && start === end && start === menu.range?.[1] &&
+      ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key) ? matchPages(pages, menu.query) : []
+    if (menu?.mode === 'mention' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) setMenu(undefined)
     if (plainKey && event.key === 'Enter' && start === end &&
       (item.kind !== 'text' || !atEnd || value.includes('\n'))) {
       const fence = codeFenceAt(value, start)
@@ -793,46 +1022,44 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     } else if (event.key === 'Escape') {
       if (menu) setMenu(undefined)
       else event.currentTarget.blur()
+    } else if (mentioned.length && menu?.range) {
+      event.preventDefault()
+      const position = menu.selected ?? 0
+      if (event.key === 'Enter') mentionPage(item, mentioned[position], menu.range)
+      else setMenu({ ...menu, selected: (position + (event.key === 'ArrowDown' ? 1 : -1) + mentioned.length) % mentioned.length })
     } else if (menu && matching.length) {
       event.preventDefault()
       const position = menu.selected ?? 0
       if (event.key === 'Enter') choose(item, matching[position].kind)
       else setMenu({ ...menu, selected: (position + (event.key === 'ArrowDown' ? 1 : -1) + matching.length) % matching.length })
-    } else if (plainKey && event.key === 'Enter' && (isListKind(item.kind) || headingLevel(item.kind))) {
+    } else if (unmodified && event.key === 'Enter') {
+      if (event.shiftKey && field instanceof HTMLTextAreaElement) return
       event.preventDefault()
+      const [before, after] = splitBlockField(field)
+      if (event.shiftKey) {
+        pendingCaret.current = { id: item.id, offset: before.length + 1 }
+        change(item.id, { text: before + '\n' + after })
+        setMenu(undefined)
+        return
+      }
       if (folded.has(item.id)) toggleFold(item.id)
       if (isListKind(item.kind) && !value.trim()) {
         turnInto(item, { kind: 'text', text: '' })
         return
       }
-      const [before, after] = splitBlockField(field)
-      const heading = headingLevel(item.kind)
-      const next = block(heading ? 'text' : item.kind, after)
+      const next = block(isListKind(item.kind) || (item.kind === 'markdown' && after) ? item.kind : 'text', after)
       const listNumber = sections.numbers.get(item.id)
       if (listNumber !== undefined) next.extra = String(listNumber + 1)
-      if (!heading) next.color = item.color
+      if (next.kind === item.kind) next.color = item.color
       if (after === value.slice(end)) next.colors = item.colors?.flatMap(range => range.to > end
         ? [{ ...range, from: Math.max(0, range.from - end), to: range.to - end }] : [])
       replaceAndInsert(item, { text: before, colors: shiftTextColors(item.colors, item.text, before) }, next)
-    } else if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key === 'Enter' && !(field instanceof HTMLTextAreaElement)) {
+    } else if (plainKey && event.key === 'Backspace' && blockFieldAtStart(field) && backspaceAtStart(item, index, value)) {
       event.preventDefault()
-      const [before, after] = splitBlockField(field)
-      pendingCaret.current = { id: item.id, offset: before.length + 1 }
-      change(item.id, { text: before + '\n' + after })
-      if (menu?.mode === 'type') setMenu(undefined)
-    } else if (event.key === 'Backspace' && !item.text && ['h1', 'h2', 'h3', 'bullet', 'numbered', 'todo', 'quote'].includes(item.kind)) {
-      event.preventDefault()
-      turnInto(item, { kind: 'text' })
-    } else if (event.key === 'Backspace' && !item.text && current.current.length > 1) {
-      event.preventDefault()
-      const previous = current.current[index - 1]
-      update(normalizeColumns(current.current.filter(candidate => candidate.id !== item.id)))
-      setEditing(previous?.id)
-      setMenu(undefined)
     }
   }
 
-  function render(item: Block, content: ReactNode, selected: boolean, rowPages: Page[] | undefined, rowAssets: Record<string, Asset>, listNumber?: number) {
+  function render(item: Block, content: ReactNode, selected: boolean, focusEnd: boolean, rowPages: Page[] | undefined, rowAssets: Record<string, Asset>, listNumber?: number) {
     switch (item.kind) {
       case 'h1':
       case 'h2':
@@ -850,7 +1077,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
         {isPageIcon(item.calloutIcon) ? <PageGlyph icon={item.calloutIcon} size={18} /> : <Info size={18} />}
       </button>{content}</div>
       case 'code': return <Suspense fallback={<pre className="code-block code-loading">{item.text || t('输入代码')}</pre>}>
-        <CodeBlock source={item.text} language={item.extra} focus={selected} report={report}
+        <CodeBlock source={item.text} language={item.extra} focus={selected} focusEnd={focusEnd} report={report}
           changeLanguage={extra => change(item.id, { extra })} changeSource={text => change(item.id, { text }, true)}
           finishFence={value => {
             if (!item.fence) return false
@@ -861,7 +1088,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
           }} />
       </Suspense>
       case 'divider': return <hr className="block-divider" />
-      case 'board': return <BoardBlock board={item.board} active={selected} change={board => change(item.id, { board })}
+      case 'board': return <BoardBlock board={item.board} active={selected && !focusEnd} change={board => change(item.id, { board })}
         assets={rowAssets} addImage={addAttachment} report={report}
         deactivate={() => setEditing(currentId => currentId === item.id ? undefined : currentId)} />
       case 'page': {
@@ -870,28 +1097,40 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
           <span className="page-link-icon"><FileText size={16} /></span><span>{target ? titleOf(target) : item.target ? t('打开页面') : t('选择页面')}</span><ArrowUpRight size={15} />
         </button>
       }
+      case 'database': return renderDatabase?.(item, value => change(item.id, value))
       case 'image':
       case 'file': {
         const kind = item.kind
-        return item.asset ? <Attachment id={item.asset} text={item.text} assets={rowAssets} image={kind === 'image'} /> : <button className="soft-button" onClick={() => choose(item, kind)}>{t('选择文件')}</button>
+        return item.asset ? <Attachment id={item.asset} text={item.text} assets={rowAssets} image={kind === 'image'}
+          imageLayout={kind === 'image' ? {
+            imageWidth: item.imageWidth, imageCaption: item.imageCaption, imageAlign: item.imageAlign,
+            imageOriginal: item.imageOriginal, imageCrop: item.imageCrop, change: patch => change(item.id, patch),
+            crop: (box, file) => saveImageCrop(item, box, file),
+            dragEvents: drag.handlers(item.id, () => { setMenu(undefined); setPreviewId(item.id) }),
+          } : undefined} />
+          : <button className="soft-button" onClick={() => choose(item, kind)}>{t('选择文件')}</button>
       }
       default: return content
     }
   }
 
-  function renderRow({ item, index, last, selected, retained, foldable, folded, hidden, listNumber, visibleMenu, dropSide, dragging, definitions, assets, pages, t }: RowPresentation) {
+  function renderRow({ item, index, last, selected, retained, foldable, folded, hidden, listNumber, entry, focusEnd, visibleMenu, dropSide, dragging, definitions, assets, pages, t }: RowPresentation) {
       const table = tableFor(item)
       const kind = table ? 'table' : item.kind === 'toggle' ? 'h3' : item.kind
       const choice = choiceByKind.get(kind)
       const KindIcon = choice?.icon ?? AlignLeft
-      const editable = !['divider', 'page', 'image', 'file', 'code', 'board'].includes(item.kind)
+    const divider = kind === 'divider'
+    const emptyLine = kind === 'text' && item.text === ''
+      const editable = !['divider', 'page', 'image', 'file', 'code', 'board', 'database'].includes(item.kind)
       const active = !table && selected && editable
-      const keepInput = editable && !table && (active || (retained && item.kind !== 'markdown'))
+      const keepInput = editable && !table && (entry || active || (retained && item.kind !== 'markdown'))
+      const hint = t('开始输入，或用 / 插入内容、@ 提及页面')
       const listId = `block-types-${item.id}`
       const dropClass = dropSide ? `drop-${dropSide}` : ''
       const textEvents = {
         onKeyDown: (event: KeyboardEvent<BlockField>) => handleKey(event, item, index),
         onPaste: (event: ClipboardEvent<BlockField>) => {
+          if (event.defaultPrevented) return
           const pasted = pastedMarkdownBlocks(event.clipboardData.getData('text/plain'))
           if (!pasted.length) return
           event.preventDefault()
@@ -908,57 +1147,92 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
           if (event.relatedTarget && (event.currentTarget.closest('.editor-row')?.contains(event.relatedTarget) ||
               popover.current?.contains(event.relatedTarget))) return
           setEditing(currentId => currentId === item.id ? undefined : currentId)
-          setMenu(currentMenu => currentMenu?.id === item.id && currentMenu.mode === 'type' ? undefined : currentMenu)
+          setMenu(currentMenu => currentMenu?.id === item.id && (currentMenu.mode === 'type' || currentMenu.mode === 'mention') ? undefined : currentMenu)
         },
       }
       const changeText = (text: string, anchor: BlockField | null) => {
+        const selection = anchor ? readBlockField(anchor) : undefined
         change(item.id, { text }, true)
-        const [from, to] = anchor && item.kind === 'text' ? lineRange(text, readBlockField(anchor).start) : [0, text.length]
+        const [from, to] = selection && item.kind === 'text' ? lineRange(text, selection.start) : [0, text.length]
         const line = text.slice(from, to)
-        if (line.startsWith('/') && !line.includes('\n')) setMenu({
-          id: item.id, query: line.slice(1).trim(), mode: 'type', anchor: anchor ?? undefined, command: [from, to],
-        })
-        else if (visibleMenu?.mode === 'type') setMenu(undefined)
+        if (line.startsWith('/') && !line.includes('\n')) {
+          setMenu({ id: item.id, query: line.slice(1).trim(), mode: 'type', anchor: anchor ?? undefined, command: [from, to] })
+          return
+        }
+        const mention = selection && selection.start === selection.end && item.kind !== 'markdown' ? mentionAt(text, selection.start) : undefined
+        if (mention && selection) setMenu({ id: item.id, query: mention.query, mode: 'mention', anchor: anchor ?? undefined,
+          range: [mention.start, selection.end], animated: !visibleMenu })
+        else if (visibleMenu?.mode === 'type' || visibleMenu?.mode === 'mention') setMenu(undefined)
       }
-      const controls = visibleMenu?.mode === 'type' ? listId : undefined
-      const activeDescendant = visibleMenu?.mode === 'type' && matchChoices(visibleMenu.query).length ? `${listId}-${visibleMenu.selected ?? 0}` : undefined
+      const mentions = visibleMenu?.mode === 'mention' ? matchPages(pages, visibleMenu.query) : []
+      const addMenuOpen = emptyLine && visibleMenu?.mode === 'type' && !visibleMenu.command
+      const suggestions = visibleMenu?.mode === 'type'
+        ? (addMenuOpen ? groupedChoices : matchChoices(visibleMenu.query)).map(({ kind, label, icon: Icon, group }) => ({
+          id: kind, label: t(label), icon: <Icon size={16} />, group,
+        }))
+        : mentions.map(page => ({ id: page.id, label: titleOf(page), icon: <PageGlyph icon={page.icon} /> }))
+      const controls = visibleMenu?.mode === 'type' || visibleMenu?.mode === 'mention' ? listId : undefined
+      const activeDescendant = controls && suggestions.length ? `${listId}-${visibleMenu?.selected ?? 0}` : undefined
       const foldLabel = t(folded ? '展开标题内容' : '收起标题内容')
       return <div id={`block-${item.id}`} data-editor-block={item.id} data-kind={kind} data-block-color={item.color}
+        data-editor-entry={entry || undefined} data-editor-draft={item.id === draft.id || undefined}
+        tabIndex={divider ? 0 : editable ? undefined : -1}
+        role={divider ? 'group' : undefined} aria-label={divider ? t('分割线') : undefined}
+        aria-keyshortcuts={divider ? 'Delete Backspace' : undefined}
+        onClick={divider ? event => {
+          if (event.target !== event.currentTarget && !(event.target instanceof HTMLHRElement)) return
+          event.currentTarget.focus({ preventScroll: true })
+          setMenu(undefined)
+        } : undefined}
+        onKeyDown={divider ? event => {
+          if (event.target !== event.currentTarget || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 ||
+            event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !['Delete', 'Backspace'].includes(event.key)) return
+          event.preventDefault()
+          removeBlock(item.id)
+        } : undefined}
         hidden={hidden} data-folded={folded || undefined} data-menu-open={visibleMenu ? '' : undefined}
         className={`editor-row ${active ? 'is-editing' : ''} ${dropClass} ${dragging ? 'block-dragging' : ''}`}>
-        <div className="block-handles">
+        {!sheet && (emptyLine ? <div className="block-handles">
+          <button type="button" className="icon-button block-add-handle" title={t('添加块')} aria-label={t('添加块')}
+            aria-haspopup="listbox" aria-expanded={addMenuOpen} aria-controls={addMenuOpen ? listId : undefined}
+            onMouseDown={event => event.preventDefault()} onClick={event => {
+              event.currentTarget.focus({ preventScroll: true })
+              setMenu(addMenuOpen ? undefined : { id: item.id, mode: 'type', query: '', anchor: event.currentTarget, animated: event.detail > 0 })
+            }}><Plus size={16} aria-hidden="true" /></button>
+        </div> : !entry && <div className="block-handles">
           <button type="button" className="block-type-handle grab" title={t(choice?.label ?? '正文')}
             aria-label={t('{0}，块菜单', t(choice?.label ?? '正文'))} aria-expanded={!!visibleMenu}
-            {...drag.handlers(item.id)} onMouseDown={event => event.preventDefault()} onClick={event => {
-              if (event.detail === 0 || drag.keyboardOrClick()) setMenu(visibleMenu ? undefined : {
-                id: item.id, query: '', mode: 'options', animated: event.detail > 0, anchor: event.currentTarget,
-              })
-            }}><KindIcon className="block-kind-icon" size={16} aria-hidden="true"/><GripVertical className="block-grip" size={12} aria-hidden="true" /></button>
+            {...drag.handlers(item.id, event => setMenu(visibleMenu ? undefined : {
+              id: item.id, query: '', mode: 'options', animated: event.detail > 0, anchor: event.currentTarget,
+            }))} onMouseDown={event => event.preventDefault()}>
+            <KindIcon className="block-kind-icon" size={16} aria-hidden="true"/><GripVertical className="block-grip" size={12} aria-hidden="true" />
+          </button>
           {foldable && <button type="button" className="section-fold" title={foldLabel} aria-label={foldLabel} aria-expanded={!folded}
             onClick={() => { setMenu(undefined); toggleFold(item.id) }}>
             {folded ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
           </button>}
-        </div>
-        {table ? <TableBlock table={table} focus={selected}
+        </div>)}
+        {table ? <TableBlock table={table} focus={selected} focusEnd={focusEnd} sheet={sheet}
           change={(text, cell) => change(item.id, { text }, cell ? `${item.id}:${cell}` : false)} />
           : render(item, editable ? <>
-          {keepInput && <div className="block-edit" hidden={!active}>
-          <div className="format-bar">
+          {keepInput && <div className="block-edit" hidden={!active && !entry}>
+          {!entry && <div className="format-bar">
             <button className="icon-button" title={t('粗体')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '**')}><Bold size={13} /></button>
             <button className="icon-button" title={t('斜体')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '*')}><Italic size={13} /></button>
             <button className="icon-button" title={t('行内代码')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '`')}><Code2 size={13} /></button>
             <button className="icon-button" title={t('文字颜色')} aria-expanded={visibleMenu?.mode === 'color'} onMouseDown={event => event.preventDefault()}
               onClick={event => showColors(item, true, event.currentTarget)}><Palette size={14} /></button>
-          </div>
+          </div>}
           {item.kind === 'markdown' ? <>
             <textarea ref={field => { input.current = field }} value={item.text} aria-label={t('编辑块')} placeholder={t('输入 / 选择块类型')} rows={1}
               aria-controls={controls} aria-activedescendant={activeDescendant} {...textEvents}
               onChange={event => changeText(event.target.value, event.currentTarget)} />
             {visibleMenu?.mode !== 'type' && <InlinePreview text={item.text} colors={item.colors} />}
-          </> : <InlineBlockInput field={active ? input : undefined} source={item.text} colors={item.colors} label={t('编辑块')} placeholder={t('输入正文')}
+          </> : <InlineBlockInput field={active ? input : undefined} source={item.text} colors={item.colors} label={t('编辑块')}
+            placeholder={item.kind === 'text' ? hint : t('输入正文')} onFocus={() => { if (entry) setEditing(item.id) }}
             controls={controls} activeDescendant={activeDescendant} {...textEvents} change={text => changeText(text, input.current)} />}
         </div>}
-        <div className={item.kind === 'markdown' ? 'block-content' : 'block-content block-content-lines'} tabIndex={0} hidden={active}
+        <div className={item.kind === 'markdown' ? 'block-content' : 'block-content block-content-lines'} tabIndex={0} hidden={active || entry}
           aria-label={editable ? t('编辑内容块') : undefined}
           onClick={event => {
             if ((event.target as Element).closest('a,button,input,.embedded-code,.markdown-paragraph-edit,.table-block') || !window.getSelection()?.isCollapsed) return
@@ -967,16 +1241,23 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
           }}
           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setEditing(item.id) } }}>
           {item.text ? <RenderedMarkdownBlock item={item} definitions={definitions} assets={assets} actions={markdownActions} />
-            : <span className="block-placeholder">{t('输入正文')}</span>}
-        </div></> : null, selected, pages, assets, listNumber)}
-        {visibleMenu?.anchor && <BlockPopover anchor={visibleMenu.anchor} atCaret={!!visibleMenu.command} animated={visibleMenu.animated}
+            : item.kind !== 'text' && <span className="block-placeholder">{t('输入正文')}</span>}
+        </div></> : null, selected, focusEnd, pages, assets, listNumber)}
+        {visibleMenu?.anchor && <BlockPopover anchor={visibleMenu.anchor} atCaret={!!visibleMenu.command || visibleMenu.mode === 'mention'} animated={visibleMenu.animated}
+          insertMenu={addMenuOpen}
           focusFirst={visibleMenu.mode === 'options' && !visibleMenu.animated} panel={popover}>
-          {visibleMenu.mode === 'type' && <BlockMenu id={listId} query={visibleMenu.query} selected={visibleMenu.selected ?? 0}
-            focus={!active || (visibleMenu.anchor !== input.current && !!popover.current?.contains(document.activeElement))}
+          {controls && <SuggestionMenu id={listId} query={visibleMenu.query} selected={visibleMenu.selected ?? 0} matching={suggestions} grouped={addMenuOpen}
+            label={t(visibleMenu.mode === 'mention' ? '提及页面' : '块类型')}
+            empty={t(visibleMenu.mode === 'mention' ? '没有匹配的页面' : '没有匹配的块')}
+            focus={addMenuOpen || !active || (visibleMenu.anchor !== input.current && !!popover.current?.contains(document.activeElement))}
             select={selection => setMenu({ ...visibleMenu, selected: selection })}
-            pick={kind => choose(item, kind)} close={() => setMenu(undefined)} />}
+            pick={id => {
+              const page = mentions.find(candidate => candidate.id === id)
+              if (page && visibleMenu.range) mentionPage(item, page, visibleMenu.range)
+              else if (visibleMenu.mode === 'type') choose(item, id as BlockChoice)
+            }} close={() => setMenu(undefined)} />}
           {visibleMenu.mode === 'options' && <>
-            {item.kind !== 'board' && <button onMouseDown={event => event.preventDefault()}
+            {item.kind !== 'board' && item.kind !== 'database' && <button onMouseDown={event => event.preventDefault()}
               onClick={event => setMenu({ ...visibleMenu, query: '', mode: 'type', animated: event.detail > 0 })}><AlignLeft size={15} />{t('更改块类型')}</button>}
             <button onClick={() => add(item.id)}><Plus size={15} />{t('在下方添加块')}</button>
             {foldable && <button onClick={() => { toggleFold(item.id); setMenu(undefined) }}>
@@ -986,7 +1267,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
               : <button onClick={() => splitColumn(item)}><Columns2 size={15} />{t('并排分栏')}</button>}
             <button disabled={index === 0} onClick={() => { const target = current.current[index - 1]; if (target) move(item.id, target.id, 'before'); setMenu(undefined) }}><ArrowUp size={15} />{t('上移')}</button>
             <button disabled={last} onClick={() => { const target = current.current[index + 1]; if (target) move(item.id, target.id, 'after'); setMenu(undefined) }}><ArrowDown size={15} />{t('下移')}</button>
-            <button className="danger" onClick={() => { update(normalizeColumns(current.current.filter(candidate => candidate.id !== item.id))); setMenu(undefined) }}><Trash2 size={15} />{t('删除块')}</button>
+            <button className="danger" onClick={() => removeBlock(item.id)}><Trash2 size={15} />{t('删除块')}</button>
           </>}
           {visibleMenu.mode === 'color' && <div className="color-palette" role="group" aria-label={visibleMenu.range ? t('选中文字颜色') : t('整块文字颜色')}>
             <button onMouseDown={event => event.preventDefault()} onClick={() => setColor(item)} aria-pressed={!visibleMenu.range && !item.color}>
@@ -1005,18 +1286,28 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   const positions = useMemo(() => new Map(blocks.map((item, index) => [item.id, index])), [blocks])
+  const rows = !sheet && entryId === draft.id ? [...sections.rows, { key: draft.id, group: undefined, columns: [[draft]] }] : sections.rows
   const isHidden = (item: Block) => sections.owners.get(item.id)?.some(id => folded.has(id)) ?? false
+  const gallery: GalleryImage[] = previewId ? sections.rows.flatMap(row => row.columns.flat()).flatMap(item => {
+    if (item.kind !== 'image' || !item.asset || isHidden(item) || !Object.hasOwn(assets, item.asset)) return []
+    const asset = { ...assets[item.asset], id: item.asset }
+    const original = item.imageOriginal && Object.hasOwn(assets, item.imageOriginal)
+      ? { ...assets[item.imageOriginal], id: item.imageOriginal } : undefined
+    return [{ id: item.id, asset, original, alt: item.text || asset.name, caption: item.imageCaption }]
+  }) : []
+  const previewIndex = gallery.findIndex(entry => entry.id === previewId)
   const rowElement = (item: Block) => {
-    const index = positions.get(item.id)!
+    const index = positions.get(item.id) ?? blocks.length
     const visibleMenu = menu?.id === item.id ? menu : undefined
     return <EditorRow key={item.id} item={item} index={index} last={index === blocks.length - 1}
       selected={editing === item.id} retained={retainedBlock.current === item.id} visibleMenu={visibleMenu}
+      entry={entryId === item.id} focusEnd={pendingCaret.current?.id === item.id && pendingCaret.current.atEnd === true}
       foldable={sections.foldable.has(item.id)} folded={folded.has(item.id)} hidden={isHidden(item)} listNumber={sections.numbers.get(item.id)}
       dropSide={drag.target?.id === item.id ? drag.target.side : undefined} dragging={drag.dragging === item.id}
-      assets={assets} definitions={definitions} pages={item.kind === 'page' || visibleMenu?.mode === 'link' ? pages : undefined}
+      assets={assets} definitions={definitions} pages={item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
       render={latestRow} t={t} />
   }
-  return <div ref={editor} className="editor" aria-label={t('页面内容')} onKeyDown={event => {
+  return <div ref={editor} className="editor" data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onPasteCapture={handleAttachmentPaste} onKeyDown={event => {
     if (event.key === 'Escape' && menu) {
       if (popover.current?.contains(event.target as Node)) menu.anchor?.focus({ preventScroll: true })
       setMenu(undefined)
@@ -1027,7 +1318,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     {(compact || isMobile) && <div className="editor-touch-toolbar" role="toolbar" aria-label={t('编辑工具')}>
       <button type="button" disabled={!history.past.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(false)}><Undo2 size={17} />{t('撤销')}</button>
       <button type="button" disabled={!history.future.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(true)}><Redo2 size={17} />{t('重做')}</button>
-      <button type="button" onClick={() => setInserting(true)}><Plus size={17} />{t('插入')}</button>
+      {!sheet && <button type="button" onClick={() => setInserting(true)}><Plus size={17} />{t('插入')}</button>}
       {editing && !['board', 'image', 'file', 'page', 'divider', 'code'].includes(editingKind ?? '') && <div className="editor-touch-formats" role="group" aria-label={t('文字格式')}>
         {formatActions.map(({ Icon, marker, label }) => <button type="button" key={label} aria-label={t(label)} title={t(label)}
           onPointerDown={event => event.preventDefault()} onClick={() => { const item = current.current.find(item => item.id === editing); if (item) format(item, marker) }}><Icon size={17} /></button>)}
@@ -1045,24 +1336,25 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       if (!file || !pending) return
       try {
         const id = await addAttachment(file)
-        change(pending.id, { kind: pending.kind, asset: id, text: file.name })
+        change(pending.id, { kind: pending.kind, asset: id, text: file.name, imageOriginal: undefined, imageCrop: undefined })
       } catch (error) { report(error instanceof Error ? error.message : t('无法保存附件')) }
     }} />
-    {sections.rows.map(row => row.group && row.columns.every(column => column.length)
+    {rows.map(row => row.group && row.columns.every(column => column.length)
       ? <div className="editor-columns" hidden={row.columns.every(items => items.every(isHidden))} role="group" aria-label={t('两栏布局')} key={row.key}>
         {row.columns.map((items, index) => <div className="editor-column" key={index}>
           {items.map(rowElement)}
         </div>)}
       </div>
       : row.columns.flat().map(rowElement))}
-    <div className="editor-insert-actions">
+    {!sheet && (compact || isMobile) && <div className="editor-insert-actions">
       <button className="add-block" onMouseDown={event => event.preventDefault()}
-        onClick={() => compact || isMobile ? setInserting(true) : add()}><Plus size={17} />{t('添加块')}</button>
+        onClick={() => setInserting(true)}><Plus size={17} />{t('添加块')}</button>
       <button className="add-block add-board" onMouseDown={event => event.preventDefault()}
         onClick={addBoard}><Shapes size={17} />{t('添加画板')}</button>
-    </div>
+    </div>}
     {iconTarget && <IconPicker title={t('更换提示框图标')} selected={iconTarget.calloutIcon}
       close={() => setIconTarget(undefined)} choose={calloutIcon => change(iconTarget.id, { calloutIcon })}
       reset={iconTarget.calloutIcon ? () => change(iconTarget.id, { calloutIcon: undefined }) : undefined} />}
+    {previewIndex >= 0 && <ImagePreview images={gallery} selected={previewIndex} select={setPreviewId} close={() => setPreviewId(undefined)} />}
   </div>
 }

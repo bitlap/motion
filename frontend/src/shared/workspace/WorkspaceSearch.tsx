@@ -138,7 +138,7 @@ export function WorkspaceSearch({ initialScope, page, workspace, space, spaces, 
     <div className="search-field">
       <Search size={19} aria-hidden="true" />
       <input ref={input} type="search" value={query} aria-label={t(scope === 'page' ? '页内查找' : '搜索资料库')}
-        placeholder={t('搜标题、正文或数据库内容')}
+        placeholder={t('搜标题、正文或多维表格内容')}
         onChange={event => { keyboard.current = true; setQuery(event.target.value); setActive(0); setError(false) }}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229 || !results.length) return

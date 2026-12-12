@@ -70,6 +70,8 @@ pub(crate) fn run() {
             local::change_data_directory,
             local::read_asset,
             local::write_asset,
+            #[cfg(desktop)]
+            local::download_image,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             icloud::icloud_status,
             #[cfg(any(target_os = "macos", target_os = "ios"))]

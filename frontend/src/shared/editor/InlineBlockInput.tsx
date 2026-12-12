@@ -45,7 +45,10 @@ function inlineNode(node: PhrasingContent, source: string, colors: ColorRange[])
   if (node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete' || node.type === 'link') {
     const element = document.createElement(node.type === 'emphasis' ? 'em' : node.type === 'delete' ? 'del' : node.type === 'link' ? 'a' : 'strong')
     if (node.type === 'link') {
-      element.dataset.link = node.url
+      const [label] = node.children
+      const bareLink = node.children.length === 1 && label.type === 'text' && raw === label.value
+      // Keep auto-linked text in its original form so source offsets stay valid while typing.
+      if (!bareLink) element.dataset.link = node.url
       if (node.title) element.dataset.linkTitle = node.title
     }
     element.append(...node.children.map(child => inlineNode(child, source, colors)))
@@ -131,6 +134,18 @@ export function readBlockField(field: BlockField) {
   }
 }
 
+export function blockFieldAtStart(field: BlockField) {
+  if (field instanceof HTMLTextAreaElement) return field.selectionStart === 0 && field.selectionEnd === 0
+  const selection = document.getSelection()
+  const anchor = selection?.anchorNode
+  if (!selection?.isCollapsed || selection.anchorOffset !== 0 || !anchor || !field.contains(anchor)) return false
+  // A formatted first character can still be at the start of the editable block.
+  for (let node: Node | null = anchor; node && node !== field; node = node.parentNode) {
+    if (node.previousSibling) return false
+  }
+  return true
+}
+
 export function selectBlockField(field: BlockField, start: number, end = start) {
   if (field instanceof HTMLTextAreaElement) { field.setSelectionRange(start, end); return }
   const { value, textNodes } = inlineSource(field)
@@ -173,6 +188,7 @@ type Props = {
   controls?: string
   activeDescendant?: string
   change: (value: string) => void
+  onFocus?: (event: FocusEvent<BlockField>) => void
   onKeyDown: (event: KeyboardEvent<BlockField>) => void
   onPaste: (event: ClipboardEvent<BlockField>) => void
   onBlur: (event: FocusEvent<BlockField>) => void
@@ -181,7 +197,7 @@ type Props = {
 }
 
 export function InlineBlockInput({
-  field, source, colors, label, placeholder, controls, activeDescendant, change, onKeyDown, onPaste, onBlur,
+  field, source, colors, label, placeholder, controls, activeDescendant, change, onFocus, onKeyDown, onPaste, onBlur,
   onCompositionStart, onCompositionEnd,
 }: Props) {
   const own = useRef<HTMLDivElement>(null)
@@ -210,6 +226,10 @@ export function InlineBlockInput({
         if (start > offset) next.append(source.slice(offset, start))
         next.append(...paragraph.children.map(node => inlineNode(node, source, colors ?? [])))
         offset = paragraph.position?.end.offset ?? source.length
+        const contentEnd = paragraph.children.at(-1)?.position?.end.offset ?? offset
+        const spacing = source.slice(contentEnd, offset)
+        // Markdown drops trailing spaces that still belong to the editable line.
+        if (/^[ \t]+$/.test(spacing)) next.append(spacing)
       }
       if (offset < source.length) next.append(source.slice(offset))
     } else if (source) next.append(colors?.length ? coloredText(source, 0, colors) : source)
@@ -227,9 +247,9 @@ export function InlineBlockInput({
   }, [source, colors])
 
   return <div ref={own} className="inline-block-input"
-    role="textbox" aria-multiline="true" aria-label={label} data-placeholder={placeholder}
+    role="textbox" aria-multiline="true" aria-label={label} aria-placeholder={placeholder} data-placeholder={placeholder}
     aria-controls={controls} aria-activedescendant={activeDescendant} contentEditable suppressContentEditableWarning
-    onInput={commit} onKeyDown={onKeyDown} onBlur={onBlur}
+    onInput={commit} onFocus={onFocus} onKeyDown={onKeyDown} onBlur={onBlur}
     onPaste={event => {
       onPaste(event)
       if (event.defaultPrevented) return
