@@ -16,7 +16,7 @@
     "ios:dev": "node scripts/ios.mjs run",
     "ios:build": "node scripts/ios.mjs build",
     "test:mobile": "node --test scripts/mobile-platform.test.mjs",
-    "test:spaces": "node --test scripts/project-space.test.mjs scripts/sync-documents.test.mjs scripts/restore-pages.test.mjs",
+    "test:spaces": "node --test scripts/project-space.test.mjs scripts/deletion-snapshot.test.mjs scripts/sync-documents.test.mjs scripts/restore-pages.test.mjs",
     "notices:generate": "node scripts/generate-notices.mjs",
     "ios:test": "node scripts/ios.mjs test",
     "prebuild:ios": "npm run test:mobile && npm run test:icloud && npm run test:spaces",

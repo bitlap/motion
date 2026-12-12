@@ -24,8 +24,8 @@ import { SettingsPanel, type SettingsSection } from './Settings'
 import { Sidebar } from './Sidebar'
 import { ArchivePanel } from './ArchivePanel'
 import { TrashPanel } from './TrashPanel'
-import { moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces'
-import { changeDesktopDirectory, deleteProjectSpace, hashAsset, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type NativeStorageSettings } from '../data/storage'
+import { installSyncedWorkspace, moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces'
+import { changeDesktopDirectory, deleteProjectSpace, hashAsset, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSpaceDeletion, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type NativeStorageSettings } from '../data/storage'
 import { Modal, PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
@@ -731,13 +731,37 @@ function App() {
       await session.flush()
       return session.snapshot().workspace
     },
+    async rememberDeletion(identity, deletion) {
+      await saveSpaceDeletion(identity, deletion)
+    },
+    async remove(space, workspace, deletion, replacement) {
+      const session = await getSession(space.id)
+      const reservation = session.reserve()
+      try {
+        await session.flush()
+        if (session.snapshot().workspace !== workspace) throw new Error(t('本机页面在同步期间发生了变化，请重试'))
+        if (space.id === defaultSpaceId) {
+          // 另一台设备可能将相同同步身份列为自定义空间后删除；本机默认入口保留，换用新身份。
+          const empty = replacement ?? createEmptyWorkspace()
+          await saveWorkspace(space.id, empty, workspace)
+          reservation.install(empty, true)
+          const catalog = await saveSyncedSpace({ ...space, syncId: key() }, space)
+          setOpened(current => current && { ...current, catalog: { ...catalog, activeId: current.session.spaceId } })
+          return
+        }
+        const catalog = await deleteProjectSpace(space.id, workspace, space.name, deletion)
+        reservation.remove()
+        sessions.current.delete(space.id)
+        const fallback = await getSession(defaultSpaceId)
+        setOpened(current => current && (current.session.spaceId === space.id
+          ? { catalog, session: fallback }
+          : { ...current, catalog: { ...catalog, activeId: current.session.spaceId } }))
+      } finally { reservation.release() }
+    },
     async apply(space, workspace, expected) {
       if (expected) {
         const session = await getSession(space.id)
-        await session.commit(latest => {
-          if (latest !== expected.workspace) throw new Error(t('本机页面在同步期间发生了变化，请重试'))
-          return workspace
-        }, true)
+        await installSyncedWorkspace(session, workspace, expected.workspace)
       } else {
         if ((await loadSpaces()).spaces.some(item => item.id === space.id)) throw new Error(t('该空间已在本机创建，请重试'))
         await saveWorkspace(space.id, workspace)

@@ -87,3 +87,10 @@ npm run desktop:icloud -- --debug --bundles app
 - [贡献指南与 PR 约定](../CONTRIBUTING.md)
 - [统一版本与发布](releases.md)
 - [依赖许可清单生成脚本](../scripts/generate-notices.mjs)：安装依赖后运行 `npm run notices:generate`，更新离线第三方许可说明。
+
+### 同步删除的维护约定
+
+- `shared/sync/deletions.ts` 负责内容指纹及删除标记的合并与校验；`recover-deleted-space.ts` 负责文档恢复、引用重映射和幂等插入，平台代码不重复实现。
+- 空间删除标记与目录一起提交；文档永久删除标记与工作区快照一起提交。不要先删资料再单独写标记。
+- 删除标记长期保留。协议 v2 让旧客户端拒绝同步，不能通过忽略未知字段来兼容删除语义。
+- 涉及删除的修改须验证离线设备、新设备、缺失基线、并发编辑、恢复保存失败及上传失败重试；默认空间始终不可删除。

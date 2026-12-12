@@ -8,14 +8,14 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const encode = value => new TextEncoder().encode(JSON.stringify(value))
 const clone = value => JSON.parse(JSON.stringify(value))
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './frontend/src/shared/sync/merge-documents'; export * from './frontend/src/shared/sync/sync-spaces'", resolveDir: process.cwd() },
+  stdin: { contents: "export * from './frontend/src/shared/sync/deletions'; export * from './frontend/src/shared/sync/recover-deleted-space'; export * from './frontend/src/shared/sync/merge-documents'; export * from './frontend/src/shared/sync/sync-spaces'", resolveDir: process.cwd() },
   bundle: true, write: false, format: 'cjs', platform: 'node',
   plugins: [{ name: 'memory-sync', setup(build) {
     build.onResolve({ filter: /^\.\.\/(i18n|data\/(archive|model|storage))$/ }, ({ path }) => ({ path, namespace: 'fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents:
       path.endsWith('i18n') ? 'export const translate=s=>s' :
       path.endsWith('archive') ? 'export const readSnapshot=JSON.parse' :
-      path.endsWith('model') ? 'export const defaultSpaceId="default", isDefaultSpaceName=s=>["默认空间","Default space"].includes(s), key=mock.randomUUID' :
+      path.endsWith('model') ? 'export const createEmptyWorkspace=()=>({version:1,homeId:"new-home",assets:{},pages:[{id:"new-home",title:"Home",parentId:null,icon:"home",favorite:false,updatedAt:"2000-01-01T00:00:00.000Z",blocks:[]}]}), defaultSpaceId="default", isDefaultSpaceName=s=>["默认空间","Default space"].includes(s), key=mock.randomUUID' :
       'export const hashAsset=async b=>mock.hash(b), safeAssetId=s=>/^[a-f0-9]{64}$/.test(s), readAsset=async id=>mock.assets.get(id), writeAsset=async(id,bytes)=>{mock.assets.set(id,bytes)}',
     }))
   } }],
@@ -23,7 +23,7 @@ const { outputFiles } = await build({
 const module = { exports: {} }
 const mock = { hash, randomUUID, assets: new Map() }
 runInNewContext(outputFiles[0].text, { module, exports: module.exports, mock, TextEncoder, TextDecoder, Uint8Array })
-const { mergeDocuments, syncSpaces } = module.exports
+const { mergeDocuments, syncSpaces, pageFingerprint, deletedWorkspacePages, recoverDeletedSpace, changedAfterDeletion } = module.exports
 const page = (id, text, extra = {}) => ({ id, title: id, parentId: null, icon: 'file', favorite: false,
   updatedAt: '2026-12-13T00:00:00Z', blocks: [{ id: `${id}-block`, kind: 'text', text }], ...extra })
 const workspace = (...pages) => ({ version: 1, homeId: 'home', assets: {}, pages: [page('home', ''), ...pages] })
@@ -261,4 +261,235 @@ test('旧客户端没有祖先记录时保守保留不同正文，仍不生成�
   assert.equal(result.errors.length, 0)
   assert.equal(b.get().pages.length, 3)
   assert.deepEqual(new Set(b.get().pages.filter(p => p.id !== 'home').map(p => p.blocks[0].text)), new Set(['left', 'right']))
+})
+
+test('永久删除标记在没有共同基线时也阻止旧文档复活，只有真正不同的编辑产生副本', () => {
+  const original = page('a', 'old')
+  const deleted = { ...workspace(), purgedPages: { a: [pageFingerprint(original)] } }
+  assert.equal(merge([deleted, workspace(original)]).workspace.pages.some(p => p.id === 'a'), false)
+  const edited = workspace(page('a', 'new'))
+  const result = merge([deleted, edited, edited])
+  assert.equal(result.workspace.pages.some(p => p.id === 'a'), false)
+  assert.equal(result.workspace.pages.filter(p => p.syncConflict?.pageId === 'a').length, 1)
+  const again = merge([result.workspace, edited])
+  assert.equal(again.workspace.pages.length, result.workspace.pages.length)
+  assert.deepEqual(again.workspace.purgedPages, result.workspace.purgedPages)
+})
+
+test('空间恢复保留数据库祖先、字段、记录及链接，重复恢复不覆盖已编辑或永久删除的副本', () => {
+  const db = page('db', '', { database: { fields: [{ id: 'field', name: '状态', kind: 'text' }], rows: [{ pageId: 'row', values: { field: 'done' } }], view: 'table' } })
+  const row = page('row', 'old', { parentId: 'db', row: true })
+  const before = workspace(db, row)
+  const deletion = { space: { id: 'custom', name: 'custom' }, pages: deletedWorkspacePages(before) }
+  const after = clone(before)
+  after.pages.find(p => p.id === 'row').blocks[0].text = 'motion-page:db'
+  const selected = changedAfterDeletion(after, deletion)
+  assert.equal(selected.pages.length, 2)
+  const first = clone(recoverDeletedSpace(workspace(), [selected], 'custom'))
+  const restoredDb = first.pages.find(p => p.database)
+  const restoredRow = first.pages.find(p => p.row)
+  assert.equal(restoredDb.database.rows[0].pageId, restoredRow.id)
+  assert.equal(restoredRow.parentId, restoredDb.id)
+  assert.equal(restoredRow.blocks[0].text, `motion-page:${restoredDb.id}`)
+  restoredRow.blocks[0].text = 'edited after recovery'
+  assert.deepEqual(clone(recoverDeletedSpace(first, [selected], 'custom')), first)
+  const purged = { ...first, pages: first.pages.filter(p => p.id !== restoredRow.id), purgedPages: { [restoredRow.id]: [pageFingerprint(restoredRow)] } }
+  assert.deepEqual(clone(recoverDeletedSpace(purged, [selected], 'custom')), purged)
+})
+
+function multiDevice(initial, { legacyRemoved = false, aliasDefault = false } = {}) {
+  const custom = { id: 'custom', name: 'Custom' }, defaultSpace = { id: 'default', syncId: aliasDefault ? 'custom' : 'default-sync', name: 'Default space' }
+  let catalog = { activeId: 'default', spaces: [defaultSpace, ...(initial && !aliasDefault ? [custom] : [])], ...(legacyRemoved ? { removedSpaceIds: ['custom'] } : {}) }
+  const workspaces = new Map([['default', aliasDefault ? clone(initial) : workspace()], ...(initial && !aliasDefault ? [['custom', clone(initial)]] : [])])
+  const client = { storage: storage(), removed: 0, failRemove: false, failApply: false,
+    repo: {
+      catalog: async () => clone(catalog),
+      load: async id => clone(workspaces.get(id)),
+      apply: async (space, next, expected) => {
+        if (client.failApply) throw Error('模拟恢复保存失败')
+        if (expected) assert.deepEqual(clone(expected.workspace), workspaces.get(space.id))
+        workspaces.set(space.id, clone(next))
+        if (!catalog.spaces.some(item => item.id === space.id)) catalog.spaces.push(space)
+      },
+      rememberDeletion: async (identity, marker) => { catalog.spaceDeletions = { ...catalog.spaceDeletions, [identity]: clone(marker) } },
+      remove: async (space, expected, marker, replacement) => {
+        if (client.failRemove) throw Error('模拟删除并发失败')
+        assert.deepEqual(clone(expected), workspaces.get(space.id))
+        client.removed++
+        if (space.id === 'default') {
+          catalog.spaces = catalog.spaces.map(item => item.id === 'default' ? { ...item, syncId: 'renewed-default' } : item)
+          workspaces.set('default', clone(replacement ?? workspace()))
+          return
+        }
+        catalog.spaces = catalog.spaces.filter(item => item.id !== space.id)
+        workspaces.delete(space.id)
+        catalog.spaceDeletions = { ...catalog.spaceDeletions, [space.syncId ?? space.id]: clone(marker) }
+      },
+    },
+    deleteLocal: () => {
+      catalog.spaceDeletions = { custom: { space: custom, pages: clone(deletedWorkspacePages(workspaces.get('custom'))) } }
+      catalog.spaces = catalog.spaces.filter(space => space.id !== 'custom'); workspaces.delete('custom')
+    },
+    get: (id = 'custom') => clone(workspaces.get(id)),
+    has: (id = 'custom') => workspaces.has(id),
+    edit: next => workspaces.set('custom', clone(next)),
+    catalog: () => clone(catalog),
+  }
+  return client
+}
+
+test('完整同步：离线删空间，上传失败可重试，其他设备及新设备不重新下载', async () => {
+  const initial = workspace(page('a', 'old')), remote = remoteStore()
+  const a = multiDevice(initial), b = multiDevice(initial)
+  const sync = client => syncSpaces(remote, client.repo, client.storage, 'space-delete')
+  await sync(a); await sync(b)
+  a.deleteLocal()
+  const put = remote.put
+  remote.put = async () => { throw Error('模拟上传失败') }
+  assert.equal((await sync(a)).errors.length, 1)
+  assert.ok(a.catalog().spaceDeletions.custom)
+  remote.put = put
+  assert.equal((await sync(a)).errors.length, 0)
+  assert.equal((await sync(b)).errors.length, 0)
+  assert.equal(b.has(), false)
+  assert.equal(b.get('default').pages.length, 1)
+  const fresh = multiDevice()
+  assert.equal((await sync(fresh)).errors.length, 0)
+  assert.equal(fresh.has(), false)
+  assert.ok(fresh.catalog().spaceDeletions.custom)
+  await sync(b)
+  assert.equal(b.removed, 1)
+  const heads = [...remote.data.entries()].filter(([key]) => key.startsWith('custom/devices/')).map(([, bytes]) => JSON.parse(new TextDecoder().decode(bytes)))
+  assert.ok(heads.some(head => head.version === 2 && head.deleted))
+})
+
+test('完整同步：空间删除与本地、远端编辑冲突，先恢复文档，重试不重复恢复', async () => {
+  const initial = workspace(page('a', 'old')), remote = remoteStore()
+  const a = multiDevice(initial), b = multiDevice(initial), c = multiDevice(initial)
+  const sync = client => syncSpaces(remote, client.repo, client.storage, 'space-conflict')
+  await sync(a); await sync(b); await sync(c)
+  a.deleteLocal(); await sync(a)
+  b.edit(workspace(page('a', 'offline edits')))
+  b.failApply = true
+  assert.equal((await sync(b)).errors.length, 1)
+  assert.equal(b.has(), true, '恢复保存失败不能删除原文档')
+  b.failApply = false; b.failRemove = true
+  assert.equal((await sync(b)).errors.length, 1)
+  const count = b.get('default').pages.length
+  assert.ok(b.get('default').pages.some(page => page.blocks.some(block => block.text === 'offline edits')))
+  b.failRemove = false
+  const result = await sync(b)
+  assert.equal(result.errors.length, 0)
+  assert.deepEqual(clone(result.recovered), ['Custom'])
+  assert.equal(b.has(), false)
+  assert.equal(b.get('default').pages.length, count)
+  await sync(c)
+  assert.equal(c.has(), false)
+  assert.ok(c.get('default').pages.some(page => page.blocks.some(block => block.text === 'offline edits')))
+})
+
+test('旧版本的仅本机忽略记录不会上传为全设备删除', async () => {
+  const remote = remoteStore(), a = multiDevice(workspace(page('a', 'old')))
+  await syncSpaces(remote, a.repo, a.storage, 'legacy')
+  const old = multiDevice(undefined, { legacyRemoved: true })
+  assert.equal((await syncSpaces(remote, old.repo, old.storage, 'legacy')).errors.length, 0)
+  assert.equal(old.has(), false)
+  assert.equal(old.catalog().spaceDeletions, undefined)
+  assert.ok([...remote.data.values()].every(bytes => !JSON.parse(new TextDecoder().decode(bytes)).deleted))
+})
+
+test('完整同步：永久删除传播到离线设备，新的并发编辑保留副本，删除标记继续传播', async () => {
+  const original = page('a', 'old'), initial = workspace(original), remote = remoteStore()
+  const a = device(initial), b = device(initial)
+  const sync = (client, options) => syncSpaces(remote, client.repo, client.storage, 'page-delete', options)
+  await sync(a); await sync(b)
+  a.edit({ ...workspace(), purgedPages: { a: [pageFingerprint(original)] } })
+  await sync(a)
+  b.edit(workspace(page('a', 'offline edit')))
+  assert.equal((await sync(b)).conflicts.length, 1)
+  const resolved = await sync(b, { resolveConflicts: true })
+  assert.equal(resolved.errors.length, 0)
+  assert.equal(b.get().pages.some(page => page.id === 'a'), false)
+  assert.equal(b.get().pages.filter(page => page.syncConflict?.pageId === 'a').length, 1)
+  assert.ok(b.get().purgedPages.a)
+  assert.equal((await sync(a)).errors.length, 0)
+  assert.deepEqual(a.get(), b.get())
+  const fresh = device(initial)
+  assert.equal((await sync(fresh, { resolveConflicts: true })).errors.length, 0)
+  assert.equal(fresh.get().pages.some(page => page.id === 'a'), false)
+})
+
+test('默认空间候选已被删除时，新设备不会采用该同步身份', async () => {
+  const remote = remoteStore(), a = multiDevice(workspace(page('a', 'old')))
+  await syncSpaces(remote, a.repo, a.storage, 'default-protection')
+  for (const [path, bytes] of remote.data) if (path.startsWith('custom/devices/')) {
+    const head = JSON.parse(new TextDecoder().decode(bytes))
+    head.originDefault = true
+    remote.data.set(path, encode(head))
+  }
+  a.deleteLocal()
+  const result = await syncSpaces(remote, a.repo, a.storage, 'default-protection')
+  assert.equal(result.errors.length, 0)
+  const fresh = multiDevice()
+  assert.equal((await syncSpaces(remote, fresh.repo, fresh.storage, 'default-protection')).errors.length, 0)
+  assert.equal(fresh.has(), false)
+  assert.equal(fresh.catalog().spaces.find(space => space.id === 'default').syncId, 'default-sync')
+})
+
+test('远端删除的身份对应本机默认入口时，保留默认空间、换用新身份并上传恢复文档', async () => {
+  const initial = workspace(page('a', 'old')), remote = remoteStore()
+  const a = multiDevice(initial), b = multiDevice(initial, { aliasDefault: true })
+  const sync = client => syncSpaces(remote, client.repo, client.storage, 'default-identity')
+  await sync(a); await sync(b)
+  const edited = workspace(page('a', 'unsynced default edit'))
+  await b.repo.apply(b.catalog().spaces[0], edited, { workspace: b.get('default') })
+  a.deleteLocal(); await sync(a)
+  const result = await sync(b)
+  assert.equal(result.errors.length, 0)
+  assert.equal(b.catalog().spaces.filter(space => space.id === 'default').length, 1)
+  assert.equal(b.catalog().spaces[0].id, 'default')
+  assert.equal(b.catalog().spaces[0].syncId, 'renewed-default')
+  assert.ok(b.get('default').pages.some(page => page.blocks.some(block => block.text === 'unsynced default edit')))
+  assert.ok(remote.data.has('renewed-default/devices/' + JSON.parse(b.storage.getItem('motion-sync:default-identity')).device + '.json'))
+  await sync(b)
+  assert.equal(b.removed, 1)
+})
+
+test('空间删除上传前远端已有新编辑，本轮恢复并上传到默认空间，新设备可见', async () => {
+  const initial = workspace(page('a', 'old')), remote = remoteStore()
+  const a = multiDevice(initial), b = multiDevice(initial)
+  const sync = client => syncSpaces(remote, client.repo, client.storage, 'remote-edit')
+  await sync(a); await sync(b)
+  a.deleteLocal()
+  b.edit(workspace(page('a', 'remote edits before deletion upload')))
+  await sync(b)
+  const result = await sync(a)
+  assert.equal(result.errors.length, 0)
+  assert.equal(a.has(), false)
+  assert.ok(a.get('default').pages.some(page => page.blocks.some(block => block.text === 'remote edits before deletion upload')))
+  const fresh = multiDevice()
+  assert.equal((await sync(fresh)).errors.length, 0)
+  assert.equal(fresh.has(), false)
+  assert.ok(fresh.get('default').pages.some(page => page.blocks.some(block => block.text === 'remote edits before deletion upload')))
+})
+
+test('多个设备同时删除不同版本和名称时，删除指纹并集及元数据稳定收敛', async () => {
+  const initial = workspace(page('a', 'old')), remote = remoteStore()
+  const a = multiDevice(initial), b = multiDevice(initial)
+  const sync = client => syncSpaces(remote, client.repo, client.storage, 'concurrent-delete')
+  await sync(a); await sync(b)
+  a.deleteLocal()
+  b.edit(workspace(page('a', 'new version knowingly deleted')))
+  b.deleteLocal()
+  const marker = b.catalog().spaceDeletions.custom
+  await b.repo.rememberDeletion('custom', { ...marker, space: { ...marker.space, name: 'Renamed' } })
+  await sync(a); await sync(b); await sync(a)
+  const settledA = await sync(a), settledB = await sync(b)
+  assert.equal(settledA.errors.length, 0)
+  assert.equal(settledB.errors.length, 0)
+  assert.equal(settledA.uploaded, 0)
+  assert.equal(settledB.uploaded, 0)
+  assert.deepEqual(a.catalog().spaceDeletions.custom, b.catalog().spaceDeletions.custom)
+  assert.equal(a.catalog().spaceDeletions.custom.pages.a.length, 2)
+  assert.equal(a.get('default').pages.length, 1)
 })

@@ -1,3 +1,4 @@
+import { validDeletionPages } from '../sync/deletions'
 import { translate } from '../i18n'
 import { strFromU8, strToU8, unzip, zip } from 'fflate'
 import { unified } from 'unified'
@@ -382,6 +383,7 @@ export function readSnapshot(contents: string): Workspace {
   if (!isRecord(data) || data.version !== 1 || !Array.isArray(data.pages) || !isRecord(data.assets) || typeof data.homeId !== 'string') {
     throw new Error('Motion 备份格式无效')
   }
+  if (data.purgedPages !== undefined && !validDeletionPages(data.purgedPages)) throw new Error('文档删除记录格式无效')
   const ids = new Set<string>()
   for (const page of data.pages) {
     if (!isRecord(page) || typeof page.id !== 'string' || !/^[\w-]+$/.test(page.id) || ids.has(page.id) ||
@@ -404,6 +406,7 @@ export function readSnapshot(contents: string): Workspace {
       throw new Error('Motion 备份中有无效附件')
     }
   }
+  if (Object.keys(data.purgedPages ?? {}).some(id => ids.has(id))) throw new Error('已永久删除的页面不能重复出现在资料库中')
   if (!ids.has(data.homeId)) throw new Error('Motion 备份缺少首页')
   return data as Workspace
 }

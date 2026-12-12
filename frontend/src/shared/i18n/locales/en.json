@@ -257,7 +257,6 @@
   "创建空间": "Create workspace",
   "创建页面": "Create page",
   "删除块": "Delete block",
-  "将从本机永久删除「{0}」及其中的所有页面、附件和回收站内容。云端副本会保留。": "Permanently delete “{0}” and all its pages, attachments, and trash from this device? Its cloud copy will be kept.",
   "删除空间": "Delete workspace",
   "删除项目空间": "Delete workspace",
   "删除项目空间 {0}": "Delete workspace {0}",
@@ -871,5 +870,15 @@
   "回收站或同名文档已变化，请重新点击恢复。": "Trash or the existing documents have changed. Select Restore again.",
   "回收站页面已变化，请重新打开后重试。": "The trashed page has changed. Reopen Trash and try again.",
   "{0}（恢复冲突）": "{0} (Restore conflict)",
-  "空间名称已变化，请重新打开后确认删除。": "The workspace name has changed. Reopen the confirmation dialog before deleting."
+  "空间名称已变化，请重新打开后确认删除。": "The workspace name has changed. Reopen the confirmation dialog before deleting.",
+  "恢复的文档": "Recovered documents",
+  "空间删除记录格式无效": "Invalid space deletion record",
+  "文档删除记录格式无效": "Invalid document deletion record",
+  "该空间已删除，请重试同步": "This space was deleted. Retry synchronization.",
+  "同步删除需要升级应用": "Update the app to synchronize deletions.",
+  "找不到默认空间，无法保留未同步修改": "The default space is missing. Unsynced edits could not be preserved.",
+  "已将已删除空间的并发编辑保留到默认空间的「恢复的文档」中。": "Concurrent edits to deleted spaces were kept in “Recovered documents” in the default space.",
+  "将永久删除「{0}」及其中的所有页面和回收站内容，无法恢复。删除操作会同步到当前及以后连接的同步源和其他设备；并发编辑会保留到默认空间的「恢复的文档」中。": "Permanently delete “{0}”, including all pages and trash. This cannot be undone. The deletion will sync to current and future connected providers and other devices. Concurrent edits will be kept in “Recovered documents” in the default space.",
+  "已永久删除的页面不能重复出现在资料库中": "Permanently deleted pages cannot reappear in the workspace.",
+  "默认空间同步身份尚未更新，请重试": "The default space sync identity has not been updated. Retry synchronization."
 }

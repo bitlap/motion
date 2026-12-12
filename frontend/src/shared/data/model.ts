@@ -47,10 +47,12 @@ export type Page = {
 export type PageAppearance = Pick<Page, 'font' | 'fullWidth' | 'showOutline' | 'outlineSide'>
 export const pageOutlineSide = (page: Page): OutlineSide => page.outlineSide === 'right' ? 'right' : 'left'
 export type Asset = { name: string; type: string; size: number }
-export type Workspace = { version: 1; pages: Page[]; assets: Record<string, Asset>; homeId: string; starter?: boolean }
+export type Workspace = { version: 1; pages: Page[]; assets: Record<string, Asset>; homeId: string; starter?: boolean; purgedPages?: Record<string, string[]> }
 export type ProjectSpace = { id: string; name: string; icon?: PageIcon; syncId?: string }
 export type SpaceDetails = Pick<ProjectSpace, 'name' | 'icon'>
-export type SpaceCatalog = { activeId: string; spaces: ProjectSpace[]; removedSpaceIds?: string[] }
+// 删除标记长期保存；旧 removedSpaceIds 只表示本机忽略，不能升级为全设备删除。
+export type SpaceDeletion = { space: ProjectSpace; pages: Record<string, string[]> }
+export type SpaceCatalog = { activeId: string; spaces: ProjectSpace[]; removedSpaceIds?: string[]; spaceDeletions?: Record<string, SpaceDeletion> }
 export const defaultSpaceId = 'default'
 export const defaultSpaceName = '默认空间'
 // 默认名称用于识别尚未编辑的同步占位空间，不能随当前界面语言改变判断结果。

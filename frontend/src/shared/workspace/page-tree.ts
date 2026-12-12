@@ -1,3 +1,4 @@
+import { deletedWorkspacePages, mergeDeletionPages } from '../sync/deletions'
 import { accessiblePages, ancestry, blockAssetIds, revisePage, type Page, type Workspace } from '../data/model'
 
 export type Placement = { parentId: string | null; siblingId?: string; after?: boolean }
@@ -62,7 +63,9 @@ export function purgeTrashedPages(workspace: Workspace, ids: string[]): Workspac
   })
   const keptAssets = attachmentIds(pages)
   const assets = Object.fromEntries(Object.entries(workspace.assets).filter(([id]) => keptAssets.has(id)))
-  return { ...workspace, pages, assets }
+  // 永久删除与删除标记在同一个工作区快照提交，保存失败时两者都不生效。
+  const purgedPages = mergeDeletionPages(workspace.purgedPages, deletedWorkspacePages({ ...workspace, pages: workspace.pages.filter(page => removed.has(page.id)), purgedPages: undefined }))
+  return { ...workspace, pages, assets, purgedPages }
 }
 
 export function transferPages(source: Workspace, destination: Workspace, pageId: string, parentId: string | null) {
@@ -87,7 +90,7 @@ export function transferPages(source: Workspace, destination: Workspace, pageId:
   }
 
   return {
-    source: { ...source, starter: undefined, pages: remaining, assets: sourceAssets },
+    source: { ...source, starter: undefined, pages: remaining, assets: sourceAssets, purgedPages: mergeDeletionPages(source.purgedPages, deletedWorkspacePages({ ...source, pages: subtree, purgedPages: undefined })) },
     destination: { ...destination, starter: undefined, assets: destinationAssets,
       pages: [...destination.pages, ...subtree.map(page => page.id === pageId ? revisePage(page, { ...page, parentId }) : page)] },
   }
