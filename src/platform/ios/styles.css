@@ -1,0 +1,27 @@
+/* iOS 的状态栏、安全区域与软键盘使用同一可视高度，避免编辑区被遮挡。 */
+:root[data-platform="ios"] { --titlebar-height: 48px; --topbar-height: 52px; }
+:root[data-platform="ios"] body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+:root[data-platform="ios"] #root { padding: var(--motion-safe-top, env(safe-area-inset-top)) var(--motion-safe-right, env(safe-area-inset-right)) var(--motion-safe-bottom, env(safe-area-inset-bottom)) var(--motion-safe-left, env(safe-area-inset-left)); }
+:root[data-platform="ios"] .workspace { height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom))); }
+:root[data-platform="ios"] :is(input, textarea, select):not(.document-title) { font-size: 16px; }
+:root[data-platform="ios"] .icon-button { min-width: 44px; min-height: 44px; }
+:root[data-platform="ios"] :is(.top-actions, .history-buttons) { gap: 0; }
+:root[data-platform="ios"] .topbar { overflow: visible; }
+:root[data-platform="ios"] .page-menu.popover { max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom)) - var(--titlebar-height) - var(--topbar-height) - 20px); }
+:root[data-platform="ios"] .settings-dialog { width: 100%; max-width: none; height: var(--motion-viewport-height, 100dvh); max-height: none; margin: 0; border-radius: 0; border: none; }
+:root[data-platform="ios"] .settings-dialog > .modal-content { display: flex; flex-direction: column; padding: var(--motion-safe-top, env(safe-area-inset-top)) var(--motion-safe-right, env(safe-area-inset-right)) var(--motion-safe-bottom, env(safe-area-inset-bottom)) var(--motion-safe-left, env(safe-area-inset-left)); }
+:root[data-platform="ios"] .settings-dialog .modal-heading { position: static; flex: none; padding: 8px 16px; pointer-events: auto; }
+:root[data-platform="ios"] .settings-nav { display: flex; flex: none; gap: 4px; padding: 8px 12px; overflow-x: auto; border: none; border-bottom: 1px solid var(--line); }
+:root[data-platform="ios"] .settings-nav button { min-height: 44px; width: auto; flex: 1 0 auto; justify-content: center; }
+:root[data-platform="ios"] .settings-content { min-height: 0; flex: 1; padding: 20px; }
+:root[data-platform="ios"] .settings-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+:root[data-platform="ios"] :is(.settings-row input:not([type="checkbox"]), .settings-row select) { width: 100%; min-height: 44px; }
+:root[data-platform="ios"] .modal:not(.settings-dialog):not(.board-dialog) { max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom)) - 24px); }
+:root[data-platform="ios"][data-keyboard="open"] .workspace { height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top))); }
+@media (max-width: 640px) {
+  :root[data-platform="ios"] .sidebar { top: calc(var(--motion-safe-top, env(safe-area-inset-top)) + var(--titlebar-height)); bottom: var(--motion-safe-bottom, env(safe-area-inset-bottom)); }
+  :root[data-platform="ios"] .work-area { padding: 0 18px 32px 34px; }
+  :root[data-platform="ios"] .window-tab { min-width: 110px; }
+  :root[data-platform="ios"] .nav-page { min-height: 44px; }
+  :root[data-platform="ios"] .modal.board-dialog { width: 100%; height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom))); border-radius: 0; }
+}

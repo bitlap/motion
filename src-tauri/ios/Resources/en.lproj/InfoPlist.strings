@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Take a photo to insert into your document or whiteboard.";
+"NSPhotoLibraryUsageDescription" = "Insert photos you select into documents or whiteboards.";
+"NSPhotoLibraryAddUsageDescription" = "Save images you choose to export to Photos.";

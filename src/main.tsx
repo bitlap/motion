@@ -1,16 +1,20 @@
+import { installMobileViewport } from './platform/ios/viewport'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import App from './workspace/App'
-import { applyLanguage } from './i18n'
-import { About } from './ui/About'
-import { applyTheme, loadPreferences } from './ui/preferences'
-import { isDesktop } from './data/storage'
-import './ui/styles.css'
-import './ui/theme.css'
+import App from './shared/workspace/App'
+import { applyLanguage } from './shared/i18n'
+import { About } from './platform/desktop/About'
+import { applyTheme, loadPreferences } from './shared/ui/preferences'
+import { isDesktop, isNative, isMobile } from './shared/data/storage'
+import './platform/ios/styles.css'
+import './shared/ui/styles.css'
+import './shared/ui/theme.css'
 
+document.documentElement.dataset.platform = isMobile ? 'ios' : isDesktop ? 'desktop' : 'web'
+installMobileViewport()
 applyTheme(loadPreferences().theme)
 const isAbout = isDesktop && getCurrentWebviewWindow().label === 'motion-about'
-if (!isAbout) applyLanguage()
+applyLanguage()
 if (isDesktop) document.addEventListener('contextmenu', event => {
   if (!(event.target instanceof Element) || !event.target.closest('a[href], input, textarea, [contenteditable="true"]')) {
     event.preventDefault()
@@ -18,7 +22,7 @@ if (isDesktop) document.addEventListener('contextmenu', event => {
 })
 createRoot(document.getElementById('root')!).render(isAbout ? <About /> : <App />)
 
-if (import.meta.env.PROD && !isDesktop && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !isNative && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register(new URL('sw.js', document.baseURI)).catch(error => {
     console.warn('Motion offline cache could not start', error)
   })

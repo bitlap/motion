@@ -1,12 +1,16 @@
 //! Tauri 插件、状态、命令和平台生命周期的统一组装入口。
-use crate::{
-    app_update,
+#[cfg(desktop)]
+use crate::platform::desktop::update as app_update;
+#[cfg(target_os = "macos")]
+use crate::platform::macos;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+use crate::shared::sync::icloud;
+use crate::shared::{
     storage::{local, workspace},
     sync::object_storage,
 };
-#[cfg(target_os = "macos")]
-use crate::{platform::macos, sync::icloud};
 
+#[cfg(desktop)]
 #[tauri::command]
 fn print_document(window: tauri::WebviewWindow) -> Result<(), String> {
     window.print().map_err(|error| error.to_string())
@@ -25,16 +29,25 @@ pub(crate) fn run() {
         .on_menu_event(macos::menu::handle_event)
         .on_window_event(macos::menu::handle_window_event);
 
-    builder
+    #[cfg(desktop)]
+    let builder = builder
         .manage(app_update::UpdateState::default())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(tauri_plugin_motion_mobile::init());
+
+    builder
         .manage(object_storage::StorageState::new())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(desktop)]
             print_document,
+            #[cfg(desktop)]
             app_update::check_motion_update,
+            #[cfg(desktop)]
             app_update::install_motion_update,
+            #[cfg(desktop)]
             app_update::open_motion_releases,
             workspace::load_workspace,
             workspace::save_workspace,
@@ -55,13 +68,13 @@ pub(crate) fn run() {
             local::change_data_directory,
             local::read_asset,
             local::write_asset,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             icloud::icloud_status,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             icloud::icloud_sync_list,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             icloud::icloud_sync_get,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             icloud::icloud_sync_put,
             object_storage::storage_connections,
             object_storage::storage_check_config,

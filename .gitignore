@@ -12,3 +12,16 @@ src-tauri/gen/schemas/
 
 # Local Apple provisioning profiles
 src-tauri/.signing/
+
+# Generated iOS build projects and local Swift package artifacts
+src-tauri/gen/apple/
+src-tauri/gen/ios-icons/
+src-tauri/plugins/motion-mobile/ios/.build/
+src-tauri/plugins/motion-mobile/ios/.tauri/
+src-tauri/plugins/motion-mobile/ios/Package.resolved
+dist-ios/
+
+# Cargo 为 Swift 插件复制的 Tauri API，不作为应用源代码维护
+src-tauri/plugins/motion-mobile/.tauri/
+/Motion-ios-simulator.zip
+/release/

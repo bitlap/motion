@@ -1,4 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
+import desktopConfig from './src-tauri/tauri.conf.json'
+import iosConfig from './src-tauri/tauri.ios.conf.json'
 import react from '@vitejs/plugin-react'
 
 function offlineWorkspace(): Plugin {
@@ -40,9 +42,11 @@ self.addEventListener('fetch', event => {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), offlineWorkspace()],
+  define: { 'import.meta.env.VITE_MOTION_VERSION': JSON.stringify(mode === 'ios' ? iosConfig.version : desktopConfig.version), 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify(mode === 'ios' ? 'ios' : process.env.TAURI_ENV_PLATFORM ?? '') },
   base: './',
+  build: mode === 'ios' ? { target: 'safari16.4', cssTarget: 'safari16.4' } : undefined,
   clearScreen: false,
-  server: { watch: { ignored: ['**/src-tauri/**'] } },
-})
+  server: { host: process.env.TAURI_DEV_HOST || '127.0.0.1', strictPort: true, port: 1420, watch: { ignored: ['**/src-tauri/**'] } },
+}))

@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "用于拍摄并插入你选择的文档或画板图片。";
+"NSPhotoLibraryUsageDescription" = "用于将你选择的图片插入文档或画板。";
+"NSPhotoLibraryAddUsageDescription" = "用于将你主动导出的图片保存到照片。";

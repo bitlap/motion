@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Publish this version from master (leave blank to run CI)
+        description: 发布桌面 vX.Y.Z（留空仅运行 CI）
         required: false
         type: string
 
@@ -81,21 +81,7 @@ jobs:
       - name: Check the release version
         if: env.RELEASE_TAG != ''
         shell: bash
-        run: |
-          cargo metadata --locked --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml |
-            node -e '
-              const fs = require("node:fs");
-              const release = process.env.RELEASE_TAG;
-              const { packages } = JSON.parse(fs.readFileSync(0, "utf8"));
-              const versions = [
-                require("./package.json").version,
-                require("./src-tauri/tauri.conf.json").version,
-                packages.find(pkg => pkg.name === "motion").version,
-              ];
-              if (!/^v\d+\.\d+\.\d+$/.test(release) || versions.some(version => "v" + version !== release)) {
-                throw new Error(`Release tag ${release} does not match application versions ${versions.join(", ")}`);
-              }
-            '
+        run: node scripts/check-release.mjs desktop
       - name: Build installer
         if: env.RELEASE_TAG != ''
         shell: bash
