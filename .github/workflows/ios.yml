@@ -27,7 +27,7 @@ concurrency:
 jobs:
   build:
     name: iOS simulator and device
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,7 +64,7 @@ jobs:
     name: Archive and upload TestFlight
     if: inputs.release_tag != '' && github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 45
     environment: ios-release
     permissions:
