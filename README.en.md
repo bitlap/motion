@@ -33,13 +33,15 @@ Desktop and iOS have separate versions and release channels. Desktop updates are
 
 ## Screenshots
 
-**Desktop · macOS**
+**Desktop · light theme**
 
-| Light | Dark |
-| --- | --- |
-| [![Motion in light mode on macOS](./docs/images/motion-light.png)](./docs/images/motion-light.png) | [![Motion in dark mode on macOS](./docs/images/motion-dark.png)](./docs/images/motion-dark.png) |
+Desktop layout captured from the browser preview with demo data. See the [screenshot manifest](./docs/images/desktop/manifest.json) for the source and dimensions.
 
-**Mobile · iOS**
+| Document editor | Database board | Whiteboard |
+| --- | --- | --- |
+| [<img src="./docs/images/desktop/desktop-document.jpg" width="280" alt="Document editor">](./docs/images/desktop/desktop-document.jpg) | [<img src="./docs/images/desktop/desktop-database.jpg" width="280" alt="Database board">](./docs/images/desktop/desktop-database.jpg) | [<img src="./docs/images/desktop/desktop-whiteboard.jpg" width="280" alt="Whiteboard">](./docs/images/desktop/desktop-whiteboard.jpg) |
+
+**Mobile · iOS · light theme**
 
 Real iPhone simulator screenshots with demo data. The [screenshot manifest](./docs/images/ios/manifest.json) records the capture date and original dimensions.
 
