@@ -6,12 +6,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
-    "prebuild": "npm run test:icloud",
+    "prebuild": "npm run test:mobile && npm run test:icloud",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "desktop": "tauri",
     "test:icloud": "node scripts/test-icloud.mjs",
-    "desktop:icloud": "tauri build --config src-tauri/tauri.icloud.conf.json"
+    "desktop:icloud": "tauri build --config src-tauri/tauri.icloud.conf.json",
+    "ios:init": "node scripts/ios.mjs init",
+    "ios:dev": "node scripts/ios.mjs run",
+    "ios:build": "node scripts/ios.mjs build",
+    "test:mobile": "node --test scripts/mobile-platform.test.mjs",
+    "notices:generate": "node scripts/generate-notices.mjs",
+    "ios:test": "node scripts/ios.mjs test",
+    "prebuild:ios": "npm run test:mobile && npm run test:icloud",
+    "build:ios": "tsc --noEmit && vite build --mode ios --outDir dist-ios",
+    "ios:archive": "node scripts/ios.mjs archive"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -38,6 +47,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^5.0.0",

@@ -1,0 +1,3 @@
+[env]
+# Rust 与 Swift 插件使用和 Xcode 工程一致的 iOS 最低系统版本。
+IPHONEOS_DEPLOYMENT_TARGET = { value = "16.4", force = false }

@@ -1,0 +1,20 @@
+{
+  "identifier": "ios",
+  "description": "iOS 主窗口的最小权限；文件导出与打印使用系统原生面板。",
+  "platforms": [
+    "iOS"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "motion-mobile:allow-share-file",
+    "motion-mobile:allow-print-document",
+    "motion-mobile:allow-open-url",
+    "motion-mobile:allow-finish-save",
+    "motion-mobile:allow-register-listener",
+    "motion-mobile:allow-remove-listener",
+    "motion-mobile:allow-safe-area"
+  ]
+}

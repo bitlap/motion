@@ -5,12 +5,12 @@ import { build } from 'esbuild'
 
 // 打包实际同步适配器，仅替换原生 IPC 和本地二进制数据辅助函数。
 const bundled = await build({
-  entryPoints: ['src/sync/objectStorage.ts'], bundle: true, write: false, format: 'esm', platform: 'node',
+  entryPoints: ['src/shared/sync/objectStorage.ts'], bundle: true, write: false, format: 'esm', platform: 'node', define: { 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify('macos') },
   plugins: [{ name: 'native-fixture', setup(build) {
     build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, () => ({ path: 'ipc', namespace: 'fixture' }))
     build.onResolve({ filter: /data\/storage$/ }, () => ({ path: 'blob', namespace: 'fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: path === 'ipc'
-      ? 'export const invoke = (...args) => globalThis.nativeInvoke(...args)'
+      ? 'export const isTauri = () => true; export const invoke = (...args) => globalThis.nativeInvoke(...args)'
       : 'export const isDesktop = true; export const blobBuffer = bytes => new Uint8Array(bytes).buffer' }))
   } }],
 })
@@ -117,7 +117,7 @@ test('Bundle ID、原生容器、权限和构建配置保持一致', async () =>
     readFile('src-tauri/tauri.icloud.conf.json', 'utf8').then(JSON.parse),
     readFile('src-tauri/Entitlements.icloud.plist', 'utf8'),
     readFile('src-tauri/Info.icloud.plist', 'utf8'),
-    readFile('src-tauri/src/sync/icloud.rs', 'utf8'),
+    readFile('src-tauri/src/platform/apple/icloud.rs', 'utf8'),
     readFile('.gitignore', 'utf8'),
   ])
   const container = `iCloud.${config.identifier}`

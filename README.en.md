@@ -29,6 +29,7 @@ Choose the installer for your device on the latest release page. [Latest release
 | macOS · Apple silicon | `macos-arm64.dmg` |
 | macOS · Intel | `macos-x64.dmg` |
 | Windows · x64 | `windows-x64.exe` |
+| iPhone / iPad · iOS 16.4+ | Source builds available; separate TestFlight / App Store distribution planned, no public install link yet |
 
 Check for updates under **Settings → General → Software update**. On macOS, you can also use **Motion → Check for Updates…**. If an older version only offers **Open release page**, install the latest desktop release once to enable in-app updates.
 
@@ -85,28 +86,50 @@ npm run desktop -- build --debug --bundles app
 
 The bundle is at `src-tauri/target/debug/bundle/macos/Motion.app`. To sign the debug build for local use, run `codesign --force --sign - src-tauri/target/debug/bundle/macos/Motion.app`. This ad-hoc signature cannot access iCloud; use the dedicated signed build described below to verify iCloud.
 
-### Publish in-app updates
+### Independent desktop releases and in-app updates
 
 Use `npm run desktop -- signer generate` to generate the Tauri updater keys. In GitHub Actions, set the public key as the `MOTION_UPDATER_PUBLIC_KEY` variable. Set the private key and its password as the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets. Back up the private key and password securely and use the same key for future releases.
 
-Pushes to `master` run desktop CI. To publish, set the same project version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, then push the matching `vX.Y.Z` tag. The release workflow uploads Apple silicon, Intel Mac, and Windows x64 installers, signed update packages, and a `latest.json` manifest.
+Pull requests and pushes to `master` run separate desktop and iOS CI workflows. Desktop releases keep the `vX.Y.Z` tag format. To publish, set the same project version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, then push the matching `vX.Y.Z` tag. The release workflow uploads Apple silicon, Intel Mac, and Windows x64 installers, signed update packages, and a `latest.json` manifest.
+
+### iOS
+
+The iPhone and iPad apps reuse the desktop editor, data format, and sync protocol. Development requires full Xcode, stable Rust, Node.js, and XcodeGen. The minimum deployment target is iOS 16.4. XcodeGen generates the Xcode project from versioned configuration; build products and local signing files remain outside Git.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+npm run ios:init
+npm run ios:build -- --simulator
+npm run ios:dev -- --device=SIMULATOR_UDID
+npm run ios:test -- --device=SIMULATOR_UDID
+```
+
+Use the local `APPLE_DEVELOPMENT_TEAM` environment variable for device signing and associate the app with its iCloud container in Xcode. Keep account information, team IDs, credentials, and provisioning profiles out of the repository. See the [iOS development guide](docs/ios.md) for details.
+
+iOS maintains its own marketing version in `src-tauri/tauri.ios.conf.json` and uses `ios-vX.Y.Z` tags. CI builds an unsigned simulator app and checks the device backend. The release job exports a distribution-signed IPA using secrets from the `ios-release` environment; it does not upload to Apple. iOS releases never replace the desktop latest release or `latest.json`. See the [release guide](docs/releases.md) for configuration and distribution details.
 
 ### Project layout
 
 | Path | Contents |
 | --- | --- |
-| [`src/workspace`](./src/workspace/) | Workspaces, page tree, tabs, search, page history, and settings |
-| [`src/editor`](./src/editor/) | Document editing, code blocks, outline, and whiteboards |
-| [`src/database`](./src/database/) | Table, board, and calendar views |
-| [`src/data`](./src/data/) | Data model, persistence, import, and backup |
-| [`src/sync`](./src/sync/) | Cloud storage, sync, and conflict handling |
-| [`src/i18n`](./src/i18n/) | Interface language files and locale selection |
-| [`src/ui`](./src/ui/) | Shared components, themes, and styles |
-| [`src-tauri`](./src-tauri/) | Desktop shell, local storage, and object storage requests |
+| [`src/shared/workspace`](./src/shared/workspace/) | Workspaces, page tree, tabs, search, page history, and settings |
+| [`src/shared/editor`](./src/shared/editor/) | Document editing, code blocks, outline, and whiteboards |
+| [`src/shared/database`](./src/shared/database/) | Table, board, and calendar views |
+| [`src/shared/data`](./src/shared/data/) | Data model, persistence, import, and backup |
+| [`src/shared/sync`](./src/shared/sync/) | Cloud storage, sync, and conflict handling |
+| [`src/shared/i18n`](./src/shared/i18n/) | Interface language files and locale selection |
+| [`src/shared/ui`](./src/shared/ui/) | Shared components, themes, and styles |
+| [`src/platform`](./src/platform/) | Runtime capabilities; desktop updates, about window, macOS chrome; iOS bridge, safe areas, and system styles |
+| [`src-tauri/src/shared`](./src-tauri/src/shared/) | Shared library storage, workspace transactions, and sync backend |
+| [`src-tauri/src/platform`](./src-tauri/src/platform/) | Target-specific desktop updates, macOS integration, Apple iCloud adapter, and iOS entry point |
+| [`src-tauri/ios`](./src-tauri/ios/) | Native iOS entry points, project specification, resources, permissions, and UI checks |
+| [`src-tauri/plugins/motion-mobile`](./src-tauri/plugins/motion-mobile/) | iOS sharing, printing, lifecycle, and iCloud metadata bridge |
 
-The Rust backend starts through `main.rs → lib.rs → app.rs`; `app.rs` registers state, plugins, and IPC commands. `storage/` owns the local library and workspace transactions, `sync/` owns cloud adapters, shared object validation, and provider protocols, and `platform/` isolates platform-specific integration. COS / S3 configuration, HTTP transport, and commands live in separate `sync/object_storage/` modules. New providers should reuse `sync/keys.rs` without depending on another provider. Internal modules remain private, exposing only startup and the required crate-local interfaces.
+The Rust backend starts through `main.rs → lib.rs → app.rs`; `app.rs` registers state, plugins, and IPC commands. `shared/storage/` owns the local library and workspace transactions, `shared/sync/` owns cloud adapters, shared object validation, and provider protocols, and `platform/` isolates platform-specific integration. COS / S3 configuration, HTTP transport, and commands live in separate `shared/sync/object_storage/` modules. New providers should reuse `shared/sync/keys.rs` without depending on another provider. Internal modules remain private, exposing only startup and the required crate-local interfaces.
 
-To add an interface language, add a catalog under `src/i18n/locales` and register it in `src/i18n/index.ts`.
+Shared business code lives in `src/shared/` and Rust `shared/`; system integration lives in `src/platform/`, Rust `platform/`, or native plugins. The mobile client reuses the editor and data format through platform adapters.
+
+To add an interface language, add a catalog under `src/shared/i18n/locales` and register it in `src/shared/i18n/index.ts`.
 
 ## Importing from Notion or Feishu
 
@@ -122,13 +145,13 @@ The desktop client stores its data directory and theme in `.motion/settings.json
 
 To change the location, open **Settings → General**. Motion copies the library to the new directory and keeps a copy at the original location. Use **Import and export** to create a ZIP backup of the current workspace. Restoring a Motion backup replaces the contents of the selected workspace.
 
-### iCloud (native macOS app)
+### iCloud (native macOS / iOS apps)
 
 Choose **Settings → Cloud Sync → iCloud → Connect iCloud**. Sign in to your system Apple Account, enable iCloud Drive, and allow Motion to use iCloud. No access keys are needed. Automatic sync is enabled by default and the connection survives app restarts. Disconnecting does not delete local or cloud data.
 
 Motion retains an offline library and syncs snapshots, project spaces, and attachments with the existing conflict handling. “Saved to iCloud Drive” means the files are handed to the OS; it does not confirm upload or delivery to another device. An Apple Account change pauses syncing until you reconnect.
 
-This implementation targets the native macOS app. Connect iCloud on Macs signed in to the same Apple Account to use the same cloud data. iPhone support is deferred until a native app is available.
+iCloud sync targets the native macOS and iOS apps. Connect the same Motion container on devices signed in to the same Apple Account to share cloud data. See the [iOS development guide](docs/ios.md) for signing and verification.
 
 Enable iCloud for the app in Apple Developer and associate its container. Run `npm run desktop:icloud` to use the iCloud configuration, or add `-- --debug --bundles app` for local verification. The build uses a Developer ID signing identity from the local keychain and embeds the matching profile from `src-tauri/.signing/Motion.provisionprofile`. The signing directory is ignored by Git. Keep account details, team information, certificates, and signing private keys out of public documentation.
 

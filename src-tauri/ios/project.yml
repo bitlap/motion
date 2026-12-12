@@ -1,0 +1,80 @@
+name: motion
+options:
+  deploymentTarget:
+    iOS: '16.4'
+configs:
+  Debug: debug
+  Release: release
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: org.bitlap.motion
+    PRODUCT_NAME: Motion
+    INFOPLIST_FILE: $(PROJECT_DIR)/Motion-Info.plist
+    SWIFT_VERSION: '5.0'
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    ENABLE_BITCODE: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    TARGETED_DEVICE_FAMILY: '1,2'
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_ENTITLEMENTS: ../../ios/Entitlements.plist
+    LIBRARY_SEARCH_PATHS: '$(inherited) $(PROJECT_DIR)/Externals/$(CURRENT_ARCH)/$(CONFIGURATION)'
+    OTHER_LDFLAGS: '$(inherited) -lsqlite3 -lz'
+targets:
+  motion_iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+      - path: Assets.xcassets
+    dependencies:
+      - framework: $(PROJECT_DIR)/Externals/$(CURRENT_ARCH)/$(CONFIGURATION)/libapp.a
+        embed: false
+      - sdk: Foundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreImage.framework
+      - sdk: CoreText.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: UIKit.framework
+      - sdk: WebKit.framework
+      - sdk: UniformTypeIdentifiers.framework
+    preBuildScripts:
+      - name: Build Rust Backend
+        script: |
+          cd "$SRCROOT/../../.."
+          export PATH="$PATH:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+          node scripts/ios-rust.mjs
+        basedOnDependencyAnalysis: false
+  MotionUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: motion_iOS
+    settings:
+      base:
+        PRODUCT_NAME: MotionUITests
+        PRODUCT_BUNDLE_IDENTIFIER: org.bitlap.motion.uitests
+        CODE_SIGN_ENTITLEMENTS: ''
+        INFOPLIST_FILE: ''
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ''
+        TEST_TARGET_NAME: motion_iOS
+schemes:
+  motion_iOS:
+    build:
+      targets:
+        motion_iOS: all
+        MotionUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MotionUITests

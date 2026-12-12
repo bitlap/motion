@@ -1,0 +1,29 @@
+{
+  "version": "0.1.3",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Motion",
+        "width": 390,
+        "height": 844,
+        "minWidth": 0,
+        "minHeight": 0,
+        "titleBarStyle": "Visible",
+        "hiddenTitle": false,
+        "devtools": false,
+        "dragDropEnabled": false
+      }
+    ]
+  },
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "16.4",
+      "infoPlist": "ios/Info.plist"
+    }
+  },
+  "build": {
+    "frontendDist": "../dist-ios",
+    "beforeBuildCommand": "npm run build:ios"
+  }
+}

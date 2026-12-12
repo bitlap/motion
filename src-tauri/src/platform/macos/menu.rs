@@ -1,4 +1,4 @@
-use crate::app_update::RELEASE_PAGE;
+use crate::platform::desktop::update::RELEASE_PAGE;
 use objc2_foundation::NSLocale;
 use serde::Serialize;
 use std::{process::Command, sync::Mutex};
