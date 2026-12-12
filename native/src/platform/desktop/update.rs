@@ -1,4 +1,4 @@
-//! 桌面版本发现与签名更新安装。iOS 独立发布，不使用此安装器。
+//! 桌面版本发现与签名更新安装。iOS 使用 TestFlight / App Store，不使用此安装器。
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};

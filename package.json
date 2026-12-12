@@ -1,6 +1,6 @@
 {
   "name": "motion-workspace",
-  "version": "0.1.3",
+  "version": "1.0.0",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
@@ -20,7 +20,9 @@
     "ios:test": "node scripts/ios.mjs test",
     "prebuild:ios": "npm run test:mobile && npm run test:icloud",
     "build:ios": "tsc --project frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts --mode ios",
-    "ios:archive": "node scripts/ios.mjs archive"
+    "ios:archive": "node scripts/ios.mjs archive",
+    "icons:ios": "node scripts/ios-icons.mjs",
+    "test:i18n": "node --test scripts/i18n.test.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

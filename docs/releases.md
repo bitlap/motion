@@ -1,41 +1,30 @@
-# 桌面与 iOS 独立发布
+# 统一版本与发布
 
-所有源码位于同一个 `bitlap/motion` 仓库。共用编辑器、资料库格式及同步协议，但桌面与 iOS 分别构建、签名、编号和发布。当前不提供 Android 构建。
+macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号，以单个 `vX.Y.Z` 标签发布到同一个 GitHub Release。文件名区分平台与架构，发布说明按 macOS、Windows、iOS 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
 
 ## 版本与产物
 
-| 渠道 | 版本来源 | 标签 | 分发产物与安装方式 |
-| --- | --- | --- | --- |
-| 桌面 | `package.json`、npm lock、Cargo manifest / lock、`native/tauri.conf.json` 保持一致 | `vX.Y.Z` | macOS DMG、Windows EXE、签名更新包与 `latest.json` |
-| iOS | `native/tauri.ios.conf.json` 的 `version` | `ios-vX.Y.Z` | App Store Connect 签名 IPA；用户通过开放后的 TestFlight / App Store 安装 |
+| 平台 | 产物 | 安装与更新 |
+| --- | --- | --- |
+| macOS Apple Silicon / Intel | DMG、签名更新归档 | DMG 安装；应用内更新 |
+| Windows x64 | EXE、更新签名 | EXE 安装；应用内更新 |
+| iPhone / iPad | App Store Connect 分发签名 IPA | 受邀成员通过 TestFlight 安装；IPA 不能直接侧载 |
 
-iOS 的营销版本不随桌面版本变动；`MOTION_BUILD_NUMBER` 控制 iOS 构建号，发布 CI 使用 iOS 工作流自己的运行编号。关于页面读取对应构建的版本。iOS 不生成桌面更新清单，发布时明确设置 `--latest=false`，不会改变桌面更新器依赖的 GitHub latest release。
+`package.json`、npm lock、Cargo manifest / lock、桌面与 iOS Tauri 配置中的版本必须一致。`scripts/check-release.mjs` 检查版本及 `vX.Y.Z` 标签。关于页显示纯版本号。桌面与 iOS 前端分别输出到 `dist/` 与 `dist-ios/`，分平台构建仍保持隔离。
 
-## 持续集成
+## 持续集成与发布流程
 
-PR 和 `master` 推送同时触发两条流水线：
+- `desktop.yml`：普通 PR、`master` 推送与手动运行检查桌面前后端；统一发布时生成 macOS ARM64、macOS x64 与 Windows x64 安装包及更新签名。Windows 不加载 iCloud 测试或实现。
+- `ios.yml`：普通 PR、`master` 推送与手动运行只检查模拟器应用和 ARM64 后端；统一发布时额外签名归档、导出 IPA 并上传 TestFlight。
+- `release.yml`：仅由 `v*` 标签推送启动，先严格校验 `vX.Y.Z` 和对应版本说明，再调用桌面及 iOS 构建。所有平台成功、Apple 接收上传后，才汇总产物并发布一个 GitHub Release。
 
-- `desktop.yml`：macOS ARM64、macOS x64、Windows x64；类型检查、共享前端构建、对应 Rust 编译或已有后端测试。Windows 不加载 iCloud 测试及后端实现。
-- `ios.yml`：完整模拟器应用构建与 ARM64 真机 Rust 编译检查，不使用签名密钥；保存七天的模拟器 ZIP 供开发者下载。此 ZIP 不能安装到实体 iPhone。
+普通检查无需 Apple 凭据。iOS 使用固定版本并校验 SHA-256 的官方 XcodeGen。安装包先作为 Actions 产物保存；公开发布前校验所有安装包和三份桌面更新签名，生成统一 `SHA256SUMS.txt` 和 `latest.json`。桌面更新清单仅包含 macOS 与 Windows，iOS 通过 TestFlight / App Store 更新。
 
-CI 使用固定版本并校验 SHA-256 的官方 XcodeGen 二进制，避免依赖 Homebrew 的 Intel 源码构建。普通 CI 不需要 Apple 账户、证书或描述文件。桌面支持版本标签及手动发布；iOS 仅在推送 `ios-vX.Y.Z` 标签时签名构建 IPA 并上传 TestFlight。iOS 手动任务、普通分支和 PR 只运行无签名检查。两条流水线使用独立并发组和产物名。
+## 凭据
 
-## 桌面发布
+桌面需要仓库变量 `MOTION_UPDATER_PUBLIC_KEY` 和 Secrets `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。这些签名用于安装更新的完整性验证，不等同于 Apple Developer ID、公证或 Windows 代码签名。当前 GitHub macOS 安装包使用临时签名，不具备 iCloud 权限；Windows 安装包未配置代码签名。macOS iCloud 构建要求见 [开发指南](development.md#icloud-签名)。
 
-配置现有 Tauri 更新签名公钥及私钥后，更新桌面版本文件，运行：
-
-```sh
-node scripts/check-release.mjs desktop
-# 提交版本变更后，给所需提交打标签并推送
-git tag vX.Y.Z
-git push origin vX.Y.Z
-```
-
-也可以在 `Desktop CI and Release` 的手动任务中填写桌面标签。桌面发布保留现有 GitHub latest、安装包文件名和更新签名协议。
-
-## iOS 发布配置
-
-在 GitHub 创建 `ios-release` Environment，把以下值保存为环境 Secrets。仅允许 `ios-v*` 标签使用该环境，普通 PR 和手动检查不读取这些值。
+iOS 使用 GitHub `ios-release` Environment，只允许 `v*` 标签进入，脚本进一步要求精确的 `vX.Y.Z` 标签。普通 PR、分支推送及手动检查不读取环境 Secrets。
 
 | Secret | 内容 |
 | --- | --- |
@@ -46,25 +35,27 @@ git push origin vX.Y.Z
 | `ASC_ISSUER_ID` | App Store Connect 团队 API 密钥的 Issuer ID |
 | `ASC_PRIVATE_KEY` | 对应 `.p8` 私钥的完整 PEM 内容 |
 
-流水线从描述文件提取团队和签名标识，放入临时环境，不在仓库和公开说明中保存个人身份信息。证书导入 runner 临时钥匙串，任务结束始终尝试清理。凭据缺失或描述文件类型不匹配时明确失败，不回退为未签名 IPA。API 私钥仅写入权限受限的临时目录，任务结束单独清理；具体团队、账号和密钥标识只保存在 Secrets 中。
+流水线从描述文件提取团队和应用标识，使用临时钥匙串及受限目录，结束时清理证书和 API 密钥。具体账号、团队、密钥值与签名资料不写入源码、公开文档或发布说明。可以复用仍有效且有权限的团队 API 密钥及分发证书，iOS 描述文件必须匹配 Motion 的 Bundle ID 和 iCloud 容器；macOS Developer ID 描述文件不能用于 iOS。
 
-可复用同一开发团队已有的 App Store Connect 团队 API 密钥及 Apple Distribution 签名身份，前提是仍有效且具有 Motion 的访问权限。分发描述文件必须为 Motion 的 Bundle ID 和 iCloud 容器单独准备，不能复用其他应用或 macOS Developer ID 的描述文件。首次上传前，需要在 App Store Connect 创建与 Bundle ID 对应的应用记录。
+## 发布步骤
 
-更新独立的 iOS 版本，运行：
+1. 同步所有版本文件，并在 `docs/releases/X.Y.Z.md` 编写各平台更新说明，包含 `## macOS`、`## Windows`、`## iOS` 章节。参考 [1.0.0 发布说明](releases/1.0.0.md)。
+2. 按改动范围完成构建和检查，提交并合并到 `master`。
+3. 在所需提交创建并推送唯一版本标签：
 
 ```sh
+node scripts/check-release.mjs desktop
 node scripts/check-release.mjs ios
-npm run ios:build -- --simulator
-# 提交版本变更后，给所需提交打标签并推送
-git tag ios-vX.Y.Z
-git push origin ios-vX.Y.Z
+node --test scripts/release.test.mjs
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
-只有标签推送启动发布；手动运行工作流只做检查。流水线从同一份签名归档导出 IPA、上传 App Store Connect，再生成独立 GitHub Release 和 IPA 校验文件。上传失败则不发布 GitHub Release；已发布版本不覆盖，同名标签不能转移到其他提交。
+示例中的 `1.0.0` 必须替换为实际版本；已存在的标签不可转移到其他提交，公开安装包不覆盖。
 
-归档前会验证 API 认证及对应应用记录，缺失时立即停止。上传使用 Xcode 自带的 `xcodebuild -exportArchive` 和团队 API 密钥，沿用已校验的手动签名配置，不改变构建号。重新运行同一工作流仍使用原构建号；Apple 已接受该构建后重复上传可能被拒绝，应先核对后台状态。上传成功只代表 Apple 接收构建，仍需等待处理并在 TestFlight 配置测试组；外部测试可能需要 Beta App Review。流水线不会自动提交商店审核或公开发布。维护者完成隐私说明、测试分发及审核后，再在 README 公布真实安装入口。GitHub 的 App Store 签名 IPA 不能作为用户直接安装包。
+4. 跟进 `Release` 流水线及 App Store Connect。上传成功表示 Apple 已接收，还需处理完成并分发到内部测试组，才能通过 TestFlight 安装。外部测试可能需要 Beta App Review；流水线不会自动提交 App Store 商店审核或公开发布 App。
 
-本机可通过 `npm run ios:archive` 生成真机归档，签名环境沿用 [iOS 开发说明](ios.md)。本地开发不使用 CI 专用的 `ios-signing.mjs`，该脚本只操作托管 runner。
+同一发布任务重跑保持 Apple 构建号不变。若 Apple 已接受该构建，重复上传可能被拒绝：先核对后台状态，只重跑尚未成功的任务，不重复上传已完成的 iOS 任务。`scripts/release.mjs` 对已公开的 GitHub Release 保持不覆盖行为。
 
 ## 参考
 

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 if (process.platform !== 'darwin') throw new Error('iOS 构建需要 macOS 和完整 Xcode。')
@@ -20,10 +20,7 @@ function run(command, parameters, env = {}) {
 }
 function initialize() {
   mkdirSync('native/gen/apple', { recursive: true })
-  if (!existsSync('native/ios/Assets.xcassets/AppIcon.appiconset')) {
-    run('node_modules/.bin/tauri', ['icon', 'native/icons/icon.png', '--output', 'native/gen/ios-icons', '--ios-color', '#20263d'])
-    run('ditto', ['native/gen/ios-icons/ios', 'native/ios/Assets.xcassets/AppIcon.appiconset'])
-  }
+  run('node', ['scripts/ios-icons.mjs'])
   run('ditto', ['native/ios/Assets.xcassets', 'native/gen/apple/Assets.xcassets'])
   run('xcodegen', ['generate', '--spec', 'native/ios/project.yml', '--project', 'native/gen/apple'])
   // XcodeGen 负责系统字段，应用补充元数据只维护一份 plist。

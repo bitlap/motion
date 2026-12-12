@@ -1,8 +1,9 @@
 import { installMobileViewport } from './platform/ios/viewport'
+import { invoke } from '@tauri-apps/api/core'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import App from './shared/workspace/App'
-import { applyLanguage } from './shared/i18n'
+import { applyLanguage, getLocale, subscribeLanguage } from './shared/i18n'
 import { About } from './platform/desktop/About'
 import { applyTheme, loadPreferences } from './shared/ui/preferences'
 import { isDesktop, isNative, isMobile } from './shared/data/storage'
@@ -15,6 +16,12 @@ installMobileViewport()
 applyTheme(loadPreferences().theme)
 const isAbout = isDesktop && getCurrentWebviewWindow().label === 'motion-about'
 applyLanguage()
+if (isDesktop && /mac/i.test(navigator.platform)) {
+  const updateMenu = () => { void invoke('set_macos_language', { locale: getLocale() }).catch(console.error) }
+  updateMenu()
+  const unsubscribe = subscribeLanguage(updateMenu)
+  import.meta.hot?.dispose(unsubscribe)
+}
 if (isDesktop) document.addEventListener('contextmenu', event => {
   if (!(event.target instanceof Element) || !event.target.closest('a[href], input, textarea, [contenteditable="true"]')) {
     event.preventDefault()

@@ -17,9 +17,11 @@ Motion brings documents, databases, and whiteboards into one workspace. Your lib
 | macOS · Apple silicon | [Latest release](https://github.com/bitlap/motion/releases/latest) — `macos-arm64.dmg` |
 | macOS · Intel | [Latest release](https://github.com/bitlap/motion/releases/latest) — `macos-x64.dmg` |
 | Windows · x64 | [Latest release](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
-| iPhone / iPad · iOS 16.4+ | [Build from source](./docs/ios.md); no public TestFlight or App Store link yet |
+| iPhone / iPad · iOS 16.4+ | [Build from source](./docs/ios.md); TestFlight is invitation-only; no public installation link |
 
-Desktop and iOS have separate versions and release channels. Desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
+All platforms share one version and GitHub Release, with separate installers; iOS is distributed through TestFlight. Desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
+
+The current GitHub macOS installers use temporary signing and support COS / S3. iCloud requires a build signed with the matching entitlements; see the [development guide](./docs/development.md#icloud-签名).
 
 ## Features
 
@@ -29,7 +31,7 @@ Desktop and iOS have separate versions and release channels. Desktop updates are
 - Workspaces, page trees, tabs, search, and page history.
 - Notion and Feishu import, Markdown / PDF export, and ZIP backups.
 - Optional cloud sync: iCloud on signed macOS / iOS apps; COS / S3 on native apps.
-- English and Simplified Chinese interfaces, with light and dark themes.
+- English and Simplified Chinese interfaces that follow the system language by default, with light and dark themes.
 
 ## Screenshots
 
@@ -70,7 +72,7 @@ Detailed guides are currently written in Chinese.
 - [Cloud sync](./docs/sync.md)
 - [Development and architecture](./docs/development.md)
 - [iOS development](./docs/ios.md)
-- [Independent desktop and iOS releases](./docs/releases.md)
+- [Unified versions and releases](./docs/releases.md)
 
 ## Contributing
 

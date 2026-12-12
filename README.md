@@ -17,9 +17,11 @@ Motion 将文档、数据库与画板放在同一工作台。资料保存在本�
 | macOS · Apple Silicon | [最新发布](https://github.com/bitlap/motion/releases/latest) — `macos-arm64.dmg` |
 | macOS · Intel | [最新发布](https://github.com/bitlap/motion/releases/latest) — `macos-x64.dmg` |
 | Windows · x64 | [最新发布](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
-| iPhone / iPad · iOS 16.4+ | [从源码构建](./docs/ios.md)，暂无公开 TestFlight 或 App Store 入口 |
+| iPhone / iPad · iOS 16.4+ | [从源码构建](./docs/ios.md)，TestFlight 仅限受邀成员，暂无公开安装入口 |
 
-桌面和 iOS 使用独立版本及发布渠道。桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
+所有平台共用版本号和一个 GitHub Release，安装包按平台区分；iOS 使用 TestFlight 分发。桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
+
+GitHub macOS 安装包暂不具备 iCloud 权限，可使用 COS / S3；带 iCloud 权限的签名构建见[开发指南](./docs/development.md#icloud-签名)。
 
 ## 功能
 
@@ -29,7 +31,7 @@ Motion 将文档、数据库与画板放在同一工作台。资料保存在本�
 - 项目空间、页面树、标签页、搜索与页面历史。
 - Notion 和飞书导入、Markdown / PDF 导出、ZIP 备份。
 - 可选云同步：已签名 macOS / iOS 应用支持 iCloud，原生应用支持 COS / S3。
-- 简体中文与英文界面，浅色与深色主题。
+- 简体中文与英文界面，默认跟随系统语言；支持浅色与深色主题。
 
 ## 界面预览
 
@@ -68,7 +70,7 @@ npm run desktop -- dev
 - [云同步](./docs/sync.md)
 - [开发与架构](./docs/development.md)
 - [iOS 开发](./docs/ios.md)
-- [桌面与 iOS 独立发布](./docs/releases.md)
+- [统一版本与发布](./docs/releases.md)
 
 ## 参与贡献
 

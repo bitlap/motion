@@ -41,8 +41,8 @@ if (action === 'cleanup') {
   chmodSync(options, 0o600)
   console.log('TestFlight 临时认证配置完成。')
 } else if (action === 'upload') {
-  // 只允许实际推送 iOS 发布标签的任务上传，手动运行和 PR 即使误调用也会失败。
-  if (process.env.GITHUB_EVENT_NAME !== 'push' || !/^refs\/tags\/ios-v\d+\.\d+\.\d+$/.test(process.env.GITHUB_REF ?? '')) throw new Error('TestFlight 上传仅允许 ios-vX.Y.Z 标签推送。')
+  // 只允许实际推送 统一版本标签的任务上传，手动运行和 PR 即使误调用也会失败。
+  if (process.env.GITHUB_EVENT_NAME !== 'push' || !/^refs\/tags\/v\d+\.\d+\.\d+$/.test(process.env.GITHUB_REF ?? '')) throw new Error('TestFlight 上传仅允许 vX.Y.Z 标签推送。')
   for (const name of ['ASC_KEY_ID', 'ASC_ISSUER_ID']) {
     if (!process.env[name]) throw new Error(`缺少 GitHub Secret：${name}`)
   }

@@ -1,5 +1,5 @@
 import { AppInformation } from '../ui/AppInformation'
-import { languages, setLocale, useLocale, useTranslation, type Locale } from '../i18n'
+import { languages, setLocale, useLanguagePreference, useTranslation, type LanguagePreference } from '../i18n'
 import { useRef, useState } from 'react'
 import { ChevronDown, Cloud, Settings2, Info } from 'lucide-react'
 import { CloudSyncSettings } from '../sync/CloudSyncPanels'
@@ -23,7 +23,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
   checkForUpdates: () => void
 }) {
   const t = useTranslation()
-  const language = useLocale()
+  const language = useLanguagePreference()
   const selectedItem = useRef<HTMLButtonElement>(null)
   const title = section === 'general' ? t('通用') : section === 'sync' ? t('云同步') : t('关于 Motion')
   const [moving, setMoving] = useState(false)
@@ -90,9 +90,10 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
           <div className="settings-select">
             <select id="settings-language" value={language} onChange={event => {
               setLanguageError(false)
-              try { setLocale(event.currentTarget.value as Locale) }
+              try { setLocale(event.currentTarget.value as LanguagePreference) }
               catch { setLanguageError(true) }
             }}>
+              <option value="system">{t('跟随系统')}</option>
               {Object.entries(languages).map(([id, label]) => <option key={id} value={id} lang={id}>{label}</option>)}
             </select>
             <ChevronDown size={13} aria-hidden="true" />

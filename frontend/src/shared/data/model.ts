@@ -1,3 +1,4 @@
+import { translate } from '../i18n/locale'
 import type { PageIcon } from '../ui/icons'
 import { boardAssetIds, type Board } from './board'
 
@@ -36,12 +37,14 @@ export type SpaceDetails = Pick<ProjectSpace, 'name' | 'icon'>
 export type SpaceCatalog = { activeId: string; spaces: ProjectSpace[]; removedSpaceIds?: string[] }
 export const defaultSpaceId = 'default'
 export const defaultSpaceName = '默认空间'
+// 默认名称用于识别尚未编辑的同步占位空间，不能随当前界面语言改变判断结果。
+export const isDefaultSpaceName = (name: string) => name === defaultSpaceName || name === 'Default space'
 
 export const key = () => typeof crypto.randomUUID === 'function'
   ? crypto.randomUUID()
   : Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 export const now = () => new Date().toISOString()
-export const titleOf = (page?: Page) => page?.title.trim() || '未命名页面'
+export const titleOf = (page?: Page) => page?.title.trim() || translate('未命名页面')
 export function pageRevision(page: Page) {
   const revision = page.revision ?? 1
   return Number.isSafeInteger(revision) && revision > 0 ? revision : 1
@@ -82,7 +85,7 @@ export function blockAssetIds(blocks: Block[]) {
 }
 
 export function createEmptyWorkspace(): Workspace {
-  const home = newPage(null, '工作台', 'home')
+  const home = newPage(null, translate('工作台'), 'home')
   return { version: 1, pages: [home], assets: {}, homeId: home.id }
 }
 
@@ -93,7 +96,7 @@ export function isEmptyWorkspace(workspace: Workspace) {
   if (!home) return workspace.pages.length === 0
   // 用户添加文档前，新建项目也包含一个未修改的占位首页。
   const { id, title, icon, parentId, blocks, favorite, updatedAt, ...properties } = home
-  if (typeof id !== 'string' || id !== workspace.homeId || title !== '工作台' || icon !== 'home' || parentId !== null ||
+  if (typeof id !== 'string' || id !== workspace.homeId || !['工作台', 'Home'].includes(title) || icon !== 'home' || parentId !== null ||
     favorite !== false || typeof updatedAt !== 'string' || !Array.isArray(blocks) || blocks.length !== 1 ||
     Object.values(properties).some(value => value !== undefined)) return false
   const [placeholder] = blocks
@@ -130,8 +133,8 @@ export function ancestry(pageId: string, pages: Page[]): Page[] {
 }
 
 export function defaultDatabase(): Database {
-  const status: Field = { id: key(), name: '状态', kind: 'select', options: ['待处理', '进行中', '已完成'] }
-  const due: Field = { id: key(), name: '日期', kind: 'date' }
+  const status: Field = { id: key(), name: translate('状态'), kind: 'select', options: [translate('待处理'), translate('进行中'), translate('已完成')] }
+  const due: Field = { id: key(), name: translate('日期'), kind: 'date' }
   return { fields: [status, due], rows: [], view: 'table', groupField: status.id, dateField: due.id }
 }
 
@@ -141,15 +144,15 @@ export function dateKey(date: Date) {
 
 export function createWorkspace(): Workspace {
   // 初始工作区提供可编辑示例；导入说明统一放在导入对话框中。
-  const home = { ...newPage(null, '工作台', 'home'), favorite: true }
-  const notes = newPage(null, '笔记', 'book')
-  const inbox = newPage(null, '收件箱', 'inbox')
-  const projects = { ...newPage(null, '项目库', 'database'), favorite: true, database: defaultDatabase(), blocks: [] }
+  const home = { ...newPage(null, translate('工作台'), 'home'), favorite: true }
+  const notes = newPage(null, translate('笔记'), 'book')
+  const inbox = newPage(null, translate('收件箱'), 'inbox')
+  const projects = { ...newPage(null, translate('项目库'), 'database'), favorite: true, database: defaultDatabase(), blocks: [] }
   const [status, date] = projects.database.fields
   const examples = [
-    { title: '整理 Notion 里的旧笔记', text: '先导出一个包含子页面和附件的目录，检查内链和图片。', state: '进行中' },
-    { title: '建立阅读清单', text: '把接下来想读的文章放进收件箱。', state: '待处理' },
-    { title: '创建个人工作台', text: '把常用页面收藏，点击星标可以取消收藏。', state: '已完成' },
+    { title: translate('整理 Notion 里的旧笔记'), text: translate('先导出一个包含子页面和附件的目录，检查内链和图片。'), state: translate('进行中') },
+    { title: translate('建立阅读清单'), text: translate('把接下来想读的文章放进收件箱。'), state: translate('待处理') },
+    { title: translate('创建个人工作台'), text: translate('把常用页面收藏，点击星标可以取消收藏。'), state: translate('已完成') },
   ]
   const records = examples.map((item, index) => {
     const page = { ...newPage(projects.id, item.title), row: true, blocks: [block('text', item.text)] }
@@ -158,11 +161,11 @@ export function createWorkspace(): Workspace {
     projects.database.rows.push({ pageId: page.id, values: { [status.id]: item.state, [date.id]: dateKey(day) } })
     return page
   })
-  const firstNote = newPage(notes.id, '阅读笔记')
+  const firstNote = newPage(notes.id, translate('阅读笔记'))
   firstNote.blocks = [
-    block('h2', '这周读什么'),
-    block('todo', '读完《设计心理学》第二章'),
-    block('todo', '把值得回看的段落摘录下来'),
+    block('h2', translate('这周读什么')),
+    block('todo', translate('读完《设计心理学》第二章')),
+    block('todo', translate('把值得回看的段落摘录下来')),
   ]
   notes.blocks = [{ ...block('page'), target: firstNote.id }]
   home.blocks = [

@@ -10,7 +10,7 @@
 | [云同步](sync.md) | iCloud、COS / S3 配置与同步行为 |
 | [开发与架构](development.md) | 环境配置、共享与平台代码、后端约束及桌面 iCloud 签名 |
 | [iOS 开发](ios.md) | 原生能力、小屏适配、构建与真机验证 |
-| [独立发布](releases.md) | 桌面与 iOS 的独立版本、CI、签名及分发 |
+| [统一发布](releases.md) | 所有平台共用版本和标签，分平台构建、签名及分发 |
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
 带日期的验证记录单独保存：[iOS，2026-12-12](validation/ios-2026-12-12.md)。

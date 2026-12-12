@@ -1,0 +1,32 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { prepareRelease } from './release.mjs'
+
+test('统一发布汇总四种安装包、三种桌面更新和全部校验值', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'motion-release-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const notesDirectory = join(directory, 'notes'); mkdirSync(notesDirectory)
+  writeFileSync(join(notesDirectory, '1.0.0.md'), '## macOS\n更新\n## Windows\n更新\n## iOS\n更新\n')
+  const files = ['macos-arm64.dmg', 'macos-x64.dmg', 'windows-x64.exe', 'ios.ipa', 'macos-arm64.app.tar.gz', 'macos-x64.app.tar.gz']
+  for (const name of files) writeFileSync(join(directory, `motion-1.0.0-${name}`), `fixture:${name}`)
+  for (const name of ['macos-arm64.app.tar.gz', 'macos-x64.app.tar.gz', 'windows-x64.exe']) writeFileSync(join(directory, `motion-1.0.0-${name}.sig`), `signed:${name}`)
+  const result = prepareRelease({ tag: 'v1.0.0', repository: 'bitlap/motion', directory, notesDirectory })
+  assert.equal(result.version, '1.0.0')
+  const manifest = JSON.parse(readFileSync(join(directory, 'latest.json')))
+  assert.equal(manifest.version, '1.0.0')
+  assert.deepEqual(Object.keys(manifest.platforms), ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64'])
+  assert.equal(manifest.platforms['windows-x86_64'].url, 'https://github.com/bitlap/motion/releases/download/v1.0.0/motion-1.0.0-windows-x64.exe')
+  assert.equal(readFileSync(join(directory, 'SHA256SUMS.txt'), 'utf8').trim().split('\n').length, 6)
+  assert.ok(result.files.includes('motion-1.0.0-ios.ipa'))
+  rmSync(join(directory, 'motion-1.0.0-ios.ipa'))
+  assert.throws(() => prepareRelease({ tag: 'v1.0.0', repository: 'bitlap/motion', directory, notesDirectory }), /ENOENT/)
+})
+
+test('拒绝旧 iOS 标签、平台后缀以及不完整版本', () => {
+  for (const tag of ['ios-v1.0.0', 'v1.0.0-ios', 'v1.0.0-macOS', 'v1.0', 'v1.0.0-rc.1']) {
+    assert.throws(() => prepareRelease({ tag, repository: 'bitlap/motion' }), /发布标签/)
+  }
+})

@@ -81,7 +81,7 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
   const dateFields = database.fields.filter(field => field.kind === 'date')
   const groupField = groupFields.find(field => field.id === database.groupField) ?? groupFields[0]
   const dateField = dateFields.find(field => field.id === database.dateField) ?? dateFields[0]
-  const compare = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+  const compare = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' })
   const value = (row: Row, field: string) => field === 'title' ? titleOf(byId.get(row.pageId)) : String(row.values[field] ?? '')
   const rows = database.rows.filter(row => byId.has(row.pageId) && value(row, filter.field).toLowerCase().includes(filter.text.trim().toLowerCase()))
   if (sort.field) {
