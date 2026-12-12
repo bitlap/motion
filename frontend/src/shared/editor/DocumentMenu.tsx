@@ -28,7 +28,7 @@ type DocumentActions = {
   page: Page; pages: Page[]; outline: boolean; navigate: OpenPage
   setAppearance: (value: PageAppearance) => void
   toggleCover: () => void; addChild: () => void; duplicate: () => void; move?: () => void; trash?: () => void
-  history: () => void; exportMarkdown: () => void; exportPdf: () => void
+  history: () => void; find: () => void; exportMarkdown: () => void; exportPdf: () => void
 }
 
 export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { open: boolean; setOpen: (value: boolean) => void }) {
@@ -71,14 +71,14 @@ export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { 
 }
 
 function DocumentActionsPanel({
-  id, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash, history, exportMarkdown, exportPdf,
+  id, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash, history, find, exportMarkdown, exportPdf,
 }: DocumentActions & {
   id: string; run: (action: () => void) => void
 }) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(compact || isMobile)
   const search = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const filter = query.trim().toLocaleLowerCase()
@@ -91,6 +91,9 @@ function DocumentActionsPanel({
   const appearanceMatch = fontMatch || widthMatch || outlineMatch || coverMatch
   const appearanceOpen = expanded || !!filter
   const actions = [
+    { label: t('页内查找'), keywords: t('搜索'), icon: Search, action: find },
+    { label: t('在新标签打开'), keywords: t('页面'), icon: FilePlus2, action: () => navigate(page.id, { newTab: true, foreground: true }) },
+    { label: t('页面历史'), keywords: t('修订版本'), icon: History, action: history },
     { label: t('创建副本'), keywords: t('复制'), icon: Copy, action: duplicate },
     { label: t('移动页面'), keywords: t('目录 空间'), icon: ArrowRightToLine, action: move },
     { label: t('添加子页面'), keywords: t('新建'), icon: FilePlus2, action: addChild },
@@ -144,7 +147,7 @@ function DocumentActionsPanel({
     {trashMatch && <div className="page-menu-section">
       <button type="button" className="danger" onClick={() => run(trash)}><Trash2 size={16} />{t('移入回收站')}</button>
     </div>}
-    {summaryMatch && <DocumentSummary page={page} pages={pages} navigate={navigate} run={run} history={history} />}
+    {summaryMatch && <DocumentSummary page={page} pages={pages} navigate={navigate} run={run} />}
     {!actions.length && !appearanceMatch && !trashMatch && !summaryMatch && <p className="page-menu-empty" role="status">{t('没有匹配的操作')}</p>}
   </div>
 }
@@ -174,8 +177,8 @@ function documentWordCount(title: string, blocks: Block[]) {
   return separated.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’][\p{L}\p{N}\p{M}]+)*/gu)?.length ?? 0
 }
 
-function DocumentSummary({ page, pages, navigate, run, history }: {
-  page: Page; pages: Page[]; navigate: OpenPage; run: (action: () => void) => void; history: () => void
+function DocumentSummary({ page, pages, navigate, run }: {
+  page: Page; pages: Page[]; navigate: OpenPage; run: (action: () => void) => void
 }) {
   const t = useTranslation()
   const [showBacklinks, setShowBacklinks] = useState(false)
@@ -201,9 +204,6 @@ function DocumentSummary({ page, pages, navigate, run, history }: {
       <div><dt>{t('修改时间')}</dt><dd>{modified}</dd></div>
       <div><dt>{t('字数')}</dt><dd>{wordCount.toLocaleString(getLocale())}</dd></div>
     </dl>
-    <button type="button" className="summary-backlinks-toggle" onClick={() => run(history)}>
-      <History size={14} aria-hidden="true" />{t('页面历史')}
-    </button>
     <button type="button" className="page-menu-disclosure summary-backlinks-toggle" aria-expanded={showBacklinks}
       aria-controls={backlinksId} onClick={() => setShowBacklinks(value => !value)}>
       <Link2 size={14} aria-hidden="true" />{t('引用此页')}

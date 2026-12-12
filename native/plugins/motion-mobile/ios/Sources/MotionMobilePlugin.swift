@@ -16,6 +16,10 @@ final class MotionMobilePlugin: Plugin {
 
     override func load(webview: WKWebView) {
         self.webview = webview
+        // 只关闭 WebView 外层的边缘回弹，保留正文与目录内部的滚动及键盘定位。
+        webview.scrollView.bounces = false
+        webview.scrollView.alwaysBounceVertical = false
+        webview.scrollView.alwaysBounceHorizontal = false
         // 原生通知先于页面被冻结；前端据此提交尚未写入的编辑。
         for (name, state) in [(UIApplication.willResignActiveNotification, "inactive"),
                               (UIApplication.didBecomeActiveNotification, "active")] {
@@ -83,6 +87,16 @@ final class MotionMobilePlugin: Plugin {
                 popover.sourceView = host.view
                 popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
                 popover.permittedArrowDirections = []
+            } else if #available(iOS 15.0, *), let presentation = sheet.sheetPresentationController {
+                // 导出默认展开，避免分享入口与“存储到文件”被收进过矮的初始面板。
+                // 保留中等高度，用户仍可按系统交互下拉收起。
+                presentation.detents = [.medium(), .large()]
+                presentation.selectedDetentIdentifier = .large
+                presentation.prefersGrabberVisible = true
+                // 横屏仍贴底，宽度跟随容器安全区，避免按分享内容的首选尺寸缩成窄卡片。
+                // 竖屏使用系统自适应宽度，旋转后由 UIKit 重新布局，不固定屏幕像素值。
+                presentation.prefersEdgeAttachedInCompactHeight = true
+                presentation.widthFollowsPreferredContentSizeWhenEdgeAttached = false
             }
             sheet.completionWithItemsHandler = { _, completed, _, error in
                 self.presenting = false

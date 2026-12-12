@@ -28,6 +28,35 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
   const running = useRef<Promise<SyncResult> | null>(null)
   const localChange = useRef(false)
   const configuring = useRef(false)
+  const [changingTarget, setChangingTarget] = useState(false)
+  const [targetChange, setTargetChange] = useState<{ from: StorageConfig; to: StorageConfig | null; unsynced: boolean }>()
+  const confirmation = useRef<((accepted: boolean) => void) | undefined>(undefined)
+
+  const answerTargetChange = useCallback((accepted: boolean) => {
+    const answer = confirmation.current
+    confirmation.current = undefined
+    setTargetChange(undefined)
+    answer?.(accepted)
+  }, [])
+  const cancelTargetChange = useCallback(() => answerTargetChange(false), [answerTargetChange])
+
+  function requireSavedLocalData() {
+    if (localChange.current) throw new Error('正在移动页面，请稍后再修改同步配置')
+    if (repository.hasUnsavedChanges?.()) throw new Error('本机资料尚未保存成功，请等待保存完成或重试保存后再修改同步配置')
+  }
+
+  async function approveTargetChange(next: StorageConfig | null) {
+    requireSavedLocalData()
+    if (!config || next && storageTarget(config) === storageTarget(next)) return
+    // 这里只请求确认，确认前不改配置、不访问新目标，也不清除旧目标的同步基线。
+    const accepted = await new Promise<boolean>(resolve => {
+      confirmation.current = resolve
+      setTargetChange({ from: config, to: next, unsynced: syncedVersion !== localVersion.current })
+    })
+    if (!accepted) throw new DOMException('操作已取消', 'AbortError')
+    // 等待确认期间也可能产生本机修改，不能只检查一次。
+    requireSavedLocalData()
+  }
 
   const installConnections = useCallback((next: StorageConnections, resetStatus = true) => {
     setConnections(next)
@@ -79,6 +108,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
     const foreground = () => {
       if (document.visibilityState !== 'visible') return
       void loadStorageConnections().then(next => {
+        if (configuring.current) return
         const nextConfig = next.active ? next[next.active] : null
         if (nextConfig && storageTarget(nextConfig) === storageTarget(config)) check()
         else installConnections(next)
@@ -92,8 +122,10 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
 
   return {
     config, connections, configError, automatic, busy, result, error, lastSync, run,
+    changingTarget, targetChange, cancelTargetChange, confirmTargetChange: () => answerTargetChange(true),
     pending: syncedVersion !== localVersion.current,
     async changeLocalSpaces(action: () => Promise<void>) {
+      if (configuring.current) throw new Error('正在更新云同步配置，请稍后重试')
       if (localChange.current) throw new Error('正在移动页面，请稍后再试')
       localChange.current = true
       try {
@@ -124,15 +156,23 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
       if (running.current) throw new Error('正在同步，请稍后再修改配置')
       if (configuring.current) throw new Error('正在更新云同步配置，请稍后重试')
       configuring.current = true
-      try { installConnections(await saveStorageConfig(profile)) }
-      finally { configuring.current = false }
+      setChangingTarget(true)
+      try {
+        await approveTargetChange(profile)
+        installConnections(await saveStorageConfig(profile))
+      }
+      finally { configuring.current = false; setChangingTarget(false) }
     },
     async disconnect(provider: StorageProvider) {
       if (running.current) throw new Error('正在同步，请稍后再断开连接')
       if (configuring.current) throw new Error('正在更新云同步配置，请稍后重试')
       configuring.current = true
-      try { installConnections(await disconnectStorage(provider), connections.active === provider) }
-      finally { configuring.current = false }
+      setChangingTarget(true)
+      try {
+        if (connections.active === provider) await approveTargetChange(null)
+        installConnections(await disconnectStorage(provider), connections.active === provider)
+      }
+      finally { configuring.current = false; setChangingTarget(false) }
     },
   }
 }

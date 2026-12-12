@@ -158,8 +158,9 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   }
   const navigate = (id: string, gesture?: Parameters<OpenPage>[1], jump?: SearchJump) => {
     const latest = session.snapshot().workspace
-    const newTab = !!(gesture?.metaKey || (gesture?.ctrlKey && !/mac/i.test(navigator.platform)))
-    const foreground = !newTab || !!gesture?.shiftKey
+    // 菜单显式指定打开方式，不模拟平台相关的键盘组合键。
+    const newTab = !!(gesture?.newTab || gesture?.metaKey || (gesture?.ctrlKey && !/mac/i.test(navigator.platform)))
+    const foreground = gesture?.foreground ?? (!newTab || !!gesture?.shiftKey)
     if (!accessiblePages(latest.pages).some(page => page.id === id)) {
       void followPage(id, newTab, foreground).then(spaceName => {
         if (!spaceName) inform(t('页面不存在或已移入回收站'), true)
@@ -497,6 +498,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
               patchPage(page.id, currentPage => ({ ...currentPage, favorite: !currentPage.favorite }))
             }}><Star size={18} /></button>}
           {page && <DocumentMenu page={page} pages={available} open={pageMenu} setOpen={setPageMenu} outline={showOutline} navigate={navigate}
+            find={() => setOverlay({ kind: 'search', scope: 'page' })}
             setAppearance={value => setPageAppearance(page.id, value)}
             history={() => setOverlay({ kind: 'history', pageId: page.id })}
             exportMarkdown={() => void downloadPage(page.id)}
@@ -608,7 +610,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     })()}
     {overlay?.kind === 'settings' && <SettingsPanel section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
       display={display} changeDisplay={changeDisplay} close={close}
-      cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={() => { close(); checkForUpdates() }} />}
+      cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={() => { close(); checkForUpdates() }} showArchive={() => setOverlay({ kind: 'archive' })} />}
     {notice && <div className={`toast ${notice.error ? 'toast-error' : ''}`} role="status">
       {!notice.error && <CircleCheck size={17} />}<span>{t(notice.message)}</span><button className="icon-button" title={t('关闭通知')} onClick={() => setNotice(undefined)}><X size={15} /></button>
     </div>}
@@ -671,6 +673,7 @@ function App() {
   const loadSpace = useCallback(async (id: string) => (await getSession(id)).snapshot().workspace, [getSession])
 
   const repository = useMemo<SyncRepository>(() => ({
+    hasUnsavedChanges: () => [...sessions.current.values()].some(session => session.snapshot().saveStatus !== 'saved'),
     catalog: loadSpaces,
     async load(id) {
       const session = await getSession(id)

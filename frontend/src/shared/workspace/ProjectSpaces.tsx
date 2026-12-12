@@ -41,7 +41,8 @@ export function SpaceSwitcher({ catalog, busy, select, create, edit, remove }: {
   return <div className="space-switcher" ref={container} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }} onKeyDown={event => {
-    if (event.key === 'Escape' && open) {
+    if (event.key === 'Escape' && open && !event.nativeEvent.isComposing) {
+      event.preventDefault()
       event.stopPropagation()
       closeMenu()
     }
@@ -49,6 +50,9 @@ export function SpaceSwitcher({ catalog, busy, select, create, edit, remove }: {
     <button ref={trigger} className="space-switcher-trigger" type="button" aria-label={t('切换项目空间，当前为 {0}', nameOf(current))}
       aria-expanded={open} aria-controls={open ? 'project-spaces' : undefined} disabled={busy} onClick={() => setOpen(!open)}>
       <SpaceIcon space={current} /><strong>{nameOf(current)}</strong><ChevronsUpDown size={15} aria-hidden="true" />
+    </button>
+    <button type="button" className="space-management-trigger" onClick={() => setOpen(!open)} aria-expanded={open}>
+      {t('切换或管理空间')}
     </button>
     {open && <div id="project-spaces" className="space-switcher-panel popover-enter" role="group" aria-label={t('项目空间')}>
       <div className="space-switcher-list">

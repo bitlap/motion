@@ -74,6 +74,7 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
     return new Date(date.getFullYear(), date.getMonth(), 1)
   })
   const [drag, setDrag] = useState<string>()
+  const [movingRow, setMovingRow] = useState<string>()
   const [over, setOver] = useState<string>()
   const [animateTabs, setAnimateTabs] = useState(false)
   const byId = new Map(pages.map(page => [page.id, page]))
@@ -110,13 +111,14 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
   }
 
   function card(row: Row) {
-    return <button key={row.pageId} className={`record-card ${drag === row.pageId ? 'card-dragging' : ''}`} draggable={database.view === 'board'} onDragStart={event => {
+    return <div className="record-card-row" key={row.pageId}><button className={`record-card ${drag === row.pageId ? 'card-dragging' : ''}`} draggable={database.view === 'board'} onDragStart={event => {
       event.dataTransfer.setData('text/plain', row.pageId)
       event.dataTransfer.effectAllowed = 'move'
       setDrag(row.pageId)
     }} onDragEnd={() => { setDrag(undefined); setOver(undefined) }} onClick={event => open(row.pageId, event)}>
       <FileText size={14} /><span>{titleOf(byId.get(row.pageId))}</span><ArrowUpRight size={13} className="card-arrow" />
-    </button>
+    </button>{database.view === 'board' && groupField && <button type="button" className="icon-button record-move" aria-label={t('移动记录：{0}', titleOf(byId.get(row.pageId)))} title={t('移动到分组')}
+      onClick={() => setMovingRow(row.pageId)}><Ellipsis size={16} /></button>}</div>
   }
 
   const filterFields = <><option value="title">{t('名称')}</option>{database.fields.map(field => <option key={field.id} value={field.id}>{field.name}</option>)}</>
@@ -213,6 +215,12 @@ export function DatabaseView({ database, pages, update, open, add }: DatabasePro
       </div></div>
     </> : <div className="db-empty">{t('日历需要日期字段。')}<button className="soft-button" onClick={() => setFieldForm('new')}>{t('添加字段')}</button></div>)}
     <div className="database-footer">{t('{0} 条记录', rows.length)}</div>
+    {movingRow && groupField && <Modal title={t('移动到分组')} presentation="sheet" fitContent close={() => setMovingRow(undefined)}>
+      <p className="modal-description">{titleOf(byId.get(movingRow))}</p>
+      <div className="touch-action-list">{Array.from(new Set([...(groupField.options ?? []), ...database.rows.map(row => String(row.values[groupField.id] ?? '')), ''])).map(group =>
+        <button type="button" key={group} aria-pressed={String(database.rows.find(row => row.pageId === movingRow)?.values[groupField.id] ?? '') === group}
+          onClick={() => { changeCell(movingRow, groupField.id, group); setMovingRow(undefined) }}>{group || t('未分组')}</button>)}</div>
+    </Modal>}
     {fieldForm && <FieldForm field={fieldForm === 'new' ? undefined : fieldForm} close={() => setFieldForm(undefined)} commit={field => {
       update({ ...database, fields: fieldForm === 'new' ? [...database.fields, field] : database.fields.map(item => item.id === field.id ? field : item) })
       setFieldForm(undefined)

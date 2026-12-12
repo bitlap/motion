@@ -36,7 +36,7 @@ export function ArchivePanel({ close, apply, exportBackup }: {
     finally { setExporting(false) }
   }
 
-  return <Modal presentation="page" title={t('导入与导出')} className="archive-dialog" close={() => { if (!busy && !exporting) close() }}>
+  return <Modal presentation="sheet" fitContent title={t('导入与导出')} className="archive-dialog" close={() => { if (!busy && !exporting) close() }}>
     <SettingRow label={t('导入来源')} htmlFor="archive-source">
       <select className="archive-source" id="archive-source" value={source} disabled={busy || exporting}
         onChange={event => {

@@ -18,6 +18,10 @@ import { BlockPopover } from './BlockPopover'
 import { IconPicker } from '../ui/IconPicker'
 import { isPageIcon } from '../ui/icons'
 import { PageGlyph } from '../ui/primitives'
+import { useCompactLayout } from '../ui/useCompactLayout'
+import { isMobile } from '../../platform/runtime'
+import { InsertBlockMenu } from './InsertBlockMenu'
+import { Redo2, Undo2 } from 'lucide-react'
 import { BoardBlock } from './board/BoardBlock'
 import { blobBuffer, readAsset } from '../data/storage'
 import type { OpenPage } from '../workspace/tabs'
@@ -45,6 +49,11 @@ const choices: { kind: BlockChoice; label: string; icon: LucideIcon; keywords: s
   { kind: 'table', label: '表格', icon: Table2, keywords: 'table grid' },
   { kind: 'board', label: '画板', icon: Shapes, keywords: 'board whiteboard diagram flowchart 白板 流程图' },
   { kind: 'markdown', label: 'Markdown', icon: FileText, keywords: 'markdown' },
+]
+const formatActions = [
+  { Icon: Bold, marker: '**', label: '粗体' },
+  { Icon: Italic, marker: '*', label: '斜体' },
+  { Icon: Code2, marker: '`', label: '行内代码' },
 ]
 
 export function useAssetUrl(id: string | undefined, type: string | undefined) {
@@ -444,6 +453,8 @@ const EditorRow = memo(function EditorRow({ render, ...row }: RowPresentation & 
 
 export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, addAttachment, report }: EditorProps) {
   const t = useTranslation()
+  const compact = useCompactLayout()
+  const [inserting, setInserting] = useState(false)
   const [editing, setEditing] = useState<string>()
   const [menu, setMenu] = useState<BlockMenuState>()
   const [iconTarget, setIconTarget] = useState<Block>()
@@ -575,6 +586,13 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     setMenu(undefined)
   }
 
+  function addBoard() {
+    const item = { ...block('board'), board: emptyBoard }
+    update([...current.current, item])
+    setMenu(undefined)
+    setEditing(item.id)
+  }
+
   function replaceAndInsert(item: Block, patch: Partial<Block>, next: Block) {
     const index = current.current.findIndex(candidate => candidate.id === item.id)
     if (index < 0) return
@@ -624,11 +642,18 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     insertBlocks(item, start, end, [block()], 0)
   }
 
-  function choose(item: Block, kind: BlockChoice) {
-    const command = menu?.id === item.id ? menu.command : undefined
+  function choose(item: Block, kind: BlockChoice, append = false) {
+    const command = !append && menu?.id === item.id ? menu.command : undefined
     const text = command ? '' : item.text
     const withinParagraph = command && (command[0] > 0 || command[1] < item.text.length)
     function applyChoice(patch: Partial<Block>) {
+      if (append) {
+        const next = { ...item, ...patch }
+        update([...current.current, next])
+        setMenu(undefined)
+        setEditing(next.id)
+        return next.id
+      }
       if (withinParagraph) return insertBlocks(item, ...command, [{ ...block(), ...patch }], 0)
       turnInto(item, patch)
       setEditing(item.id)
@@ -669,7 +694,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       return
     }
     if (kind === 'image' || kind === 'file') {
-      const id = withinParagraph ? applyChoice({ kind: 'text', text: '' }) : item.id
+      const id = withinParagraph || append ? applyChoice({ kind: 'text', text: '' }) : item.id
       if (!id) return
       pendingAsset.current = { id, kind }
       if (attachment.current) {
@@ -999,6 +1024,20 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !popover.current?.contains(event.relatedTarget)) setMenu(undefined)
   }}>
+    {(compact || isMobile) && <div className="editor-touch-toolbar" role="toolbar" aria-label={t('编辑工具')}>
+      <button type="button" disabled={!history.past.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(false)}><Undo2 size={17} />{t('撤销')}</button>
+      <button type="button" disabled={!history.future.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(true)}><Redo2 size={17} />{t('重做')}</button>
+      <button type="button" onClick={() => setInserting(true)}><Plus size={17} />{t('插入')}</button>
+      {editing && !['board', 'image', 'file', 'page', 'divider', 'code'].includes(editingKind ?? '') && <div className="editor-touch-formats" role="group" aria-label={t('文字格式')}>
+        {formatActions.map(({ Icon, marker, label }) => <button type="button" key={label} aria-label={t(label)} title={t(label)}
+          onPointerDown={event => event.preventDefault()} onClick={() => { const item = current.current.find(item => item.id === editing); if (item) format(item, marker) }}><Icon size={17} /></button>)}
+        <button type="button" aria-label={t('文字颜色')} onPointerDown={event => event.preventDefault()} onClick={event => {
+          const item = current.current.find(item => item.id === editing)
+          if (item) showColors(item, true, event.currentTarget)
+        }}><Palette size={17} /></button>
+      </div>}
+    </div>}
+    {inserting && <InsertBlockMenu items={choices} close={() => setInserting(false)} pick={kind => { setInserting(false); choose(block(), kind, true) }} />}
     <input type="file" ref={attachment} className="visually-hidden" tabIndex={-1} onChange={async event => {
       const file = event.target.files?.[0]
       const pending = pendingAsset.current
@@ -1016,8 +1055,12 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
         </div>)}
       </div>
       : row.columns.flat().map(rowElement))}
-    <button className="add-block" onMouseDown={event => event.preventDefault()}
-      onClick={() => add()}><Plus size={17} />{t('添加块')}</button>
+    <div className="editor-insert-actions">
+      <button className="add-block" onMouseDown={event => event.preventDefault()}
+        onClick={() => compact || isMobile ? setInserting(true) : add()}><Plus size={17} />{t('添加块')}</button>
+      <button className="add-block add-board" onMouseDown={event => event.preventDefault()}
+        onClick={addBoard}><Shapes size={17} />{t('添加画板')}</button>
+    </div>
     {iconTarget && <IconPicker title={t('更换提示框图标')} selected={iconTarget.calloutIcon}
       close={() => setIconTarget(undefined)} choose={calloutIcon => change(iconTarget.id, { calloutIcon })}
       reset={iconTarget.calloutIcon ? () => change(iconTarget.id, { calloutIcon: undefined }) : undefined} />}

@@ -1,6 +1,7 @@
 import { useTranslation } from '../i18n'
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { useCompactLayout } from './useCompactLayout'
+import { isMobile } from '../../platform/runtime'
 import { X } from 'lucide-react'
 import { icons, isPageIcon, type PageIcon } from './icons'
 
@@ -9,24 +10,32 @@ export function PageGlyph({ icon, size = 16 }: { icon: PageIcon; size?: number }
   return <Icon size={size} aria-hidden="true" />
 }
 
-export function Modal({ title, close, children, wide = false, initialFocus, className = '', showClose = true, presentation }: {
+export function Modal({ title, close, children, wide = false, initialFocus, className = '', showClose = true, presentation, fitContent = false }: {
   title: string; close: () => void; children: ReactNode; wide?: boolean; initialFocus?: RefObject<HTMLElement | null>; className?: string
-  showClose?: boolean; presentation?: 'page' | 'sheet'
+  showClose?: boolean; presentation?: 'page' | 'sheet'; fitContent?: boolean
 }) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const dialog = useRef<HTMLDialogElement>(null)
   const content = useRef<HTMLElement>(null)
+  const backdropPress = useRef<{ x: number; y: number } | undefined>(undefined)
+  function outside(event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) {
+    if (event.target !== event.currentTarget) return false
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom
+  }
   useLayoutEffect(() => {
     const element = dialog.current
     // showModal 会自行聚焦首个表单控件；先指定容器，防止手机自动弹出键盘或选择器。
     content.current?.setAttribute('autofocus', '')
     element?.showModal()
-    const target = compact ? content.current : initialFocus?.current ?? content.current
+    const target = compact || isMobile ? content.current : initialFocus?.current ?? content.current
     target?.focus({ preventScroll: true })
     return () => element?.close()
   }, [initialFocus, compact])
-  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''} ${className}`} data-presentation={presentation ?? (wide ? 'page' : 'sheet')} aria-label={title} onKeyDownCapture={event => {
+  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''} ${className} ${fitContent && (compact || isMobile) ? 'content-sheet' : ''}`} data-presentation={presentation ?? (wide ? 'page' : 'sheet')} aria-label={title} onKeyDownCapture={event => {
+    // 嵌套面板的 Escape 由最内层处理，不能先关闭外层设置窗口。
+    if (event.target instanceof Element && event.target.closest('dialog') !== event.currentTarget) return
     // WebKit 搜索框可能在 dialog 收到取消事件之前消费 Escape。
     if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       event.preventDefault()
@@ -36,8 +45,12 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
   }} onCancel={event => {
     event.preventDefault()
     close()
-  }} onClick={event => {
-    if (event.target === event.currentTarget) close()
+  }} onPointerDown={event => { backdropPress.current = outside(event) ? { x: event.clientX, y: event.clientY } : undefined }}
+  onPointerCancel={() => { backdropPress.current = undefined }} onClick={event => {
+    // 只响应在遮罩开始并结束的点按，避免滚动、拖选文字或点安全区域时误关闭。
+    const start = backdropPress.current
+    backdropPress.current = undefined
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8 && outside(event)) close()
   }}>
     <section className="modal-content" ref={content} tabIndex={-1}>
       <header className="modal-heading"><h2>{title}</h2>{showClose && <button className="icon-button" title={t('关闭')} onClick={close}><X size={18} /></button>}</header>

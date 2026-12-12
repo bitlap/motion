@@ -69,7 +69,7 @@
 
 [data-theme="dark"] :is(.saved-status, .toast) { color: var(--night-success); }
 [data-theme="dark"] :is(.saved-status.pending, .favorite-toggle.marked, .inline-missing) { color: var(--night-warning); }
-[data-theme="dark"] :is(.saved-status.error, .form-error, .toast-error, .popover button.danger) { color: var(--night-error); }
+[data-theme="dark"] :is(.saved-status.error, .form-error, .toast-error, .popover button.danger, .sidebar-page-actions button.danger) { color: var(--night-error); }
 [data-theme="dark"] .tone-0 { color: #f3d898; background: #49402e; }
 [data-theme="dark"] .tone-1 { color: #c5cfff; background: #343f65; }
 [data-theme="dark"] .tone-2 { color: #a6dec8; background: #294b43; }
