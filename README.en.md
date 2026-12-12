@@ -3,8 +3,7 @@
 <p align="center">An open-source, local-first knowledge workspace</p>
 <p align="center"><a href="./README.md">简体中文</a> · <a href="https://github.com/bitlap/motion/releases/latest">Download</a> · <a href="./docs/README.md">Documentation</a></p>
 <p align="center">
-  <a href="https://github.com/bitlap/motion/actions/workflows/desktop.yml"><img src="https://github.com/bitlap/motion/actions/workflows/desktop.yml/badge.svg?branch=master" alt="Desktop CI"></a>
-  <a href="https://github.com/bitlap/motion/actions/workflows/ios.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ios.yml/badge.svg?branch=master" alt="iOS CI"></a>
+  <a href="https://github.com/bitlap/motion/actions/workflows/ci.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
 

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, mkdirSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 if (process.platform !== 'darwin') throw new Error('iOS 构建需要 macOS 和完整 Xcode。')
@@ -33,7 +33,10 @@ function initialize() {
 }
 initialize()
 if (action === 'init') process.exit(0)
-run('npm', ['run', 'build:ios'], { TAURI_ENV_PLATFORM: 'ios' })
+// CI 仅复用同一次运行中已通过检查的 iOS 前端；本机构建仍默认完整检查。
+if (args.includes('--skip-frontend')) {
+  if (!existsSync('dist-ios/index.html')) throw new Error('--skip-frontend 需要已构建的 dist-ios/index.html。')
+} else run('npm', ['run', 'build:ios'], { TAURI_ENV_PLATFORM: 'ios' })
 const parameters = ['-project', 'native/gen/apple/motion.xcodeproj', '-scheme', 'motion_iOS', '-configuration', debug ? 'Debug' : 'Release', '-sdk', simulator ? 'iphonesimulator' : 'iphoneos', '-destination', simulator ? (device ? `id=${device}` : 'generic/platform=iOS Simulator') : 'generic/platform=iOS', '-derivedDataPath', 'native/target/ios', action === 'test' ? 'test' : action === 'archive' ? 'archive' : 'build']
 if (action === 'archive') parameters.push('-archivePath', resolve('native/target/ios/Motion.xcarchive'))
 if (action === 'test') parameters.push('-resultBundlePath', `native/target/ios/TestResults-${Date.now()}.xcresult`, '-parallel-testing-enabled', 'NO')
