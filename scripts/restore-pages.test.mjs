@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './frontend/src/shared/workspace/restore-pages'; export {accessiblePages} from './frontend/src/shared/data/model'", resolveDir: process.cwd() },
+  stdin: { contents: "export * from './frontend/src/shared/workspace/pages/restore-pages'; export {accessiblePages} from './frontend/src/shared/data/model'", resolveDir: process.cwd() },
   bundle: true, write: false, format: 'cjs', platform: 'node',
 })
 const module = { exports: {} }

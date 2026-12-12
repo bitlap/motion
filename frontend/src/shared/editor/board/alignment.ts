@@ -1,7 +1,7 @@
-import type { BoardBounds, BoardBox } from '../../data/board'
+import type { BoardBounds } from '../../data/board'
 
 type Axis = 'x' | 'y'
-type Match = { other: BoardBox; offset: number; position: number; priority: number }
+type Match = { other: BoardBounds; offset: number; position: number; priority: number }
 export type AlignmentGuide = { axis: Axis; position: number; from: number; to: number }
 
 function stops(box: BoardBounds, axis: Axis) {
@@ -10,7 +10,7 @@ function stops(box: BoardBounds, axis: Axis) {
   return [start, start + size / 2, start + size]
 }
 
-function nearestMatch(box: BoardBounds, others: BoardBox[], axis: Axis, tolerance: number, minimumSize?: number): Match | undefined {
+function nearestMatch(box: BoardBounds, others: BoardBounds[], axis: Axis, tolerance: number, minimumSize?: number): Match | undefined {
   const values = stops(box, axis)
   const firstStop = minimumSize === undefined ? 0 : 2
   const size = axis === 'x' ? box.width : box.height
@@ -32,7 +32,7 @@ function nearestMatch(box: BoardBounds, others: BoardBox[], axis: Axis, toleranc
   return best
 }
 
-export function alignBox<T extends BoardBounds>(box: T, others: BoardBox[], tolerance: number, minimumSize?: number) {
+export function alignBox<T extends BoardBounds>(box: T, others: BoardBounds[], tolerance: number, minimumSize?: number) {
   const x = nearestMatch(box, others, 'x', tolerance, minimumSize)
   const y = nearestMatch(box, others, 'y', tolerance, minimumSize)
   const guides: AlignmentGuide[] = []

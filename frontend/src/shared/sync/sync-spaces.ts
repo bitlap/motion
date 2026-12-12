@@ -1,5 +1,5 @@
 import { translate } from '../i18n'
-import { readSnapshot } from '../data/archive'
+import { readSnapshot } from '../data/archive/archive'
 import { defaultSpaceId, isDefaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
 import { mergeDocuments } from './merge-documents'

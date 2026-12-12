@@ -11,7 +11,7 @@ const { outputFiles } = await build({
   stdin: { contents: "export * from './frontend/src/shared/sync/merge-documents'; export * from './frontend/src/shared/sync/sync-spaces'", resolveDir: process.cwd() },
   bundle: true, write: false, format: 'cjs', platform: 'node',
   plugins: [{ name: 'memory-sync', setup(build) {
-    build.onResolve({ filter: /^\.\.\/(i18n|data\/(archive|model|storage))$/ }, ({ path }) => ({ path, namespace: 'fixture' }))
+    build.onResolve({ filter: /^\.\.\/(i18n|data\/(archive\/archive|model|storage))$/ }, ({ path }) => ({ path, namespace: 'fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents:
       path.endsWith('i18n') ? 'export const translate=s=>s' :
       path.endsWith('archive') ? 'export const readSnapshot=JSON.parse' :
@@ -214,6 +214,8 @@ test('冲突文档内的页面块与历史链接都映射到对应副本，删�
   const documents = text => workspace(page('parent', text, { blocks: [
     { id: 'link', kind: 'page', text, target: 'child' },
     { id: 'markdown', kind: 'markdown', text: '[child](motion-page:child)' },
+    { id: 'sheet', kind: 'markdown', text: '', sheetData: { version: 1, align: [null],
+      rows: [['motion-page:child'], [{ text: 'child', source: '[child](motion-page:child)', format: { bold: true } }]] } },
   ], versions: [{ id: 'history', capturedAt: '2026-12-13T00:00:00Z', title: 'history', blocks: [{ id: 'old-link', kind: 'page', text: '', target: 'child' }] }] }),
   page('child', 'child', { parentId: 'parent' }))
   const result = merge([documents('left'), documents('right')]).workspace
@@ -221,6 +223,8 @@ test('冲突文档内的页面块与历史链接都映射到对应副本，删�
   const childId = result.pages.find(p => p.parentId === copy.id).id
   assert.equal(copy.blocks[0].target, childId)
   assert.equal(copy.blocks[1].text, `[child](motion-page:${childId})`)
+  assert.deepEqual(copy.blocks[2].sheetData.rows,
+    [[`motion-page:${childId}`], [{ text: 'child', source: `[child](motion-page:${childId})`, format: { bold: true } }]])
   assert.equal(copy.versions[0].blocks[0].target, childId)
   const base = documents('base'), deletion = workspace(), edited = documents('base')
   edited.pages.find(p => p.id === 'child').blocks[0].text = 'edited child'

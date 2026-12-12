@@ -1,5 +1,7 @@
 import { message, getLocale, translate } from '../i18n/locale'
 import type { PageIcon } from '../ui/icons'
+import type { CellFormat } from './cell-format'
+import type { SheetStructure } from '../sheet/sheet-structure'
 import { boardAssetIds, type Board } from './board'
 
 export type { PageIcon } from '../ui/icons'
@@ -27,15 +29,23 @@ export function isImageCrop(value: unknown): value is ImageCrop {
   return [left, top, right, bottom].every(edge => typeof edge === 'number' && Number.isFinite(edge) && edge >= 0 && edge <= 1) &&
     left < right && top < bottom
 }
+// Unformatted strings stay compact in existing workspaces and cloud snapshots.
+export type SheetCondition = { operator: 'contains' | 'equals' | 'greater' | 'less'; value: string; fill: string }
+export type SheetFilters = { filters?: { column: number; query: string }[] }
+export type RichSheetCell = { text: string; source: string; format?: CellFormat; condition?: SheetCondition; options?: string[] }
+export type SheetCell = string | RichSheetCell
+// A null entry or an omitted tail uses the grid's automatic size.
+export type SheetDimensions = SheetStructure & { columnWidths?: (number | null)[]; rowHeights?: (number | null)[] }
+export type SheetData = SheetFilters & SheetDimensions & { version: 1; rows: SheetCell[][]; align: ('left' | 'center' | 'right' | null)[] }
 export type Block = {
   id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; asset?: string; extra?: string; fence?: string
   color?: TextColor; colors?: ColorRange[]; column?: BlockColumn; board?: Board; calloutIcon?: PageIcon
   imageWidth?: number; imageCaption?: string; imageAlign?: ImageAlignment; imageOriginal?: string; imageCrop?: ImageCrop
-  databaseView?: DatabaseViewSettings
+  databaseView?: DatabaseViewSettings; sheetData?: SheetData
 }
-export type Field = { id: string; name: string; kind: FieldKind; options?: string[] }
+export type Field = { id: string; name: string; kind: FieldKind; options?: string[]; format?: CellFormat }
 export type Row = { pageId: string; values: Record<string, Cell> }
-export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[] }
+export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[]; titleFormat?: CellFormat }
 export type PageVersion = { id: string; capturedAt: string; title: string; blocks: Block[] }
 export type Page = {
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
@@ -95,11 +105,18 @@ export const newPage = (parentId: string | null, title = '', icon: PageIcon = 'f
 
 export function blockAssetIds(blocks: Block[], includeOriginals = true) {
   const ids = new Set<string>()
+  function collect(source: string) {
+    for (const match of source.matchAll(/motion-asset:([\da-f]{64})/gi)) ids.add(match[1])
+  }
   for (const block of blocks) {
     if (block.asset) ids.add(block.asset)
     if (includeOriginals && block.imageOriginal) ids.add(block.imageOriginal)
     if (block.board) for (const id of boardAssetIds(block.board.shapes)) ids.add(id)
-    for (const match of `${block.text}\n${block.extra ?? ''}`.matchAll(/motion-asset:([\da-f]{64})/gi)) ids.add(match[1])
+    collect(block.text)
+    if (block.extra) collect(block.extra)
+    if (block.sheetData) for (const row of block.sheetData.rows) {
+      for (const cell of row) collect(typeof cell === 'string' ? cell : cell.source)
+    }
   }
   return ids
 }

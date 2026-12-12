@@ -1,7 +1,7 @@
 import { isIOS } from '../../../platform/runtime'
 import { shareFile } from '../../../platform/ios/bridge'
 import { save } from '@tauri-apps/plugin-dialog'
-import { download } from '../../data/archive'
+import { download } from '../../data/archive/archive'
 import type { BoardShape } from '../../data/board'
 import { blobBuffer, isDesktop, readAsset, writeExport } from '../../data/storage'
 import { translate } from '../../i18n'
@@ -26,6 +26,7 @@ async function inlineImage(id: string, assets: BoardAssets) {
 
 async function serialize(element: SVGSVGElement, selected: BoardShape[], all: BoardShape[], assets: BoardAssets) {
   const bounds = artworkBounds(selected, 26, boxesById(all))
+  const imageData = new Map<string, ReturnType<typeof inlineImage>>()
   const svg = document.createElementNS(svgNamespace, 'svg')
   svg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`)
   svg.setAttribute('width', String(bounds.width))
@@ -46,7 +47,12 @@ async function serialize(element: SVGSVGElement, selected: BoardShape[], all: Bo
       const style = getComputedStyle(node)
       for (const property of paint) target.style.setProperty(property, style.getPropertyValue(property))
       if (node.localName === 'image' && shape.kind === 'image' && shape.asset) {
-        const data = await inlineImage(shape.asset, assets)
+        let pending = imageData.get(shape.asset)
+        if (!pending) {
+          pending = inlineImage(shape.asset, assets)
+          imageData.set(shape.asset, pending)
+        }
+        const data = await pending
         if (data) target.setAttribute('href', data)
         else target.remove()
       }
@@ -55,7 +61,7 @@ async function serialize(element: SVGSVGElement, selected: BoardShape[], all: Bo
   return { bounds, blob: new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml;charset=utf-8' }) }
 }
 
-export async function exportBoard(element: SVGSVGElement, shapes: BoardShape[], all: BoardShape[], assets: BoardAssets, format: 'png' | 'svg') {
+export async function exportBoard(element: SVGSVGElement, shapes: BoardShape[], all: BoardShape[], assets: BoardAssets, format: 'png' | 'svg', pixelRatio: 1 | 2 = 2) {
   if (format === 'svg') return (await serialize(element, shapes, all, assets)).blob
   const { bounds, blob } = await serialize(element, shapes, all, assets)
   const url = URL.createObjectURL(blob)
@@ -63,7 +69,7 @@ export async function exportBoard(element: SVGSVGElement, shapes: BoardShape[], 
     const image = new Image()
     image.src = url
     await image.decode()
-    const scale = Math.min(2, 6000 / Math.max(bounds.width, bounds.height))
+    const scale = Math.min(pixelRatio, 6000 / Math.max(bounds.width, bounds.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.ceil(bounds.width * scale))
     canvas.height = Math.max(1, Math.ceil(bounds.height * scale))
@@ -76,9 +82,9 @@ export async function exportBoard(element: SVGSVGElement, shapes: BoardShape[], 
   }
 }
 
-export async function saveBoardImage(blob: Blob, format: 'png' | 'svg') {
+export async function saveBoardImage(format: 'png' | 'svg', render: () => Promise<Blob>) {
   const filename = `${translate('画板')}.${format}`
-  await saveImageFile(blob, filename, format, translate('导出画板'))
+  await saveImageFile(render, filename, format, translate('导出画板'))
 }
 
 export async function saveBoardOriginal(id: string, assets: BoardAssets) {
@@ -91,13 +97,12 @@ export async function saveBoardOriginal(id: string, assets: BoardAssets) {
   const stem = (suffix ? safeName.slice(0, -(suffix.length + 1)) : safeName).slice(0, 90)
   const portable = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(stem) ? `_${stem}` : stem
   const filename = `${portable || translate('图片')}.${extension}`
-  const bytes = await readAsset(id)
-  await saveImageFile(new Blob([blobBuffer(bytes)], { type: asset.type }), filename, extension, translate('保存原图'))
+  await saveImageFile(async () => new Blob([blobBuffer(await readAsset(id))], { type: asset.type }), filename, extension, translate('保存原图'))
 }
 
-async function saveImageFile(blob: Blob, filename: string, extension: string, title: string) {
-  if (isIOS) { await shareFile(blob, filename); return }
-  if (!isDesktop) { download(blob, filename); return }
+async function saveImageFile(render: () => Promise<Blob>, filename: string, extension: string, title: string) {
+  if (isIOS) { await shareFile(await render(), filename); return }
+  if (!isDesktop) { download(await render(), filename); return }
   const path = await save({ title, defaultPath: filename, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] })
-  if (path) await writeExport(path, blob)
+  if (path) await writeExport(path, await render())
 }
