@@ -1,10 +1,10 @@
 //! Tauri 插件、状态、命令和平台生命周期的统一组装入口。
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+use crate::platform::apple::icloud;
 #[cfg(desktop)]
 use crate::platform::desktop::update as app_update;
 #[cfg(target_os = "macos")]
 use crate::platform::macos;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-use crate::shared::sync::icloud;
 use crate::shared::{
     storage::{local, workspace},
     sync::object_storage,

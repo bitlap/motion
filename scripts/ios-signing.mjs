@@ -43,6 +43,7 @@ if (!/^[A-Z0-9]{10}$/.test(team ?? '') || !/^[A-F0-9-]+$/i.test(uuid ?? '') ||
 }
 if (!entitlements['com.apple.developer.ubiquity-container-identifiers']?.includes('iCloud.org.bitlap.motion')) throw new Error('分发描述文件缺少 Motion iCloud 容器权限。')
 for (const value of [team, uuid]) console.log(`::add-mask::${value}`)
+appendFileSync(process.env.GITHUB_ENV, `APPLE_DEVELOPMENT_TEAM=${team}\nMOTION_IOS_PROFILE_UUID=${uuid}\n`)
 const password = randomUUID()
 run('security', ['create-keychain', '-p', password, keychain], true)
 run('security', ['set-keychain-settings', '-lut', '21600', keychain], true)
@@ -56,5 +57,4 @@ const exportOptions = join(temporary, 'motion-ios-export.plist')
 writeFileSync(exportOptions, JSON.stringify({ method: 'app-store-connect', destination: 'export', signingStyle: 'manual', signingCertificate: 'Apple Distribution', teamID: team, provisioningProfiles: { [bundle]: uuid }, manageAppVersionAndBuildNumber: false, uploadSymbols: true }), { mode: 0o600 })
 run('plutil', ['-convert', 'xml1', exportOptions], true)
 chmodSync(exportOptions, 0o600)
-appendFileSync(process.env.GITHUB_ENV, `APPLE_DEVELOPMENT_TEAM=${team}\nMOTION_IOS_PROFILE_UUID=${uuid}\n`)
 console.log('临时钥匙串和分发描述文件配置完成。')

@@ -1,9 +1,7 @@
 import { exportFile } from '../data/export'
-import { listenLifecycle, finishBackgroundSave } from '../../platform/ios/bridge'
+import { watchWorkspaceLifecycle } from '../../platform/lifecycle'
 import { useTranslation } from '../i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
-import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, X } from 'lucide-react'
 import { exportArchive, exportPageMarkdown, type ImportResult } from '../data/archive'
 import { keepPreviousPageVersion, savePageVersion } from '../data/page-versions'
@@ -643,81 +641,15 @@ function App() {
     await Promise.all([...sessions.current.values()].map(session => session.settle()))
   }, [])
 
-  useEffect(() => {
-    const hasUnsavedChanges = () => [...sessions.current.values()].some(session => session.snapshot().saveStatus !== 'saved')
-    if (!isDesktop) {
-      const unload = (event: BeforeUnloadEvent) => {
-        if (!hasUnsavedChanges()) return
-        event.preventDefault()
-        event.returnValue = ''
-      }
-      const flushHidden = () => {
-        if (document.visibilityState === 'hidden') {
-          for (const session of sessions.current.values()) void session.flush().catch(() => undefined)
-        }
-      }
-      if (!isMobile) window.addEventListener('beforeunload', unload)
-      document.addEventListener('visibilitychange', flushHidden)
-      const lifecycle = listenLifecycle(active => {
-        if (!active) {
-          void Promise.all([...sessions.current.values()].map(session => session.flush()))
-            .catch(() => setCloseError(true))
-            .finally(() => { void finishBackgroundSave().catch(() => undefined) })
-        }
-      })
-      const pageHide = () => { for (const session of sessions.current.values()) void session.flush().catch(() => setCloseError(true)) }
-      window.addEventListener('pagehide', pageHide)
-      return () => {
-        window.removeEventListener('beforeunload', unload)
-        document.removeEventListener('visibilitychange', flushHidden)
-        window.removeEventListener('pagehide', pageHide)
-        void lifecycle.then(release => release(), () => undefined)
-      }
-    }
-    const currentWindow = getCurrentWindow()
-    if (isMacDesktop) {
-      let live = true
-      let preparing = false
-      const subscriptions = [
-        currentWindow.listen('motion-save-before-close', async () => {
-          if (preparing) return
-          preparing = true
-          const saved = await settle().then(() => true, () => false)
-          if (!live) return
-          setCloseError(!saved)
-          await invoke('complete_macos_close', { saved }).catch(() => { if (live) setCloseError(true) })
-          preparing = false
-        }),
-        currentWindow.listen('motion-open-settings', () => { if (live) setSettingsRequested(true) }),
-      ]
-      void Promise.all(subscriptions).then(async () => {
-        if (!live) return
-        const openSettings = await invoke<boolean>('macos_window_ready')
-        if (!live) return
-        if (openSettings) setSettingsRequested(true)
-        setDesktopReady(true)
-      }).catch(() => { if (live) setLoadError(t('无法连接 Motion 菜单栏，请重试')) })
-      return () => {
-        live = false
-        for (const subscription of subscriptions) void subscription.then(release => release(), () => undefined)
-      }
-    }
-
-    let closing = false
-    const unlisten = currentWindow.onCloseRequested(async event => {
-      if (closing) { event.preventDefault(); return }
-      closing = true
-      try {
-        await settle()
-      } catch {
-        event.preventDefault()
-        setCloseError(true)
-        closing = false
-      }
-    })
-    void unlisten.catch(() => undefined)
-    return () => { void unlisten.then(release => release(), () => undefined) }
-  }, [settle])
+  useEffect(() => watchWorkspaceLifecycle({
+    hasUnsavedChanges: () => [...sessions.current.values()].some(session => session.snapshot().saveStatus !== 'saved'),
+    flush: () => Promise.all([...sessions.current.values()].map(session => session.flush())).then(() => undefined),
+    settle,
+    onCloseError: setCloseError,
+    onSettings: () => setSettingsRequested(true),
+    onReady: () => setDesktopReady(true),
+    onMenuError: () => setLoadError(t('无法连接 Motion 菜单栏，请重试')),
+  }), [settle])
 
   const getSession = useCallback(async (id: string) => {
     const existing = sessions.current.get(id)

@@ -1,5 +1,6 @@
 //! iCloud 复用 S3 的不可变快照和设备版本记录。
 //! 工作资料库保留在本地，避免系统同步替换正在使用的数据文件。
+use crate::shared::sync::keys;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -123,7 +124,7 @@ fn placeholder(path: &Path) -> PathBuf {
 }
 
 fn checked_path(root: &Path, key: &str) -> Result<PathBuf, String> {
-    if !super::keys::head_key(key) && super::keys::blob_hash(key).is_none() {
+    if !keys::head_key(key) && keys::blob_hash(key).is_none() {
         return Err("iCloud 同步对象标识无效".into());
     }
     let mut path = root.to_path_buf();
@@ -144,13 +145,11 @@ fn validate_bytes(key: &str, bytes: &[u8]) -> Result<(), String> {
     if bytes.len() > LIMIT {
         return Err("iCloud 同步对象超过大小限制".into());
     }
-    if let Some(hash) = super::keys::blob_hash(key) {
+    if let Some(hash) = keys::blob_hash(key) {
         if format!("{:x}", Sha256::digest(bytes)) != hash {
             return Err("iCloud 同步对象校验失败".into());
         }
-    } else if !super::keys::head_key(key)
-        || serde_json::from_slice::<serde_json::Value>(bytes).is_err()
-    {
+    } else if !keys::head_key(key) || serde_json::from_slice::<serde_json::Value>(bytes).is_err() {
         return Err("iCloud 同步记录格式无效".into());
     }
     Ok(())
@@ -205,7 +204,7 @@ fn list_heads(root: &Path) -> Result<Vec<String>, String> {
                 .and_then(|v| v.strip_suffix(".icloud"))
                 .unwrap_or(&name);
             let key = format!("{id}/devices/{name}");
-            if super::keys::head_key(&key) {
+            if keys::head_key(&key) {
                 heads.push(key);
             }
         }
@@ -249,10 +248,7 @@ pub async fn icloud_sync_list(
         tauri::async_runtime::spawn_blocking(move || root_for(&scope))
             .await
             .map_err(|e| e.to_string())??;
-        Ok(keys
-            .into_iter()
-            .filter(|key| super::keys::head_key(key))
-            .collect())
+        Ok(keys.into_iter().filter(|key| keys::head_key(key)).collect())
     }
     #[cfg(not(target_os = "ios"))]
     tauri::async_runtime::spawn_blocking(move || list_heads(&root_for(&scope)?))

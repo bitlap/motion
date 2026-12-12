@@ -23,14 +23,14 @@ fn space_path(key: &str) -> Option<&str> {
         .and_then(|(id, path)| space_id(id).then_some(path))
 }
 
-pub(super) fn head_key(key: &str) -> bool {
+pub(crate) fn head_key(key: &str) -> bool {
     space_path(key)
         .and_then(|path| path.strip_prefix("devices/"))
         .and_then(|path| path.strip_suffix(".json"))
         .is_some_and(word)
 }
 
-pub(super) fn blob_hash(key: &str) -> Option<&str> {
+pub(crate) fn blob_hash(key: &str) -> Option<&str> {
     asset_hash(key).or_else(|| {
         space_path(key)?
             .strip_prefix("workspaces/")

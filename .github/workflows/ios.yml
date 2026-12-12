@@ -41,7 +41,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add x86_64-apple-ios aarch64-apple-ios
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          bash scripts/setup-ios-ci.sh
       - run: npm ci
       - name: 检查独立 iOS 版本
         run: node scripts/check-release.mjs ios
@@ -83,7 +83,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add aarch64-apple-ios
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          bash scripts/setup-ios-ci.sh
       - run: npm ci
       - run: node scripts/check-release.mjs ios
       - name: 配置临时分发签名

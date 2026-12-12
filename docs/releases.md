@@ -18,7 +18,7 @@ PR 和 `master` 推送同时触发两条流水线：
 - `desktop.yml`：macOS ARM64、macOS x64、Windows x64；类型检查、共享前端构建、对应 Rust 编译或已有后端测试。Windows 不加载 iCloud 测试及后端实现。
 - `ios.yml`：完整模拟器应用构建与 ARM64 真机 Rust 编译检查，不使用签名密钥；保存七天的模拟器 ZIP 供开发者下载。此 ZIP 不能安装到实体 iPhone。
 
-普通 CI 不需要 Apple 账户、证书或描述文件。签名发布只在相应版本标签或 `master` 上的手动发布任务中执行。两条流水线使用独立并发组和产物名。
+CI 使用固定版本并校验 SHA-256 的官方 XcodeGen 二进制，避免依赖 Homebrew 的 Intel 源码构建。普通 CI 不需要 Apple 账户、证书或描述文件。签名发布只在相应版本标签或 `master` 上的手动发布任务中执行。两条流水线使用独立并发组和产物名。
 
 ## 桌面发布
 

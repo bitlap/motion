@@ -127,7 +127,7 @@ iOS 独立版本维护在 `src-tauri/tauri.ios.conf.json`，发布标签为 `ios
 | [`src/shared/ui`](./src/shared/ui/) | 通用组件、主题和样式 |
 | [`src/platform`](./src/platform/) | 构建目标与能力判断；`desktop/` 管理更新、关于窗口和 macOS 标题栏，`ios/` 管理原生桥接、安全区域及系统样式 |
 | [`src-tauri/src/shared`](./src-tauri/src/shared/) | 桌面与 iOS 共用的本机存储、工作区事务和云同步后端 |
-| [`src-tauri/src/platform`](./src-tauri/src/platform/) | 按目标编译的桌面更新、macOS 集成和 iOS 启动入口 |
+| [`src-tauri/src/platform`](./src-tauri/src/platform/) | 按目标编译的桌面更新、macOS 集成、Apple iCloud 适配和 iOS 启动入口 |
 | [`src-tauri/ios`](./src-tauri/ios/) | iOS Swift / C++ 入口、工程规格、资源、权限及原生 UI 检查 |
 | [`src-tauri/plugins/motion-mobile`](./src-tauri/plugins/motion-mobile/) | iOS 分享、打印、生命周期与 iCloud 元数据桥接 |
 

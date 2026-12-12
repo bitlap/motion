@@ -121,7 +121,7 @@ iOS maintains its own marketing version in `src-tauri/tauri.ios.conf.json` and u
 | [`src/shared/ui`](./src/shared/ui/) | Shared components, themes, and styles |
 | [`src/platform`](./src/platform/) | Runtime capabilities; desktop updates, about window, macOS chrome; iOS bridge, safe areas, and system styles |
 | [`src-tauri/src/shared`](./src-tauri/src/shared/) | Shared library storage, workspace transactions, and sync backend |
-| [`src-tauri/src/platform`](./src-tauri/src/platform/) | Target-specific desktop updates, macOS integration, and iOS entry point |
+| [`src-tauri/src/platform`](./src-tauri/src/platform/) | Target-specific desktop updates, macOS integration, Apple iCloud adapter, and iOS entry point |
 | [`src-tauri/ios`](./src-tauri/ios/) | Native iOS entry points, project specification, resources, permissions, and UI checks |
 | [`src-tauri/plugins/motion-mobile`](./src-tauri/plugins/motion-mobile/) | iOS sharing, printing, lifecycle, and iCloud metadata bridge |
 
