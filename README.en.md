@@ -22,7 +22,7 @@ Motion brings documents, databases, and whiteboards into one workspace. Your lib
 
 All platforms share one version and GitHub Release, with separate installers; iOS is distributed through TestFlight. GitHub desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
 
-The native macOS TestFlight build and upload workflow is integrated for future version tags; no installable build is available through this channel yet. See the [store channel guide](./docs/macos-testflight.md) (Chinese).
+Native macOS TestFlight builds are built and uploaded on version tags starting with 1.0.4; installation requires Apple processing and test group distribution. See the [store channel guide](./docs/macos-testflight.md) (Chinese).
 
 macOS DMG installers use Developer ID signing and Apple notarization, including iCloud entitlements. Windows supports COS / S3. See the [development guide](./docs/development.md#icloud-签名) for signing your own builds.
 
