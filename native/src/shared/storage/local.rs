@@ -16,7 +16,7 @@ use tauri::{
     AppHandle, Manager,
 };
 
-#[cfg(desktop)]
+#[cfg(all(desktop, not(feature = "macos-app-store")))]
 use std::process::Command;
 
 const LIBRARY: &str = "library";
@@ -24,6 +24,8 @@ const LIBRARY_ITEMS: [&str; 4] = ["workspace.json", "spaces.json", "spaces", "as
 static PROFILE_LOCK: Mutex<Option<File>> = Mutex::new(None);
 
 pub(crate) fn release_profile_lock() {
+    #[cfg(all(target_os = "macos", feature = "macos-app-store"))]
+    crate::platform::macos::sandbox::release();
     // Tauri 可能在当前进程退出前启动替代进程，因此需先释放配置锁。
     PROFILE_LOCK
         .lock()
@@ -58,13 +60,13 @@ fn error(error: impl std::fmt::Display) -> String {
 
 fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
     let resolver = app.path();
-    #[cfg(mobile)]
+    #[cfg(any(mobile, feature = "macos-app-store"))]
     let (config, documents, legacy_library) = {
-        // iOS 沙盒路径在重新安装后可能变化，始终由系统解析。
+        // Apple 沙盒路径由系统解析，商店渠道不扫描主目录中的 DMG 配置。
         let data = resolver.app_data_dir().map_err(error)?;
         (data.join("config"), data.clone(), data)
     };
-    #[cfg(desktop)]
+    #[cfg(all(desktop, not(feature = "macos-app-store")))]
     let (config, documents, legacy_library) = {
         let profile = if cfg!(debug_assertions) {
             std::env::var_os("MOTION_DEV_PROFILE_DIR").filter(|path| !path.is_empty())
@@ -170,6 +172,26 @@ impl StoragePaths {
                 data_directory: self.default_directory.clone(),
                 ..settings
             };
+            #[cfg(all(target_os = "macos", feature = "macos-app-store"))]
+            let settings = if settings.data_directory != self.default_directory {
+                let resolved = crate::platform::macos::sandbox::restore(
+                    self.settings_file.parent().unwrap(),
+                    &settings.data_directory,
+                )?;
+                let changed = resolved != settings.data_directory;
+                let settings = StorageSettings {
+                    data_directory: resolved,
+                    ..settings
+                };
+                // 目录移动后跟随系统书签；确认资料库存在后才更新配置，不创建空目录。
+                settings.library()?;
+                if changed {
+                    self.save(&settings)?;
+                }
+                settings
+            } else {
+                settings
+            };
             settings.library()?;
             return Ok(settings);
         }
@@ -226,8 +248,12 @@ impl StoragePaths {
             return Err("目标目录已有 library，请选择其他文件夹".into());
         }
         recover_workspace_move(&source)?;
+        #[cfg(all(target_os = "macos", feature = "macos-app-store"))]
+        crate::platform::macos::sandbox::remember(self.settings_file.parent().unwrap(), &base)?;
         copy_library(&source, &base)?;
         // 完整副本可用后才切换配置；复制失败不会改变当前资料库指向，原目录保留。
+        #[cfg(feature = "macos-app-store")]
+        let directory = base;
         settings.data_directory = directory;
         self.save(&settings)?;
         Ok(settings)
@@ -321,7 +347,7 @@ pub fn write_asset(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     save_file(asset_path(&app, id)?, bytes)
 }
 
-#[cfg(desktop)]
+#[cfg(all(desktop, not(feature = "macos-app-store")))]
 #[tauri::command]
 pub async fn download_image(app: AppHandle, id: String, filename: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -334,7 +360,7 @@ pub async fn download_image(app: AppHandle, id: String, filename: String) -> Res
     .map_err(error)?
 }
 
-#[cfg(any(desktop, test))]
+#[cfg(any(all(desktop, not(feature = "macos-app-store")), test))]
 fn save_download(folder: &Path, filename: &str, source: &mut impl io::Read) -> io::Result<PathBuf> {
     let filename = Path::new(filename);
     let mut stem: String = filename
@@ -394,7 +420,7 @@ fn save_download(folder: &Path, filename: &str, source: &mut impl io::Read) -> i
     ))
 }
 
-#[cfg(desktop)]
+#[cfg(all(desktop, not(feature = "macos-app-store")))]
 fn reveal_download(_folder: &Path, _path: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -508,4 +534,30 @@ mod tests {
         assert!(paths.load(Theme::System).is_err());
         assert!(!library.exists());
     }
+}
+
+// 资料库无法加载时也可重新授权原目录；不会切到其他目录或覆盖任何文档。
+#[cfg(all(target_os = "macos", feature = "macos-app-store"))]
+#[tauri::command]
+pub async fn reauthorize_data_directory(app: AppHandle, directory: PathBuf) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = SAVE_LOCK.lock().map_err(error)?;
+        let paths = paths(&app)?;
+        let contents =
+            load_document(paths.settings_file.clone())?.ok_or("没有可重新授权的资料目录。")?;
+        let settings: StorageSettings = serde_json::from_str(&contents).map_err(error)?;
+        let selected = fs::canonicalize(directory).map_err(error)?;
+        if selected != settings.data_directory {
+            return Err("请选择原资料目录，不会替换或覆盖已有资料。".into());
+        }
+        settings.library()?;
+        crate::platform::macos::sandbox::remember(
+            paths.settings_file.parent().unwrap(),
+            &selected,
+        )?;
+        paths.load(Theme::System)?;
+        Ok(())
+    })
+    .await
+    .map_err(error)?
 }

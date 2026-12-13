@@ -16,3 +16,5 @@
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
 带日期的验证记录单独保存：[iOS，2026-12-12](validation/ios-2026-12-12.md)。
+
+- [macOS TestFlight 与商店沙盒](macos-testflight.md)

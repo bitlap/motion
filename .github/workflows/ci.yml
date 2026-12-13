@@ -85,3 +85,8 @@ jobs:
     with:
       frontend_artifact: ci-frontend
       upload_simulator: ${{ inputs.upload_ios_simulator || false }}
+
+  macos-testflight:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/macos-testflight.yml

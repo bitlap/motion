@@ -258,11 +258,19 @@ export const chooseDataDirectory = (current: string) =>
   open({ title: translate('选择 Motion 数据目录'), directory: true, multiple: false, defaultPath: current })
 
 export function chooseExportPath(filename: string, page = false) {
-  const extension = filename.endsWith('.md') ? 'md' : 'zip'
-  return save({ title: translate(page ? '导出页面' : '导出 Motion 资料库'), defaultPath: filename,
-    filters: [{ name: extension === 'md' ? 'Markdown' : 'ZIP', extensions: [extension] }] })
+  const extension = /\.([a-z0-9]{1,12})$/i.exec(filename)?.[1].toLowerCase() || 'zip'
+  return save({ title: translate(page ? '导出页面' : extension === 'zip' ? '导出 Motion 资料库' : '保存文件'), defaultPath: filename,
+    filters: [{ name: extension === 'md' ? 'Markdown' : extension.toUpperCase(), extensions: [extension] }] })
 }
 
 export async function writeExport(path: string, archive: Blob) {
   await writeFile(path, new Uint8Array(await archive.arrayBuffer()))
+}
+
+// 启动失败时仅恢复当前目录授权，不执行迁移或重置资料库。
+export async function reauthorizeStoreDirectory() {
+  const directory = await open({ title: translate('重新授权资料目录'), directory: true, multiple: false })
+  if (typeof directory !== 'string') return false
+  await invoke('reauthorize_data_directory', { directory })
+  return true
 }

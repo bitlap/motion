@@ -12,6 +12,11 @@ resolver = "2"
 name = "motion_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["desktop-updater"]
+desktop-updater = ["dep:tauri-plugin-updater"]
+macos-app-store = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -42,7 +47,7 @@ block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSLocale", "NSString", "NSFileManager", "NSFileCoordinator", "NSURL", "NSError", "NSKeyedArchiver", "NSData", "block2"] }
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls"] }
+tauri-plugin-updater = { version = "2.14.1", optional = true, default-features = false, features = ["native-tls"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-motion-mobile = { path = "plugins/motion-mobile" }

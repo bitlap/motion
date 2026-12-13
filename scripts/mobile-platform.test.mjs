@@ -2,10 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
-async function platform(target, native, navigatorPlatform) {
+async function platform(target, native, navigatorPlatform, distribution = 'direct') {
   const result = await build({
     entryPoints: ['frontend/src/platform/runtime.ts'], bundle: true, write: false, format: 'esm', platform: 'node',
-    define: { 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify(target), 'navigator.platform': JSON.stringify(navigatorPlatform) },
+    define: { 'import.meta.env.VITE_MOTION_DISTRIBUTION': JSON.stringify(distribution), 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify(target), 'navigator.platform': JSON.stringify(navigatorPlatform) },
     plugins: [{ name: 'runtime', setup(build) {
       build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, () => ({ path: 'core', namespace: 'fixture' }))
       build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const isTauri = () => ${native}` }))
@@ -88,4 +88,15 @@ test('画板拖拽复用吸附后的预览，并跟随辅助线、修饰键和�
   const updated = move(98, 102, replaced, 7)
   assert.deepEqual(updated.changes, [{ ...box, x: 98, y: 102 }])
   assert.deepEqual(updated.guides, [])
+})
+
+// 相同平台、相同资料能力，只按分发渠道关闭应用内安装器。
+test('macOS 商店版仅使用 Apple 更新，DMG 继续支持桌面更新', async () => {
+  for (const distribution of ['app-store', 'direct']) {
+    const runtime = await platform('macos', true, 'MacIntel', distribution)
+    assert.equal(runtime.isDesktop, true)
+    assert.equal(runtime.supportsICloud, true)
+    assert.equal(runtime.isMacAppStore, distribution === 'app-store')
+    assert.equal(runtime.supportsUpdater, distribution === 'direct')
+  }
 })

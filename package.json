@@ -26,7 +26,8 @@
     "build:ios": "tsc --project frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts --mode ios",
     "ios:archive": "node scripts/ios.mjs archive",
     "icons:ios": "node scripts/ios-icons.mjs",
-    "test:i18n": "node --test scripts/i18n.test.mjs"
+    "test:i18n": "node --test scripts/i18n.test.mjs",
+    "build:macos-store": "tsc --project frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts --mode macos-store"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

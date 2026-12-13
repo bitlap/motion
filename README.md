@@ -20,9 +20,11 @@ Motion 将文档、数据库与画板放在同一工作台。资料保存在本�
 | Windows · x64 | [最新发布](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
 | iPhone / iPad · iOS 16.4+ | [从源码构建](./docs/ios.md)，TestFlight 仅限受邀成员，暂无公开安装入口 |
 
-所有平台共用版本号和一个 GitHub Release，安装包按平台区分；iOS 使用 TestFlight 分发。桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
+所有平台共用版本号和一个 GitHub Release，安装包按平台区分；iOS 使用 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
 
-macOS 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 iCloud 权限；Windows 支持 COS / S3。自行构建时的签名要求见[开发指南](./docs/development.md#icloud-签名)。
+macOS 原生 TestFlight 渠道正在接入，见[商店渠道说明](./docs/macos-testflight.md)。
+
+macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 iCloud 权限；Windows 支持 COS / S3。自行构建时的签名要求见[开发指南](./docs/development.md#icloud-签名)。
 
 ## 功能
 

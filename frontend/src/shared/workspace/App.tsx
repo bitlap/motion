@@ -1,3 +1,5 @@
+import { isMacAppStore } from '../../platform/runtime'
+import { reauthorizeStoreDirectory } from '../data/storage'
 import { exportFile } from '../data/archive/export'
 import { watchWorkspaceLifecycle } from '../../platform/lifecycle'
 import { useTranslation } from '../i18n'
@@ -691,6 +693,7 @@ function App() {
   const t = useTranslation()
   const [opened, setOpened] = useState<OpenProject>()
   const [loadError, setLoadError] = useState('')
+  const [authorizing, setAuthorizing] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [closeError, setCloseError] = useState(false)
   const [desktopReady, setDesktopReady] = useState(!isMacDesktop)
@@ -874,7 +877,14 @@ function App() {
   if (!opened) return <div className="startup">
     <img src={`${import.meta.env.BASE_URL}motion.svg`} alt="" />
     <strong>{loadError ? t('无法打开资料库') : t('正在打开资料库…')}</strong>
-    {loadError && <><p>{t(loadError)}</p><button className="soft-button" onClick={() => window.location.reload()}>{t('重试')}</button></>}
+    {loadError && <><p>{t(loadError)}</p><button className="soft-button" disabled={authorizing} onClick={() => window.location.reload()}>{t('重试')}</button>
+      {isMacAppStore && <button type="button" className="soft-button" disabled={authorizing} onClick={async () => {
+        setAuthorizing(true)
+        try { if (await reauthorizeStoreDirectory()) window.location.reload() }
+        catch (error) { setLoadError(error instanceof Error ? error.message : String(error)) }
+        finally { setAuthorizing(false) }
+      }}>{t('重新授权资料目录')}</button>}
+    </>}
   </div>
 
   return <><WorkspaceView key={opened.catalog.activeId} {...opened} switching={switching} cloud={cloud} checkForUpdates={softwareUpdate.check}
