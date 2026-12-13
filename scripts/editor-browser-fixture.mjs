@@ -14,7 +14,7 @@ export const chrome = [
 ].find(path => path && existsSync(path))
 
 // 使用隔离配置运行编辑器 DOM 检查，不启动开发服务器。
-export async function runEditorFixture(contents) {
+export async function runEditorFixture(contents, { virtualTimeBudget } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'motion-editor-'))
   try {
     const { outputFiles } = await build({
@@ -26,6 +26,7 @@ export async function runEditorFixture(contents) {
     await writeFile(file, '<meta charset="utf-8"><output></output><script>window.finishFixture = data => document.querySelector("output").textContent = encodeURIComponent(JSON.stringify(data))</script><script src="test.js"></script>')
     await writeFile(join(dir, 'test.js'), outputFiles[0].contents)
     const args = ['--headless=new', '--no-first-run', '--disable-extensions', '--user-data-dir=' + join(dir, 'profile'),
+      ...(virtualTimeBudget ? ['--virtual-time-budget=' + virtualTimeBudget] : []),
       '--dump-dom', pathToFileURL(file).href]
     const mac = process.platform === 'darwin'
     // 按硬件选择 Chrome 架构，兼容 Intel 和 Rosetta 下运行的 Node。

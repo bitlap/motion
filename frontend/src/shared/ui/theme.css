@@ -50,7 +50,6 @@
 [data-theme="dark"] .document-icon.cover-icon { border-color: var(--canvas); }
 [data-theme="dark"] .document-title:focus-visible { box-shadow: 0 2px 0 var(--accent-soft); }
 [data-theme="dark"] :is(.search-field, .form-stack input, .form-stack select, .form-stack textarea) { border-color: var(--line); }
-[data-theme="dark"] .search-field input { background: transparent; }
 
 [data-theme="dark"] :is(.code-block, .view-tabs, .drop-zone, .import-summary, .board-column) { background: var(--night-inset); }
 [data-theme="dark"] :is(.icon-button:hover, .records-table thead, .calendar-day-name, .calendar-cell.other-month, .cell-input:hover, .tone-empty) { background: var(--night-raised); }

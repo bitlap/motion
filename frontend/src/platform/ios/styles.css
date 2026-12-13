@@ -12,6 +12,8 @@
 /* 富文本和 CodeMirror 同样会触发聚焦放大；保持至少 16px，标题字号继续继承。 */
 :root[data-platform="ios"] [contenteditable="true"] { font-size: max(16px, 1em); }
 :root[data-platform="ios"] .cm-editor { font-size: 16px; }
+/* 横屏键盘留给表单的高度很少，标题需进一步收紧，关闭入口仍保持完整。 */
+:root[data-platform="ios"][data-keyboard="open"] .modal-heading h2 { -webkit-line-clamp: 2; }
 :root[data-platform="ios"] .icon-button { min-width: 44px; min-height: 44px; }
 :root[data-platform="ios"] .cloud-sync-status { min-height: 44px; }
 :root[data-platform="ios"] .block-handles { opacity: 1; }
@@ -36,3 +38,18 @@
   :root[data-platform="ios"] .nav-page { min-height: 44px; }
   :root[data-platform="ios"] .modal.board-dialog { width: 100%; height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom))); border-radius: 0; }
 }
+
+/* iPad 的整页面板也受键盘可视高度约束，不能沿用桌面的 dvh 和顶部留白。 */
+:root[data-platform="ios"] .modal[data-presentation="page"]:not(.board-dialog) {
+  position: fixed; inset: 0; width: 100%; max-width: none;
+  height: var(--motion-viewport-height, 100dvh); max-height: none;
+  margin: 0; border: 0; border-radius: 0;
+  padding-top: var(--motion-safe-top, env(safe-area-inset-top, 0px)); overflow: hidden;
+}
+:root[data-platform="ios"] .modal[data-presentation="page"] > .modal-content { height: 100%; min-height: 0; overflow: auto; }
+
+/* 宽屏画板也可能弹出软键盘，限制桌面尺寸，保留画布内部手势。 */
+:root[data-platform="ios"] .modal.board-dialog[open] {
+  max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top, 0px)) - var(--motion-safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+:root[data-platform="ios"] .modal.image-preview-dialog { height: var(--motion-viewport-height, 100dvh); }

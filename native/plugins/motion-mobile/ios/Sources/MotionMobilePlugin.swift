@@ -9,6 +9,7 @@ private struct ThemeArgs: Decodable { let theme: String }
 
 final class MotionMobilePlugin: Plugin {
     private weak var webview: WKWebView?
+    private var viewportOffsetObserver: NSKeyValueObservation?
     private var presenting = false
     private var saveTask = UIBackgroundTaskIdentifier.invalid
     private var cloudListings: [UUID: CloudHeadListing] = [:]
@@ -22,6 +23,14 @@ final class MotionMobilePlugin: Plugin {
         webview.scrollView.bounces = false
         webview.scrollView.alwaysBounceVertical = false
         webview.scrollView.alwaysBounceHorizontal = false
+        webview.scrollView.contentInsetAdjustmentBehavior = .never
+        // isScrollEnabled 仅禁止手势；聚焦嵌套表单时 WebKit 仍会主动移动外层。
+        // 外层始终停在原点，键盘避让由 visualViewport 和内部滚动容器负责。
+        viewportOffsetObserver = webview.scrollView.observe(\.contentOffset, options: [.new]) { scrollView, _ in
+            if scrollView.contentOffset != .zero {
+                scrollView.setContentOffset(.zero, animated: false)
+            }
+        }
         // 原生通知先于页面被冻结；前端据此提交尚未写入的编辑。
         for (name, state) in [(UIScene.willDeactivateNotification, "inactive"),
                               (UIScene.didActivateNotification, "active")] {

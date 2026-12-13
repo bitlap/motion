@@ -8,5 +8,7 @@ const subscribe = (listener: () => void) => {
   return () => media.removeEventListener('change', listener)
 }
 export function useCompactLayout() {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false)
+  return useSyncExternalStore(subscribe, isCompactLayout, () => false)
 }
+
+export function isCompactLayout() { return window.matchMedia(query).matches }

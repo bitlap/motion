@@ -1,7 +1,7 @@
 import { useTranslation } from '../i18n'
 import { useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react'
 import { useDialogMotion } from './useDialogMotion'
-import { useCompactLayout } from './useCompactLayout'
+import { isCompactLayout, useCompactLayout } from './useCompactLayout'
 import { isMobile } from '../../platform/runtime'
 import { X } from 'lucide-react'
 import { icons, isPageIcon, type PageIcon } from './icons'
@@ -32,10 +32,11 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
     // showModal 会自行聚焦首个表单控件；先指定容器，防止手机自动弹出键盘或选择器。
     content.current?.setAttribute('autofocus', '')
     element?.showModal()
-    const target = compact || isMobile ? content.current : initialFocus?.current ?? content.current
+    const target = isCompactLayout() || isMobile ? content.current : initialFocus?.current ?? content.current
     target?.focus({ preventScroll: true })
     return () => element?.close()
-  }, [initialFocus, compact])
+    // 旋转或分屏只更新样式，不关闭重开原生 dialog，保留嵌套层级与输入焦点。
+  }, [initialFocus])
   return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''} ${className} ${fitContent && (compact || isMobile) ? 'content-sheet' : ''}`} data-presentation={presentation ?? (wide ? 'page' : 'sheet')} aria-label={title}
     data-motion={motionKind} data-closing={closing || undefined}
     onAnimationEnd={onAnimationEnd} onKeyDown={onKeyDown} onKeyDownCapture={event => {

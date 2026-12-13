@@ -2,12 +2,16 @@ import XCTest
 
 final class MotionUITests: XCTestCase {
     private func launchApp() -> XCUIApplication {
+        // 每个用例独立恢复方向，避免前一个旋转用例失败后影响后续检查。
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(bundleIdentifier: "org.bitlap.motion")
         // 复现 Xcode 的日志镜像环境，验证入口不会陷入日志递归死锁。
         app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "YES"
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 30))
+        let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width < app.frame.height }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 10), .completed)
         XCTAssertFalse(app.staticTexts["无法打开资料库"].exists)
         return app
     }
@@ -240,6 +244,173 @@ final class MotionUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 10))
         app.terminate()
+    }
+
+    func testAdaptiveDialogsStayWithinKeyboardViewportAfterRotation() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchApp()
+        defer { app.terminate() }
+        func button(_ chinese: String, _ english: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label IN %@", [chinese, english])).firstMatch
+        }
+        let actions = button("页面操作", "Page actions")
+        XCTAssertTrue(actions.waitForExistence(timeout: 20))
+        let manage = button("切换或管理空间", "Switch or manage workspaces")
+        if !manage.isHittable { button("展开侧栏", "Expand sidebar").tap() }
+        XCTAssertTrue(manage.waitForExistence(timeout: 10))
+        manage.tap()
+        button("新建项目空间", "New workspace").tap()
+        let name = app.textFields.matching(NSPredicate(format: "label IN %@", ["空间名称", "Workspace name"])).firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        // 无空格的长名称不能把面板或相邻图标按钮撑出屏幕。
+        name.typeText(String(repeating: "LongWorkspace", count: 5))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        func dismissKeyboardTutorial() {
+            // 新模拟器首次弹出键盘时可能出现系统 QuickPath 教学层。
+            let proceed = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+            if proceed.exists && proceed.isHittable { proceed.tap() }
+        }
+        dismissKeyboardTutorial()
+        func checkVisible(_ element: XCUIElement, _ message: String) -> Bool {
+            let ready = NSPredicate { _, _ in
+                let bounds = element.frame
+                let statusBar = app.statusBars.firstMatch
+                let top = statusBar.exists ? statusBar.frame.maxY : app.frame.minY
+                let accessory = app.toolbars.matching(identifier: "Toolbar").firstMatch
+                let keyboardTop = accessory.exists ? min(accessory.frame.minY, keyboard.frame.minY) : keyboard.frame.minY
+                return element.isHittable && bounds.minX >= 0 && bounds.maxX <= app.frame.maxX + 1 &&
+                    bounds.minY >= top && bounds.maxY <= keyboardTop + 1
+            }
+            let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: app)], timeout: 10)
+            XCTAssertEqual(result, .completed, "\(message)：控件 \(element.frame)，键盘 \(keyboard.frame)，窗口 \(app.frame)")
+            if result != .completed {
+                print(app.debugDescription)
+                let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                screenshot.name = message
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
+            return result == .completed
+        }
+        guard checkVisible(name, "工作空间名称应位于键盘上方"),
+              checkVisible(button("创建空间", "Create workspace"), "底部按钮应位于键盘上方") else { return }
+        button("更改空间图标", "Change workspace icon").tap()
+        let search = app.searchFields.matching(NSPredicate(format: "label IN %@", ["搜索图标", "Search icons"])).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("home")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        guard checkVisible(search, "嵌套图标面板的输入框应完整可见") else { return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        expectation(for: NSPredicate { _, _ in app.frame.width > app.frame.height }, evaluatedWith: app)
+        waitForExpectations(timeout: 10)
+        dismissKeyboardTutorial()
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("x")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        guard checkVisible(search, "旋转后输入框不能越过屏幕或键盘") else { return }
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "横屏嵌套图标弹窗与键盘"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["关闭", "Close"]))
+            .allElementsBoundByIndex.first(where: { $0.isHittable })
+        XCTAssertNotNil(close)
+        close?.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .portrait
+        expectation(for: NSPredicate { _, _ in app.frame.width < app.frame.height }, evaluatedWith: app)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        guard checkVisible(name, "关闭嵌套面板后应恢复父面板") else { return }
+        button("取消", "Cancel").tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(actions.waitForExistence(timeout: 10))
+        XCTAssertTrue(actions.isHittable)
+        XCTAssertGreaterThanOrEqual(actions.frame.minX, 0)
+        XCTAssertLessThanOrEqual(actions.frame.maxX, app.frame.maxX)
+        app.terminate()
+    }
+
+    func testTabletSubmenuTracksKeyboardViewport() throws {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchApp()
+        defer { app.terminate() }
+        guard app.frame.width >= 700 else { throw XCTSkip("宽屏浮动菜单在 iPad 验证，手机使用底部面板") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        expectation(for: NSPredicate { _, _ in app.frame.width > app.frame.height }, evaluatedWith: app)
+        waitForExpectations(timeout: 10)
+        let actions = app.buttons.matching(NSPredicate(format: "label IN %@", ["页面操作", "Page actions"])).firstMatch
+        XCTAssertTrue(actions.waitForExistence(timeout: 20))
+        actions.tap()
+        let filter = app.textFields.matching(NSPredicate(format: "label IN %@", ["筛选页面操作", "Filter page actions"])).firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        filter.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        let appearance = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["外观与布局", "Appearance and layout"])).firstMatch
+        XCTAssertTrue(appearance.waitForExistence(timeout: 10))
+        appearance.tap()
+        let cover = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加封面", "移除封面", "Add cover", "Remove cover"])).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 10))
+        let ready = NSPredicate { _, _ in
+            // 点击二级菜单会将焦点交给按钮，WebKit 可能同时收起键盘。
+            // 检查当前可用区域，不能继续读取已经消失的 Keyboard 元素。
+            let bottom = keyboard.exists ? keyboard.frame.minY : app.frame.maxY
+            return cover.isHittable && cover.frame.minY >= app.frame.minY && cover.frame.maxY <= bottom + 1 &&
+                cover.frame.minX >= 0 && cover.frame.maxX <= app.frame.maxX + 1
+        }
+        expectation(for: ready, evaluatedWith: app)
+        waitForExpectations(timeout: 10)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "iPad 横屏二级菜单键盘切换后"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    func testSearchStaysWithinKeyboardViewport() {
+        let app = launchApp()
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        let tablet = app.frame.width >= 700
+        if tablet {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            expectation(for: NSPredicate { _, _ in app.frame.width > app.frame.height }, evaluatedWith: app)
+            waitForExpectations(timeout: 10)
+        }
+        let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "搜索页面", "Search pages")).firstMatch
+        if !open.isHittable {
+            app.buttons.matching(NSPredicate(format: "label IN %@", ["展开侧栏", "Expand sidebar"])).firstMatch.tap()
+        }
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let search = app.searchFields.matching(NSPredicate(format: "label IN %@", ["搜索资料库", "Search library"])).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("Motion")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["关闭", "Close"])).firstMatch
+        let ready = NSPredicate { _, _ in
+            let accessory = app.toolbars.matching(identifier: "Toolbar").firstMatch
+            let bottom = accessory.exists ? min(accessory.frame.minY, keyboard.frame.minY) : keyboard.frame.minY
+            return search.isHittable && close.isHittable && search.frame.maxY <= bottom + 1 &&
+                search.frame.minX >= 0 && search.frame.maxX <= app.frame.maxX + 1 && close.frame.maxX <= app.frame.maxX + 1
+        }
+        expectation(for: ready, evaluatedWith: app)
+        waitForExpectations(timeout: 10)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = tablet ? "iPad 横屏整页搜索与键盘" : "iPhone 竖屏搜索与键盘"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        close.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
     }
 
     func testSettingsLicensesAndCloudProviders() {

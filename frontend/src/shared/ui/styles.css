@@ -198,7 +198,7 @@ h1, h2, p { margin: 0; }
 .nav-row[data-drop="before"]::after { top: 0; }
 .nav-row[data-drop="after"]::after { bottom: 0; }
 .nav-row[data-drop="inside"], .nav-label[data-drop="inside"] { background: var(--sidebar-selected); outline: 1px solid var(--accent); outline-offset: -1px; border-radius: 6px; }
-.tree-context-menu.popover { position: fixed; z-index: 32; width: 166px; padding: 4px; }
+.tree-context-menu.popover { position: fixed; z-index: 32; width: 166px; padding: 4px; overflow: auto; overscroll-behavior: contain; }
 .tree-context-menu button { display: flex; gap: 8px; align-items: center; min-height: 32px; }
 .sidebar-page-actions { display: grid; gap: 4px; }
 .sidebar-page-actions button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 8px; text-align: start; font-size: 15px; }
@@ -809,6 +809,7 @@ p.markdown-paragraph { white-space: pre-line; }
 
 .modal {
   --modal-top-gap: 0px;
+  bottom: var(--motion-modal-bottom, 0px);
   width: min(calc(100% - 30px), 480px); max-height: 85dvh; border: 1px solid #dce2ef; border-radius: 15px;
   padding: 0; background: white; color: var(--ink); box-shadow: 0 18px 70px #1b264b45;
 }
@@ -820,8 +821,10 @@ p.markdown-paragraph { white-space: pre-line; }
 .modal:not(.settings-dialog):not(.board-dialog) > .modal-content { flex: 0 1 auto; min-height: 0; overflow: auto; }
 .modal-content { min-width: 0; padding: 17px 20px 20px; overflow-wrap: anywhere; }
 .modal :is(.modal-content, .quiet-empty):focus { outline: none; }
-.modal-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.modal-heading h2 { font-size: 17px; line-height: 1.35; letter-spacing: -.2px; }
+.modal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+/* 页面名可能很长，标题不能占满弹窗或把关闭按钮和表单挤走。完整标题仍由 dialog 的 aria-label 提供。 */
+.modal-heading h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 17px; line-height: 1.35; letter-spacing: -.2px; }
+.modal-heading .icon-button { flex: none; }
 .modal-description { font-size: 13px; color: var(--muted); margin-bottom: 12px; line-height: 1.7; }
 .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; margin-top: 15px; }
 .form-stack { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 12px; }
@@ -857,7 +860,8 @@ p.markdown-paragraph { white-space: pre-line; }
 :is(.search-field, .page-menu-search, .code-language-search):focus-within {
   background-image: linear-gradient(var(--focus-fill), var(--focus-fill));
 }
-.search-field input { border: 0; padding: 11px 0; flex: 1; outline: none; color: var(--ink); font-size: 13px; }
+/* 背景由整条搜索栏绘制，避免 WebKit 的原生搜索底色盖住焦点反馈。 */
+.search-field input { appearance: none; background: transparent; border: 0; padding: 11px 0; flex: 1; outline: none; color: var(--ink); font-size: 13px; }
 .search-scope { border: 0; background: var(--surface); color: var(--muted); max-width: 38%; font-size: 12px; }
 .search-results mark { color: var(--ink); background: color-mix(in srgb, var(--accent) 23%, transparent); border-radius: 2px; font-weight: 650; }
 .search-results .search-space-name { max-width: 27%; }
@@ -1166,7 +1170,7 @@ p.markdown-paragraph { white-space: pre-line; }
 
   .modal, :root[data-platform="ios"] .modal:not(.settings-dialog):not(.board-dialog):not(.content-sheet):not([data-presentation="page"]) {
     --modal-top-gap: 0px;
-    position: fixed; inset: auto 0 0; width: 100%; max-width: none;
+    position: fixed; inset: auto 0 var(--motion-modal-bottom, 0px); width: 100%; max-width: none;
     height: auto; max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top, 0px)) - 12px);
     margin: 0; border: 0; border-radius: 18px 18px 0 0;
     padding: 0 var(--motion-safe-right, env(safe-area-inset-right, 0px)) var(--motion-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--motion-safe-left, env(safe-area-inset-left, 0px));
@@ -1220,8 +1224,8 @@ p.markdown-paragraph { white-space: pre-line; }
 :root .modal.content-sheet[data-presentation="sheet"] {
   --modal-top-gap: 0px;
   position: fixed;
-  /* fixed 面板已由 WebKit 对齐键盘上方，不能再扣一次键盘高度。 */
-  inset: auto 0 0;
+  /* iOS 原生外层禁止主动滚动，由可视视口统一提供底部键盘间距。 */
+  inset: auto 0 var(--motion-modal-bottom, 0px);
   width: min(100%, 680px); height: auto; min-height: 0;
   max-height: min(calc(var(--motion-viewport-height, 100dvh) * .88), calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top, 0px)) - 16px));
   margin: 0 auto; border: 0; border-radius: 18px 18px 0 0; overflow: hidden;
@@ -1300,7 +1304,7 @@ p.markdown-paragraph { white-space: pre-line; }
     animation: motion-sheet-in 260ms cubic-bezier(.2, .8, .2, 1) backwards;
   }
   .modal[data-motion="sheet"][open]::backdrop {
-    animation: motion-sheet-backdrop-in 260ms ease-out both;
+    animation: motion-sheet-backdrop-in 260ms ease-out backwards;
   }
   .modal[data-motion="sheet"][data-closing="true"][open] {
     animation: motion-sheet-out 220ms cubic-bezier(.4, 0, 1, 1) both;
@@ -1341,10 +1345,10 @@ p.markdown-paragraph { white-space: pre-line; }
   .toast { animation: motion-notice-in 180ms var(--ease-out); }
   :is(.space-switcher-panel, .tree-context-menu) { transform-origin: top left; }
   .modal[data-motion="dialog"][open] { animation: motion-dialog-in 180ms var(--ease-out) backwards; }
-  .modal[data-motion="page"][open] { animation: motion-content-in 180ms ease-out both; }
+  .modal[data-motion="page"][open] { animation: motion-content-in 180ms ease-out backwards; }
   .mobile-navigation[data-motion="drawer"][open] { animation: motion-drawer-in 260ms cubic-bezier(.2, .8, .2, 1) backwards; }
   :is(.modal[data-motion="dialog"], .modal[data-motion="page"], .mobile-navigation[data-motion="drawer"])[open]::backdrop {
-    animation: motion-sheet-backdrop-in 180ms ease-out both;
+    animation: motion-sheet-backdrop-in 180ms ease-out backwards;
   }
   .mobile-navigation[data-motion="drawer"][open]::backdrop { animation-duration: 260ms; }
   .modal[data-motion="dialog"][data-closing="true"][open] { animation: motion-dialog-out 140ms ease-in both; }

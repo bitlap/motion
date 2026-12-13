@@ -30,7 +30,7 @@ export function IconPicker({ title, selected, close, choose, reset }: {
     }
   }
 
-  return <Modal title={title} dismissDisabled={busy} close={close} wide presentation="sheet" className="icon-picker-dialog" initialFocus={search}>{dismiss => <>
+  return <Modal title={title} dismissDisabled={busy} close={close} wide presentation="sheet" fitContent className="icon-picker-dialog" initialFocus={search}>{dismiss => <>
     <div className="search-field">
       <Search size={17} aria-hidden="true" />
       <input ref={search} type="search" aria-label={t('搜索图标')} placeholder={t('搜索图标')} value={query}
