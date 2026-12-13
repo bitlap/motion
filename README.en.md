@@ -22,7 +22,7 @@ Motion brings documents, databases, and whiteboards into one workspace. Your lib
 
 All platforms share one version and GitHub Release, with separate installers; iOS is distributed through TestFlight. GitHub desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
 
-Native macOS TestFlight support is being integrated; see the [store channel guide](./docs/macos-testflight.md) (Chinese).
+The native macOS TestFlight build and upload workflow is integrated for future version tags; no installable build is available through this channel yet. See the [store channel guide](./docs/macos-testflight.md) (Chinese).
 
 macOS DMG installers use Developer ID signing and Apple notarization, including iCloud entitlements. Windows supports COS / S3. See the [development guide](./docs/development.md#icloud-签名) for signing your own builds.
 
@@ -66,7 +66,7 @@ npm ci
 npm run desktop -- dev
 ```
 
-The development window hot-reloads React and CSS changes. Rust changes trigger a rebuild and restart. Set `MOTION_DEV_PROFILE_DIR` to give the debug app its own settings and library.
+The development window hot-reloads React and CSS changes. Rust changes trigger a rebuild and restart. Regular desktop debug builds can use `MOTION_DEV_PROFILE_DIR` for separate settings and a separate library; iOS and macOS store builds use their system-managed sandboxes.
 
 For a browser preview, run `npm run dev`. For iPhone and iPad, follow the [iOS guide](./docs/ios.md).
 
@@ -80,6 +80,7 @@ Detailed guides are currently written in Chinese.
 - [Cloud sync](./docs/sync.md)
 - [Development and architecture](./docs/development.md)
 - [iOS development](./docs/ios.md)
+- [macOS TestFlight and App Sandbox](./docs/macos-testflight.md)
 - [Unified versions and releases](./docs/releases.md)
 
 ## Contributing

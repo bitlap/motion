@@ -22,7 +22,7 @@ Motion 将文档、数据库与画板放在同一工作台。资料保存在本�
 
 所有平台共用版本号和一个 GitHub Release，安装包按平台区分；iOS 使用 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
 
-macOS 原生 TestFlight 渠道正在接入，见[商店渠道说明](./docs/macos-testflight.md)。
+macOS 原生 TestFlight 的构建与上传流程已接入，将随后续版本标签发布；目前尚未提供该渠道的安装构建，见[商店渠道说明](./docs/macos-testflight.md)。
 
 macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 iCloud 权限；Windows 支持 COS / S3。自行构建时的签名要求见[开发指南](./docs/development.md#icloud-签名)。
 
@@ -68,7 +68,7 @@ npm ci
 npm run desktop -- dev
 ```
 
-保存 React 或 CSS 文件后，开发窗口会热更新。修改 Rust 后，Tauri 会重新编译并重启开发窗口。可设置 `MOTION_DEV_PROFILE_DIR`，让调试版使用独立的设置和资料目录。
+保存 React 或 CSS 文件后，开发窗口会热更新。修改 Rust 后，Tauri 会重新编译并重启开发窗口。普通桌面调试构建可设置 `MOTION_DEV_PROFILE_DIR`，使用独立的设置和资料目录；iOS 和 macOS 商店构建仍使用系统管理的沙盒。
 
 浏览器预览使用 `npm run dev`。iPhone 与 iPad 的构建步骤见 [iOS 指南](./docs/ios.md)。
 
