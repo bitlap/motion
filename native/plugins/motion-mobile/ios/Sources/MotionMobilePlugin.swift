@@ -16,13 +16,15 @@ final class MotionMobilePlugin: Plugin {
 
     override func load(webview: WKWebView) {
         self.webview = webview
-        // 只关闭 WebView 外层的边缘回弹，保留正文与目录内部的滚动及键盘定位。
+        // 键盘展开后，WebKit 即使在 overflow:hidden 下仍允许拖动整个可视视口。
+        // 锁住原生外层滚动；正文、目录、弹窗及表格使用各自的内部滚动容器。
+        webview.scrollView.isScrollEnabled = false
         webview.scrollView.bounces = false
         webview.scrollView.alwaysBounceVertical = false
         webview.scrollView.alwaysBounceHorizontal = false
         // 原生通知先于页面被冻结；前端据此提交尚未写入的编辑。
-        for (name, state) in [(UIApplication.willResignActiveNotification, "inactive"),
-                              (UIApplication.didBecomeActiveNotification, "active")] {
+        for (name, state) in [(UIScene.willDeactivateNotification, "inactive"),
+                              (UIScene.didActivateNotification, "active")] {
             lifecycleObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 guard let self = self else { return }
                 if state == "inactive" && self.saveTask == .invalid {
@@ -83,13 +85,14 @@ final class MotionMobilePlugin: Plugin {
             self.webview?.endEditing(true)
             self.presenting = true
             let sheet = UIActivityViewController(activityItems: [URL(fileURLWithPath: args.path)], applicationActivities: nil)
-            // iPhone 使用完整模态容器，不再给系统分享控制器套用自定义半屏高度。
-            // 让系统管理内部布局，避免外部 detents 配置干扰分享内容的尺寸计算。
-            sheet.modalPresentationStyle = UIDevice.current.userInterfaceIdiom == .pad ? .popover : .fullScreen
-            if UIDevice.current.userInterfaceIdiom == .pad, let popover = sheet.popoverPresentationController {
-                popover.sourceView = host.view
-                popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
-                popover.permittedArrowDirections = []
+            // iPhone 由系统选择分享面板的呈现方式；iPad 需要显式提供浮窗锚点。
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                sheet.modalPresentationStyle = .popover
+                if let popover = sheet.popoverPresentationController {
+                    popover.sourceView = host.view
+                    popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+                    popover.permittedArrowDirections = []
+                }
             }
             sheet.completionWithItemsHandler = { _, completed, _, error in
                 self.presenting = false

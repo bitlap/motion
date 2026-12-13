@@ -1204,7 +1204,8 @@ p.markdown-paragraph { white-space: pre-line; }
 :root .modal.content-sheet[data-presentation="sheet"] {
   --modal-top-gap: 0px;
   position: fixed;
-  inset: auto 0 max(0px, calc(100% - var(--motion-viewport-height, 100dvh) - var(--motion-viewport-top, 0px)));
+  /* fixed 面板已由 WebKit 对齐键盘上方，不能再扣一次键盘高度。 */
+  inset: auto 0 0;
   width: min(100%, 680px); height: auto; min-height: 0;
   max-height: min(calc(var(--motion-viewport-height, 100dvh) * .88), calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top, 0px)) - 16px));
   margin: 0 auto; border: 0; border-radius: 18px 18px 0 0; overflow: hidden;
@@ -1280,7 +1281,7 @@ p.markdown-paragraph { white-space: pre-line; }
 /* 与 iAssets 的底部面板统一节奏；只移动面板，遮罩独立淡入淡出。 */
 @media (prefers-reduced-motion: no-preference) {
   .modal[data-motion="sheet"][open] {
-    animation: motion-sheet-in 260ms cubic-bezier(.2, .8, .2, 1) both;
+    animation: motion-sheet-in 260ms cubic-bezier(.2, .8, .2, 1) backwards;
   }
   .modal[data-motion="sheet"][open]::backdrop {
     animation: motion-sheet-backdrop-in 260ms ease-out both;
@@ -1294,7 +1295,8 @@ p.markdown-paragraph { white-space: pre-line; }
 }
 @keyframes motion-sheet-in {
   from { transform: translateY(calc(100% + 48px)); }
-  to { transform: translateY(0); }
+  /* 入场后释放变换层，避免软键盘聚焦时 WebKit 错用合成坐标。 */
+  to { transform: none; }
 }
 @keyframes motion-sheet-out {
   from { transform: var(--motion-exit-transform, translateY(0)); }
@@ -1322,9 +1324,9 @@ p.markdown-paragraph { white-space: pre-line; }
   :is(.document, .settings-content, .nav-children) { animation: motion-content-in 160ms ease-out; }
   .toast { animation: motion-notice-in 180ms var(--ease-out); }
   :is(.space-switcher-panel, .tree-context-menu) { transform-origin: top left; }
-  .modal[data-motion="dialog"][open] { animation: motion-dialog-in 180ms var(--ease-out) both; }
+  .modal[data-motion="dialog"][open] { animation: motion-dialog-in 180ms var(--ease-out) backwards; }
   .modal[data-motion="page"][open] { animation: motion-content-in 180ms ease-out both; }
-  .mobile-navigation[data-motion="drawer"][open] { animation: motion-drawer-in 260ms cubic-bezier(.2, .8, .2, 1) both; }
+  .mobile-navigation[data-motion="drawer"][open] { animation: motion-drawer-in 260ms cubic-bezier(.2, .8, .2, 1) backwards; }
   :is(.modal[data-motion="dialog"], .modal[data-motion="page"], .mobile-navigation[data-motion="drawer"])[open]::backdrop {
     animation: motion-sheet-backdrop-in 180ms ease-out both;
   }
@@ -1345,7 +1347,7 @@ p.markdown-paragraph { white-space: pre-line; }
   to { opacity: 0; transform: translateY(4px) scale(.98); }
 }
 @keyframes motion-page-out { from { opacity: var(--motion-exit-opacity, 1); } to { opacity: 0; } }
-@keyframes motion-drawer-in { from { transform: translateX(calc(-100% - 48px)); } to { transform: translateX(0); } }
+@keyframes motion-drawer-in { from { transform: translateX(calc(-100% - 48px)); } to { transform: none; } }
 @keyframes motion-drawer-out {
   from { transform: var(--motion-exit-transform, translateX(0)); }
   to { transform: translateX(calc(-100% - 48px)); }

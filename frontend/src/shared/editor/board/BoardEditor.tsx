@@ -1,4 +1,5 @@
 import { pinchViewport } from './touch-viewport'
+import { isIOS } from '../../../platform/runtime'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
 import { ArrowUpRight, Circle, Diamond, Ellipsis, Hand, ImagePlus, Maximize, Minus, MousePointer2, Pencil, Plus, Redo2, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
 import { boardColors, boardFence, isBoardBox, isBoardSide, parseBoard, type Board, type BoardArrow, type BoardBounds, type BoardBox, type BoardBoxKind, type BoardColor, type BoardEndpoint, type BoardPoint, type BoardShape } from '../../data/board'
@@ -107,22 +108,25 @@ function LabelEditor({ shape, view, input, finish }: {
   const rotation = shape.kind === 'arrow' ? 0 : shape.rotation ?? 0
   const origin = rotatePoint(shape, center(shape), rotation)
   const area = boardLabelArea(shape.kind, shape.width, shape.height)
+  // 画板缩小后，输入文字也不能小于屏幕上的 16px，否则 iOS 会放大整个 WebView。
+  const fontSize = isIOS ? Math.max(area.text.fontSize, 16, 16 / view.scale) : area.text.fontSize
+  const lineHeight = area.text.lineHeight * fontSize / area.text.fontSize
   useLayoutEffect(() => {
     const field = input.current
     if (!field) return
     field.style.overflowY = 'hidden'
     field.style.height = '0px'
-    field.style.height = `${Math.min(field.scrollHeight + 2, area.height + 10)}px`
+    field.style.height = `${Math.min(field.scrollHeight + 2, Math.max(area.height, lineHeight) + 10)}px`
     field.style.overflowY = ''
-  }, [input, value, area.width, area.height])
-  useLayoutEffect(() => { input.current?.focus(); input.current?.select() }, [input])
+  }, [input, value, area.width, area.height, lineHeight])
+  useLayoutEffect(() => { input.current?.focus({ preventScroll: true }); input.current?.select() }, [input])
 
   return <div className="board-label-editor"
     style={{ left: view.x + origin.x * view.scale, top: view.y + origin.y * view.scale,
       width: shape.width, height: shape.height, transform: `scale(${view.scale}) rotate(${rotation}deg)` }}>
     <textarea ref={input} className="board-label-input" aria-label={t('编辑画板文字')} value={value}
       data-board-color={shape.color} placeholder={t('输入文字')}
-      style={{ ...area.text, lineHeight: `${area.text.lineHeight}px`, width: area.width + 14 }}
+      style={{ ...area.text, fontSize, lineHeight: `${lineHeight}px`, width: area.width + 14 }}
       onChange={event => setValue(event.target.value)}
       onBlur={() => finish(value)}
       onKeyDown={event => {
