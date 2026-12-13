@@ -7,7 +7,7 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别�
 | 平台 | 产物 | 安装与更新 |
 | --- | --- | --- |
 | macOS Apple Silicon / Intel | DMG、签名更新归档 | DMG 安装；应用内更新 |
-| macOS 商店 Universal | 上传专用 PKG，不作为 GitHub 安装包公开 | TestFlight / App Store；待发布，见[商店渠道](macos-testflight.md) |
+| macOS 商店 Universal | 上传专用 PKG，不作为 GitHub 安装包公开 | TestFlight / App Store；自 1.0.4 起构建上传，见[商店渠道](macos-testflight.md) |
 | Windows x64 | EXE、更新签名 | EXE 安装；应用内更新 |
 | iPhone / iPad | App Store Connect 分发签名 IPA（Actions 产物） | 受邀成员通过 TestFlight 安装；IPA 不能直接侧载 |
 

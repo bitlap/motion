@@ -7,7 +7,7 @@ macOS 提供两个原生分发渠道，共用编辑器、资料格式与同步�
 | GitHub DMG | Intel / Apple Silicon 独立安装包；应用内检查更新 | Developer ID、Apple 公证；现有桌面资料路径 |
 | TestFlight / App Store | Universal 包覆盖两种架构；由 Apple 管理更新 | Apple Distribution 或 Mac App Distribution、Mac Installer Distribution、商店描述文件和 App Sandbox |
 
-商店渠道的构建与上传流程已接入，尚未发布安装构建；应用最低运行版本为 macOS 13.3，以 `native/tauri.appstore.conf.json` 为准。上传成功不代表 Apple 已处理完毕，也不自动提交 App Store 审核或发布正式版本。GitHub Release 提供 DMG 和 Windows 安装包；iOS IPA 保存到 iOS TestFlight 工作流的 Actions 产物，商店 `.pkg` 仅作为上传中间产物，不作为普通本机安装包发布。
+商店渠道自 1.0.4 起通过版本标签构建并上传，安装需等待 Apple 处理及测试组分发；应用最低运行版本为 macOS 13.3，以 `native/tauri.appstore.conf.json` 为准。上传成功不代表 Apple 已处理完毕，也不自动提交 App Store 审核或发布正式版本。GitHub Release 提供 DMG 和 Windows 安装包；iOS IPA 保存到 iOS TestFlight 工作流的 Actions 产物，商店 `.pkg` 仅作为上传中间产物，不作为普通本机安装包发布。
 
 ## 本机资料与权限
 

@@ -22,7 +22,7 @@ Motion 将文档、数据库与画板放在同一工作台。资料保存在本�
 
 所有平台共用版本号和一个 GitHub Release，安装包按平台区分；iOS 使用 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
 
-macOS 原生 TestFlight 的构建与上传流程已接入，将随后续版本标签发布；目前尚未提供该渠道的安装构建，见[商店渠道说明](./docs/macos-testflight.md)。
+macOS 原生 TestFlight 自 1.0.4 起随版本标签构建并上传；安装需等待 Apple 处理及测试组分发，见[商店渠道说明](./docs/macos-testflight.md)。
 
 macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 iCloud 权限；Windows 支持 COS / S3。自行构建时的签名要求见[开发指南](./docs/development.md#icloud-签名)。
 
