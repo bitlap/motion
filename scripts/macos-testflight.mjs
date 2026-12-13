@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto'
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { assertStoreTag, storeEntitlements } from './macos-store-config.mjs'
+import { assertStoreBundlePermissions, assertStoreTag, storeEntitlements } from './macos-store-config.mjs'
 
 if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS !== 'true' || !process.env.RUNNER_TEMP || !process.env.GITHUB_ENV) throw new Error('仅支持 GitHub macOS runner。')
 const [action] = process.argv.slice(2)
@@ -46,6 +46,9 @@ if (action === 'cleanup') {
     writeFileSync(join(temporary, 'keychains.json'), JSON.stringify(original), { mode: 0o600 })
     const profile = join(native, 'Motion-store.provisionprofile')
     writeFileSync(profile, Buffer.from(process.env.MACOS_STORE_PROVISIONING_PROFILE_BASE64, 'base64'), { mode: 0o600 })
+    // 描述文件会原样嵌入应用；它不含私钥，不能继承临时密钥的仅本人可读权限。
+    // 父目录仍限制访问，私钥、P12 和临时权限配置继续保持 600。
+    chmodSync(profile, 0o644)
     const decoded = join(temporary, 'profile.plist')
     writeFileSync(decoded, run('security', ['cms', '-D', '-i', profile]), { mode: 0o600 })
     const details = JSON.parse(run('python3', ['-c', 'import json,plistlib,base64,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(json.dumps(dict(team=p.get("TeamIdentifier"),platform=p.get("Platform"),expires=p["ExpirationDate"].isoformat()+"Z",entitlements=p.get("Entitlements"),devices=p.get("ProvisionedDevices"),allDevices=p.get("ProvisionsAllDevices"),certificates=[base64.b64encode(x).decode() for x in p.get("DeveloperCertificates",[])])))', decoded]))
@@ -93,6 +96,7 @@ if (action === 'cleanup') {
     appendFileSync(process.env.GITHUB_ENV, `MOTION_MACOS_STORE_CONFIG=${config}\n`)
     console.log('macOS 商店签名、沙盒与 ASC 平台预检通过。')
   } else if (action === 'package') {
+    assertStoreBundlePermissions(app)
     const { identity, team } = JSON.parse(readFileSync(join(temporary, 'installer.json'), 'utf8'))
     run('codesign', ['--verify', '--deep', '--strict', app])
     const signed = join(temporary, 'signed-entitlements.plist')
