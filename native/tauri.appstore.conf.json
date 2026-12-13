@@ -10,6 +10,10 @@
     "targets": ["app"],
     "createUpdaterArtifacts": false,
     "category": "Productivity",
+    "resources": {
+      "resources/macos-store/en.lproj/InfoPlist.strings": "en.lproj/InfoPlist.strings",
+      "resources/macos-store/zh-Hans.lproj/InfoPlist.strings": "zh-Hans.lproj/InfoPlist.strings"
+    },
     "macOS": {
       "minimumSystemVersion": "13.3",
       "hardenedRuntime": false,
