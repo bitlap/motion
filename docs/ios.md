@@ -64,7 +64,7 @@ iOS 营销版本由 `native/tauri.ios.conf.json` 的 `version` 提供，必须�
 
 `ios:init` 从 `native/ios/project.yml` 生成 `native/gen/apple/motion.xcodeproj`。原生插件通过 Cargo 和 Swift Package 构建，不需要 CocoaPods。`ios:build` 调用标准 `xcodebuild`，在编译阶段链接 Rust 静态库。模拟器产物位于 `native/target/ios/Build/Products/Debug-iphonesimulator/Motion.app`。开发命令使用打包后的前端资源，修改后重新执行即可。iOS 前端独立输出到 `dist-ios/`，桌面仍使用 `dist/`，避免两种构建互相覆盖。构建号可通过 `MOTION_BUILD_NUMBER` 配置。
 
-真机构建先在本机配置 `APPLE_DEVELOPMENT_TEAM`，再执行 `npm run ios:build`。`--debug` 可生成真机调试构建，`--no-sign` 仅用于编译检查，生成的未签名应用不能直接安装到设备。`npm run ios:archive` 可生成真机归档。分平台 CI、分发签名、`vX.Y.Z` 标签与 IPA 发布见 [统一发布说明](releases.md)；仅推送统一版本标签才构建 IPA 并上传 App Store Connect / TestFlight，普通 PR 和手动运行只检查构建；不自动提交商店审核。
+真机构建先在本机配置 `APPLE_DEVELOPMENT_TEAM`，再执行 `npm run ios:build`。`--debug` 可生成真机调试构建，`--no-sign` 仅用于编译检查，生成的未签名应用不能直接安装到设备。`npm run ios:archive` 可生成真机归档。普通 CI、独立分发工作流与签名、`vX.Y.Z` 标签与 IPA 发布见 [统一发布说明](releases.md)；仅推送统一版本标签才构建 IPA 并上传 App Store Connect / TestFlight，普通 PR 和手动 CI 仅检查 iOS Rust 库与前端，完整应用归档移到 tag 发布工作流；不自动提交商店审核。
 
 ## iCloud 与签名
 
