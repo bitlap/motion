@@ -67,9 +67,27 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
     const element = menuRef.current
     // 手机操作交给独立模态面板，不能定位到窄抽屉外或穿透到底层页面。
     if (!menu || !element || compact) return
-    element.style.left = `${Math.max(6, Math.min(menu.x, innerWidth - element.offsetWidth - 6))}px`
-    element.style.top = `${Math.max(6, Math.min(menu.y, innerHeight - element.offsetHeight - 6))}px`
-    element.querySelector('button')?.focus()
+    const viewport = window.visualViewport
+    const point = menu
+    function position() {
+      if (!element) return
+      const style = getComputedStyle(document.documentElement)
+      const safe = (edge: string) => Math.max(0, parseFloat(style.getPropertyValue('--motion-safe-' + edge)) || 0)
+      const left = (viewport?.offsetLeft ?? 0) + safe('left') + 6
+      const top = (viewport?.offsetTop ?? 0) + safe('top') + 6
+      const right = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - safe('right') - 6
+      const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) - safe('bottom') - 6
+      element.style.maxWidth = `${Math.max(0, right - left)}px`
+      element.style.maxHeight = `${Math.max(0, bottom - top)}px`
+      element.style.left = `${Math.max(left, Math.min(point.x, right - element.offsetWidth))}px`
+      element.style.top = `${Math.max(top, Math.min(point.y, bottom - element.offsetHeight))}px`
+    }
+    position()
+    element.querySelector('button')?.focus({ preventScroll: true })
+    const observer = new ResizeObserver(position)
+    observer.observe(element)
+    viewport?.addEventListener('resize', position)
+    viewport?.addEventListener('scroll', position)
     function outside(event: Event) {
       if (event.target instanceof Node && !element?.contains(event.target)) setMenu(undefined)
     }
@@ -81,6 +99,9 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
       window.removeEventListener('pointerdown', outside, true)
       window.removeEventListener('scroll', outside, true)
       window.removeEventListener('resize', resize)
+      observer.disconnect()
+      viewport?.removeEventListener('resize', position)
+      viewport?.removeEventListener('scroll', position)
     }
   }, [menu, compact])
 

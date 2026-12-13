@@ -13,8 +13,8 @@ export const chrome = [
   process.env.PROGRAMFILES && join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
 ].find(path => path && existsSync(path))
 
-// Execute editor DOM operations in an isolated profile without a development server.
-export async function runEditorFixture(contents) {
+// 使用隔离配置运行编辑器 DOM 检查，不启动开发服务器。
+export async function runEditorFixture(contents, { virtualTimeBudget } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'motion-editor-'))
   try {
     const { outputFiles } = await build({
@@ -26,6 +26,7 @@ export async function runEditorFixture(contents) {
     await writeFile(file, '<meta charset="utf-8"><output></output><script>window.finishFixture = data => document.querySelector("output").textContent = encodeURIComponent(JSON.stringify(data))</script><script src="test.js"></script>')
     await writeFile(join(dir, 'test.js'), outputFiles[0].contents)
     const args = ['--headless=new', '--no-first-run', '--disable-extensions', '--user-data-dir=' + join(dir, 'profile'),
+      ...(virtualTimeBudget ? ['--virtual-time-budget=' + virtualTimeBudget] : []),
       '--dump-dom', pathToFileURL(file).href]
     const { stdout } = await promisify(execFile)(chrome, args, { timeout: 30000 })
     const encoded = stdout.match(/<output>([^<]+)<\/output>/)?.[1]

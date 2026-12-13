@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { chrome, runEditorFixture } from './editor-browser-fixture.mjs'
+
+test('弹窗在窄屏、平板和键盘压缩高度下约束长内容，关闭后恢复根布局', {
+  skip: !chrome && '需要 Chromium 运行弹窗布局回归。',
+}, async () => {
+  const css = (await Promise.all(['frontend/src/shared/ui/styles.css', 'frontend/src/platform/ios/styles.css', 'frontend/src/shared/editor/board/board.css'].map(path => readFile(path, 'utf8')))).join('\n')
+  const result = await runEditorFixture(`
+    (async () => {
+    const css = ${JSON.stringify(css)};
+    const long = 'LongWorkspaceNameWithoutAnySpaces'.repeat(12);
+    const heading = '<header class="modal-heading"><h2>' + long + '</h2><button class="icon-button" aria-label="Close">×</button></header>';
+    const actions = '<div class="modal-actions"><button class="soft-button">Cancel</button><button class="primary">Save workspace</button></div>';
+    const fields = '<form class="form-stack"><label>' + long + '<input value="' + long + '"></label><label>Source<select><option>' + long + '</option></select></label>' + actions + '</form>';
+    const search = '<div class="search-field"><input type="search" value="' + long + '"><select class="search-scope"><option>All workspaces</option></select></div>';
+    const variants = [
+      { name: 'form', attrs: 'data-presentation="sheet" data-motion="sheet"', content: fields },
+      { name: 'content-sheet', cls: 'content-sheet', attrs: 'data-presentation="sheet" data-motion="sheet"', content: fields },
+      { name: 'icons', cls: 'modal-wide icon-picker-dialog content-sheet', attrs: 'data-presentation="sheet" data-motion="sheet"', content: search + '<div class="icon-grid">' + '<button>□</button>'.repeat(120) + '</div>' },
+      { name: 'search', cls: 'modal-wide', attrs: 'data-presentation="page" data-motion="page"', content: search + '<div class="search-results">' + ('<p>' + long + '</p>').repeat(20) + '</div>' },
+      { name: 'board', cls: 'board-dialog', content: '<div>Canvas</div>' },
+      { name: 'settings', cls: 'settings-dialog content-sheet', attrs: 'data-presentation="sheet" data-motion="sheet"', content: '<nav class="settings-nav"><button>General preferences</button><button>Cloud synchronization</button><button>About Motion</button></nav><div class="settings-content">' + fields + '</div>' },
+    ];
+    const sizes = [[320,568,'ios'], [375,667,'ios'], [402,300,'ios'], [568,150,'ios'], [640,240,'ios'], [768,400,'ios'], [1024,300,'ios'], [320,568,'web'], [1024,768,'web'], [1440,900,'web']];
+    const frames = [];
+    const tasks = [];
+    for (const [width,height,platform] of sizes) for (const variant of variants) {
+      const frame = document.createElement('iframe');
+      const keyboardInset = platform === 'ios' && height <= 400 ? 400 : 0;
+      frame.style.cssText = 'border:0;width:' + width + 'px;height:' + (height + keyboardInset) + 'px';
+      tasks.push(new Promise(resolve => {
+        frame.onload = () => resolve({ frame, width, height, platform, variant });
+      }));
+      frame.srcdoc = '<!doctype html><html data-platform="' + platform + '" data-keyboard="' + (height <= 400 ? 'open' : 'closed') + '"><head><style>' + css + '</style><style>:root{--motion-viewport-height:' + height + 'px;--motion-modal-bottom:' + keyboardInset + 'px;--motion-safe-top:0px;--motion-safe-bottom:0px;--motion-safe-left:0px;--motion-safe-right:0px}body{font-family:system-ui}*{animation:none!important}</style></head><body><div id="root"><div class="workspace"><main class="workspace-body"><div style="width:2000px;height:2000px">Background</div></main></div></div><dialog class="modal ' + (variant.cls || '') + '" ' + variant.attrs + '><section class="modal-content" tabindex="-1">' + heading + variant.content + '</section></dialog></body></html>';
+      document.body.append(frame);
+      frames.push(frame);
+    }
+    const failures = [];
+    for (const { frame, width, height, platform, variant } of await Promise.all(tasks)) {
+      const doc = frame.contentDocument;
+      const dialog = doc.querySelector('dialog');
+      dialog.showModal();
+      const bounds = dialog.getBoundingClientRect();
+      const content = doc.querySelector('.modal-content');
+      const close = doc.querySelector('[aria-label="Close"]').getBoundingClientRect();
+      const label = platform + '/' + variant.name + '@' + width + 'x' + height;
+      function check(condition, reason) { if (!condition) failures.push({ label, reason, bounds: {x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height} }); }
+      check(bounds.left >= -1 && bounds.right <= width + 1, '弹窗横向越界');
+      check(bounds.top >= -1 && bounds.bottom <= height + 1, '弹窗纵向越界');
+      check(content.scrollWidth <= content.clientWidth + 1, '长文本或表单撑宽内容');
+      check(doc.querySelector('.modal-heading').getBoundingClientRect().height <= Math.max(80, height * .4), '长标题占满弹窗，挤走表单内容');
+      check(close.width >= (platform === 'ios' ? 44 : 30) && close.right <= bounds.right + 1 && close.top >= bounds.top - 1 && close.bottom <= bounds.bottom + 1, '关闭按钮被挤出面板');
+      for (const field of doc.querySelectorAll('input, select')) {
+        const rect = field.getBoundingClientRect();
+        check(rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1, '输入框横向溢出');
+        if (platform === 'ios' || width <= 640) check(parseFloat(frame.contentWindow.getComputedStyle(field).fontSize) >= 16, '输入框字号可能触发自动放大');
+      }
+      dialog.close();
+      check(doc.documentElement.scrollWidth <= width + 1 && doc.body.scrollWidth <= width + 1, '关闭后根页面被撑宽');
+    }
+    frames.forEach(frame => frame.remove());
+    window.finishFixture({ cases: tasks.length, failures });
+    })();
+  `, { virtualTimeBudget: 10000 })
+  assert.equal(result.cases, 60)
+  assert.deepEqual(result.failures, [])
+})
+
+test('宽屏二级菜单跟随键盘缩小和平移后的可视视口，锚点离屏后关闭', {
+  skip: !chrome && '需要 Chromium 运行弹窗布局回归。',
+}, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { flushSync } from 'react-dom';
+    import { useDocumentSubmenu } from './frontend/src/shared/editor/document/use-document-submenu';
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, width: 800, height: 250 });
+    Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+    document.documentElement.style.setProperty('--motion-safe-top', '24px');
+    document.documentElement.style.setProperty('--motion-safe-left', '20px');
+    document.documentElement.style.setProperty('--motion-safe-right', '10px');
+    document.documentElement.style.setProperty('--motion-safe-bottom', '8px');
+    function Panel() {
+      const menu = useDocumentSubmenu('test-menu', false);
+      return React.createElement(React.Fragment, null,
+        React.createElement('div', { ref: menu.main, style: { position: 'absolute', left: 300, top: 140, width: 286, height: 120 } },
+          React.createElement('button', { ...menu.triggerProps('appearance'), id: 'open', style: { height: 44 } }, 'Appearance')),
+        menu.active && React.createElement('div', { id: 'flyout', ref: menu.flyout, style: { position: 'fixed', width: 246, height: 480, overflow: 'auto' } },
+          React.createElement('button', null, 'Font')));
+    }
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    flushSync(() => root.render(React.createElement(Panel)));
+    flushSync(() => document.querySelector('#open').click());
+    const failures = [];
+    function check(name) {
+      const bounds = document.querySelector('#flyout')?.getBoundingClientRect();
+      if (!bounds || bounds.left < viewport.offsetLeft + 20 || bounds.right > viewport.offsetLeft + viewport.width - 10 ||
+        bounds.top < viewport.offsetTop + 24 || bounds.bottom > viewport.offsetTop + viewport.height - 8) failures.push(name);
+    }
+    check('键盘展开');
+    viewport.height = 180;
+    viewport.dispatchEvent(new Event('resize'));
+    check('切换较高键盘');
+    viewport.offsetTop = 100;
+    viewport.dispatchEvent(new Event('scroll'));
+    check('可视视口平移');
+    viewport.offsetTop = 300;
+    flushSync(() => viewport.dispatchEvent(new Event('scroll')));
+    const closed = !document.querySelector('#flyout');
+    flushSync(() => root.unmount());
+    host.remove();
+    window.finishFixture({ failures, closed });
+  `)
+  assert.deepEqual(result.failures, [])
+  assert.equal(result.closed, true)
+})
+
+test('弹窗和遮罩入场结束后释放动画效果，不保留变换层', {
+  skip: !chrome && '需要 Chromium 运行弹窗布局回归。',
+}, async () => {
+  const css = await readFile('frontend/src/shared/ui/styles.css', 'utf8')
+  const result = await runEditorFixture(`
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'border:0;width:375px;height:667px';
+    frame.onload = () => {
+      const doc = frame.contentDocument;
+      const failures = [];
+      let started = 0;
+      for (const mode of ['sheet', 'page', 'dialog', 'drawer']) {
+        const dialog = doc.createElement('dialog');
+        dialog.className = mode === 'drawer' ? 'mobile-navigation' : 'modal';
+        dialog.dataset.motion = mode;
+        dialog.dataset.presentation = mode === 'page' ? 'page' : 'sheet';
+        dialog.innerHTML = '<section class="modal-content" tabindex="-1"><header class="modal-heading"><h2>Title</h2><button>Close</button></header></section>';
+        doc.body.append(dialog);
+        dialog.showModal();
+        const animations = doc.getAnimations();
+        started += animations.length;
+        animations.forEach(animation => animation.finish());
+        const transform = frame.contentWindow.getComputedStyle(dialog).transform;
+        if (transform !== 'none' || doc.getAnimations().some(animation => animation.playState === 'finished')) failures.push(mode);
+        dialog.close(); dialog.remove();
+      }
+      const enabled = frame.contentWindow.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+      frame.remove();
+      window.finishFixture({ failures, started, enabled });
+    };
+    frame.srcdoc = '<!doctype html><html><head><style>' + ${JSON.stringify(css)} + '</style></head><body></body></html>';
+    document.body.append(frame);
+  `, { virtualTimeBudget: 1000 })
+  assert.deepEqual(result.failures, [])
+  if (result.enabled) assert.ok(result.started >= 4)
+})
+
+test('宽屏目录菜单在键盘可视区域内滚动，不撑大页面', {
+  skip: !chrome && '需要 Chromium 运行弹窗布局回归。',
+}, async () => {
+  const css = await readFile('frontend/src/shared/ui/styles.css', 'utf8')
+  const result = await runEditorFixture(`
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { flushSync } from 'react-dom';
+    import { Sidebar } from './frontend/src/shared/workspace/navigation/Sidebar';
+    const style = document.createElement('style');
+    style.textContent = ${JSON.stringify(css)} + '*{animation:none!important}';
+    document.head.append(style);
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, width: 800, height: 180 });
+    Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    const noop = () => {};
+    flushSync(() => root.render(React.createElement(Sidebar, {
+      pages: [{ id: 'page', title: 'Test page', parentId: null, icon: 'file' }], homeId: 'home', current: 'page',
+      mobileOpen: false, closeMobile: noop, navigate: noop, search: noop, create: noop, move: noop,
+      trash: noop, duplicate: noop, place: noop, showArchive: noop, showTrash: noop, showSettings: noop,
+    })));
+    flushSync(() => document.querySelector('[data-tree-id="page"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 790, clientY: 500 })));
+    const failures = [];
+    function check(name) {
+      const menu = document.querySelector('.tree-context-menu');
+      const rect = menu?.getBoundingClientRect();
+      if (!rect || rect.left < 6 || rect.right > 794 || rect.top < viewport.offsetTop + 6 ||
+        rect.bottom > viewport.offsetTop + viewport.height - 6 || menu.scrollHeight <= menu.clientHeight) failures.push(name);
+    }
+    check('键盘展开时内部滚动');
+    viewport.height = 110;
+    viewport.dispatchEvent(new Event('resize'));
+    check('切换更高键盘');
+    viewport.offsetTop = 100;
+    viewport.dispatchEvent(new Event('scroll'));
+    check('可视区域平移');
+    flushSync(() => root.unmount());
+    host.remove(); style.remove();
+    window.finishFixture({ failures });
+  `)
+  assert.deepEqual(result.failures, [])
+})

@@ -46,20 +46,30 @@ export function useDocumentSubmenu(id: string, compact: boolean) {
     const child = flyout.current
     const button = trigger.current
     if (!parent || !child || !button) return
+    const viewport = window.visualViewport
     function position() {
       if (!parent || !child || !button) return
       const bounds = parent.getBoundingClientRect()
       const row = button.getBoundingClientRect()
-      if (row.bottom <= bounds.top || row.top >= bounds.bottom) {
+      const margin = 8
+      const style = getComputedStyle(document.documentElement)
+      const safe = (edge: string) => Math.max(0, parseFloat(style.getPropertyValue('--motion-safe-' + edge)) || 0)
+      const leftEdge = (viewport?.offsetLeft ?? 0) + safe('left') + margin
+      const topEdge = (viewport?.offsetTop ?? 0) + safe('top') + margin
+      const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - safe('right') - margin
+      const bottomEdge = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - safe('bottom') - margin
+      if (row.bottom <= Math.max(bounds.top, topEdge) || row.top >= Math.min(bounds.bottom, bottomEdge)) {
         setActive(undefined)
         return
       }
-      const margin = 8
+      // 键盘与视口平移都可能改变可用区域，不能只按布局视口定位二级菜单。
+      child.style.maxWidth = Math.max(0, rightEdge - leftEdge) + 'px'
+      child.style.maxHeight = Math.max(0, bottomEdge - topEdge) + 'px'
       const gap = 4
       const width = child.offsetWidth
-      const left = bounds.left >= width + gap + margin ? bounds.left - width - gap : bounds.right + gap
-      child.style.left = Math.max(margin, Math.min(left, window.innerWidth - width - margin)) + 'px'
-      child.style.top = Math.max(margin, Math.min(row.top - 5, window.innerHeight - child.offsetHeight - margin)) + 'px'
+      const left = bounds.left >= leftEdge + width + gap ? bounds.left - width - gap : bounds.right + gap
+      child.style.left = Math.max(leftEdge, Math.min(left, rightEdge - width)) + 'px'
+      child.style.top = Math.max(topEdge, Math.min(row.top - 5, bottomEdge - child.offsetHeight)) + 'px'
     }
     position()
     const observer = new ResizeObserver(position)
@@ -68,11 +78,15 @@ export function useDocumentSubmenu(id: string, compact: boolean) {
     parent.addEventListener('scroll', position)
     parent.addEventListener('animationend', position)
     window.addEventListener('resize', position)
+    viewport?.addEventListener('resize', position)
+    viewport?.addEventListener('scroll', position)
     return () => {
       observer.disconnect()
       parent.removeEventListener('scroll', position)
       parent.removeEventListener('animationend', position)
       window.removeEventListener('resize', position)
+      viewport?.removeEventListener('resize', position)
+      viewport?.removeEventListener('scroll', position)
     }
   }, [active, compact])
 

@@ -16,6 +16,8 @@ export function installMobileViewport() {
     const root = document.documentElement
     const keyboard = window.innerHeight - viewport.height > 150
     root.style.setProperty('--motion-viewport-height', `${viewport.height}px`)
+    // 原生外层固定在原点后，顶层 dialog 也需显式锚定可视视口底部。
+    root.style.setProperty('--motion-modal-bottom', `${Math.max(0, window.innerHeight - viewport.height)}px`)
     root.style.setProperty('--motion-viewport-top', `${keyboard ? Math.max(0, viewport.offsetTop) : 0}px`)
     root.dataset.keyboard = keyboard ? 'open' : 'closed'
     // 键盘已覆盖底部手势区，不再为 Home 指示条保留第二份空白。
