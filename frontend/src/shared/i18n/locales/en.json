@@ -1023,7 +1023,6 @@
   "「导入与导出」支持 Motion 备份、Notion Markdown & CSV、飞书、XLSX 和 CSV。XLSX 的每张工作表成为普通表格页面；公式使用文件中保存的结果，不会重新计算。": "“Import and export” supports Motion backups, Notion Markdown & CSV, Feishu, XLSX, and CSV. Each XLSX worksheet becomes a regular table page; formulas use saved results and are not recalculated.",
   "页面右上角「… → 导出」支持 Markdown 和 PDF；表格可导出 CSV。手机通过系统分享面板存储到文件或分享给其他应用，取消不会算作导出成功。": "Use “… → Export” at the top of a page for Markdown or PDF; tables can also export CSV. On a phone, use the system share sheet to save to Files or share with another app. Cancelling is not reported as a successful export.",
   "Motion 备份 ZIP 只包含当前空间；有多个空间时请分别备份。恢复备份会替换当前空间，恢复旧备份可能带回以前删除的内容，请先备份现有资料并检查同步连接。": "A Motion backup ZIP contains only the current workspace; back up each workspace separately. Restoring replaces the current workspace and an old backup may bring back previously deleted content. Back up current data first and review your sync connection.",
-  "卸载应用可能删除本机资料。桌面可在通用设置迁移资料目录，原目录会保留；手机通过导入、导出转移资料。": "Uninstalling may remove local data. On desktop, move the data directory in General settings; the original directory is retained. On a phone, transfer data through import and export.",
   "反馈问题时请提供版本、系统、操作步骤和错误提示。界面问题可附截图；不要公开访问密钥、Apple 账户、签名信息或私人文档。": "When reporting a problem, include the app version, operating system, steps, and error message. Screenshots help with visual issues. Do not disclose access keys, Apple Account details, signing information, or private documents.",
   "开始使用": "Getting started",
   "本机保存、云同步与备份": "Local saves, sync, and backups",
@@ -1053,5 +1052,15 @@
   "无法保存目录访问授权，请重新选择文件夹。": "Cannot save directory permission. Select the folder again.",
   "目录名称不是有效的 UTF-8。": "The directory name is not valid UTF-8.",
   "目录书签未解析为有效路径。": "The directory bookmark did not resolve to a valid path.",
-  "保存文件": "Save file"
+  "保存文件": "Save file",
+  "默认资料库保存在应用数据目录；选择云盘目录会叠加系统同步。": "The default library stays in application data. A cloud drive folder is also synced by the system.",
+  "默认资料库保存在应用数据目录，iOS 和 macOS 商店版使用沙盒。旧默认文稿资料库会在校验并切换后备份到应用数据目录，再清理旧库。": "The default library is stored in application data, inside the sandbox on iOS and the macOS store version. The old default Documents library is verified and switched, backed up in application data, and then removed from Documents.",
+  "卸载应用可能删除本机资料。桌面可在通用设置手动更改资料目录，手动操作会保留原目录；手机通过导入、导出转移资料。": "Uninstalling may remove local data. On desktop, manually change the data directory in General settings; this keeps the original directory. On a phone, transfer data through import and export.",
+  "资料库迁移校验失败，请保留现有资料并重试。": "Library migration verification failed. Keep the existing data and try again.",
+  "迁移目标资料库已存在，请保留两处资料并检查设置。": "The migration destination already contains a library. Keep both copies and check the settings.",
+  "资料库迁移记录与当前设置不一致，请保留现有资料并检查设置。": "The library migration record does not match the current settings. Keep the existing data and check the settings.",
+  "迁移期间资料发生变化，请保留现有资料并核对两个目录。": "Data changed during migration. Keep the existing data and compare both directories.",
+  "旧资料库仍有云端占位文件，请先下载完整资料后重试。": "The old library still contains cloud placeholders. Download the complete data before trying again.",
+  "配置目录无效": "The settings directory is invalid.",
+  "资料库迁移目标不能位于原资料库内部。": "The migration destination cannot be inside the original library."
 }

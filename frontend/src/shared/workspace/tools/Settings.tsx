@@ -126,6 +126,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
               {moving ? t('正在处理…') : t('更改目录')}
             </button>
           </SettingRow>
+          <p className="settings-feedback">{t('默认资料库保存在应用数据目录；选择云盘目录会叠加系统同步。')}</p>
           {moving && <p className="settings-feedback" role="status">{t('将资料复制到新目录，原目录保留副本。')}</p>}
           {storageError && <p className="settings-feedback form-error" role="alert">{t(storageError)}</p>}
         </>}

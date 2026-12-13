@@ -1,5 +1,24 @@
 //! 本地文档读取与临时文件替换，供资料库和工作区共用。
-use std::{fs, io, path::PathBuf};
+use std::{fs, io, io::Write, path::PathBuf};
+
+// 迁移日志和资料目录指向必须先持久保存，再清理旧目录；普通文档保存仍使用原有轻量路径。
+pub(super) fn save_document_durable(destination: PathBuf, contents: String) -> Result<(), String> {
+    let directory = destination.parent().ok_or("配置目录无效")?;
+    super::library_copy::create_directory(directory).map_err(|error| error.to_string())?;
+    let mut pending =
+        tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
+    pending
+        .write_all(contents.as_bytes())
+        .map_err(|error| error.to_string())?;
+    pending
+        .as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
+    pending
+        .persist(&destination)
+        .map_err(|error| error.to_string())?;
+    super::library_copy::sync_directory(directory).map_err(|error| error.to_string())
+}
 
 pub(crate) fn load_document(path: PathBuf) -> Result<Option<String>, String> {
     match fs::read_to_string(path) {
