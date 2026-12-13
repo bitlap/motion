@@ -48,6 +48,7 @@ final class MotionUITests: XCTestCase {
         let actions = app.buttons["页面操作"].firstMatch
         XCTAssertTrue(actions.waitForExistence(timeout: 20))
         actions.tap()
+        app.descendants(matching: .any).matching(identifier: "导出").firstMatch.tap()
         app.buttons["导出 Markdown"].firstMatch.tap()
         let sheet = checkShareSheet(app, name: "iPhone Markdown 系统分享")
         // 取消不写入外部位置，也不把取消当作导出成功。
@@ -55,6 +56,7 @@ final class MotionUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
         // 取消后应清理临时文件和面板状态，允许再次导出。
         actions.tap()
+        app.descendants(matching: .any).matching(identifier: "导出").firstMatch.tap()
         app.buttons["导出 Markdown"].firstMatch.tap()
         let reopened = checkShareSheet(app, name: "取消后再次分享 Markdown")
         reopened.swipeDown()
@@ -153,8 +155,13 @@ final class MotionUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         title.tap()
         title.typeText("Body keyboard\n")
-        let body = app.textViews.matching(NSPredicate(format: "label IN %@", ["编辑块", "Edit block"])).firstMatch
-        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        let editors = app.textViews.matching(NSPredicate(format: "label IN %@", ["编辑块", "Edit block"]))
+        XCTAssertTrue(editors.firstMatch.waitForExistence(timeout: 10))
+        // 跨块选区代理也暴露同名文本框；输入应落在可见的正文编辑器。
+        guard let body = editors.allElementsBoundByIndex.first(where: { $0.frame.width > 20 && $0.frame.height > 10 && $0.isHittable }) else {
+            XCTFail("未找到可见的正文编辑器")
+            return
+        }
         body.typeText(String(repeating: "Editable body text ", count: 15))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         let start = app.webViews.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 250, dy: bounds.midY))

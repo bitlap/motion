@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Block, Page, PageVersion, Workspace } from '../data/model'
+import { remapBlockPageLinks } from '../data/page-links'
 
 // 对象键顺序、保存时间和修订计数不代表正文冲突；历史版本单独合并。
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -111,11 +112,7 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { w
     for (const id of indexes[source].keys()) descendants(id, new Set())
   }
 
-  function remapBlocks(blocks: Block[], mapping: Map<string, string>) {
-    const links = (text: string) => text.replace(/motion-page:([\w-]+)/g, (match, id) => `motion-page:${mapping.get(id) ?? id}`)
-    return blocks.map(block => ({ ...block, text: links(block.text), ...(block.extra === undefined ? {} : { extra: links(block.extra) }),
-      ...(block.target === undefined ? {} : { target: mapping.get(block.target) ?? block.target }) }))
-  }
+  const remapBlocks = (blocks: Block[], mapping: Map<string, string>) => blocks.map(block => remapBlockPageLinks(block, mapping))
   const pages = [...selections.values()].map(({ page, source, copy }) => {
     const mapping = mappings[source]
     const parentId = copy && page.parentId ? mapping.get(page.parentId) ?? page.parentId : page.parentId

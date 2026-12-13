@@ -1,0 +1,14 @@
+.sheet-data-tools { display: inline-flex; flex: none; gap: 1px; align-items: center; }
+.sheet-data-tools .sheet-data-tool {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: 30px; padding: 0 6px; border-radius: 5px; color: var(--ink);
+  background: transparent; font-size: 12px; white-space: nowrap;
+}
+.sheet-data-tools .sheet-data-tool:is(:hover,:focus-visible,[data-filtered]) { color: var(--accent); background: var(--accent-soft); }
+.sheet-rule-range { margin: 0; color: var(--muted); font-size: 13px; }
+.sheet-data-form input[type="color"] { width: 50px; height: 30px; padding: 2px; }
+.sheet-grid td:has(.sheet-cell-options) .table-cell-body { padding-inline-end: 22px; }
+.sheet-grid tr[hidden] { display: none; }
+.sheet-cell-options { position: absolute; right: 1px; top: 50%; transform: translateY(-50%); color: var(--muted); z-index: 1; display: grid; place-items: center; width: 20px; height: 23px; }
+.sheet-cell-options select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+@container (max-width: 850px) { .sheet-data-tool span { display: none; } }

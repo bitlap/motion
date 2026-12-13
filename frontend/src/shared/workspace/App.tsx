@@ -1,40 +1,43 @@
-import { exportFile } from '../data/export'
+import { exportFile } from '../data/archive/export'
 import { watchWorkspaceLifecycle } from '../../platform/lifecycle'
 import { useTranslation } from '../i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
 import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, TableProperties, X } from 'lucide-react'
-import { exportArchive, exportPageCsv, exportPageMarkdown, type ImportResult } from '../data/archive'
+import { exportArchive, exportPageCsv, exportPageMarkdown, type ImportResult } from '../data/archive/archive'
 import { keepPreviousPageVersion, savePageVersion } from '../data/page-versions'
 import { CloudSyncStatus } from '../sync/CloudSyncPanels'
 import { CellEditor, DatabaseView } from '../database/Database'
 import { DatabaseBlock } from '../database/DatabaseBlock'
-import { documentFont, DocumentMenu } from '../editor/DocumentMenu'
-import { DocumentOutline } from '../editor/DocumentOutline'
+import { documentFont, DocumentMenu } from '../editor/document/DocumentMenu'
+import { DocumentOutline } from '../editor/document/DocumentOutline'
 import { Editor } from '../editor/Editor'
-import { newMarkdownTable } from '../editor/markdown-input'
-import { documentLayout, revealSection, toggleHeading } from '../editor/section-layout'
+import { createSheetBlock } from '../sheet/sheet'
+import { remapBlockPageLinks } from '../data/page-links'
+import { documentLayout, revealSection, toggleHeading } from '../editor/sections/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { accessiblePages, ancestry, block, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
-import { PageMovePanel } from './PageMovePanel'
-import { placePage, purgeTrashedPages, type Placement } from './page-tree'
-import { restoreTrashedPage } from './restore-pages'
+import { accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { PageMovePanel } from './pages/PageMovePanel'
+import { restoreTrashedPage } from './pages/restore-pages'
+import { placePage, purgeTrashedPages, type Placement } from './navigation/page-tree'
 import { applyTheme, loadPreferences, savePreferences, systemTheme, type Preferences } from '../ui/preferences'
-import { DeleteSpacePanel, SpaceEditor, SpaceSwitcher } from './ProjectSpaces'
-import { SettingsPanel, type SettingsSection } from './Settings'
-import { Sidebar } from './Sidebar'
-import { ArchivePanel } from './ArchivePanel'
-import { TrashPanel } from './TrashPanel'
-import { moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces'
+import { DeleteSpacePanel, SpaceEditor, SpaceSwitcher } from './spaces/ProjectSpaces'
+import { SettingsPanel, type SettingsSection } from './tools/Settings'
+import { Sidebar } from './navigation/Sidebar'
+import { ArchivePanel } from './tools/ArchivePanel'
+import { BreadcrumbTitle } from './navigation/BreadcrumbTitle'
+import { TrashPanel } from './pages/TrashPanel'
+import { moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces/spaces'
 import { changeDesktopDirectory, deleteProjectSpace, hashAsset, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type NativeStorageSettings } from '../data/storage'
 import { Modal, PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
-import { activeTab, initialTabs, makeTab, projectHref, projectRoute, tabPage, updateTabs, type OpenPage, type TabAction, type TabVisit } from './tabs'
-import { defaultSidebarWidth, SidebarResize, WindowTabs } from './WorkspaceChrome'
+import { activeTab, initialTabs, makeTab, projectHref, projectRoute, tabPage, updateTabs, type OpenPage, type TabAction, type TabVisit } from './navigation/tabs'
+import { defaultSidebarWidth, SidebarResize, WindowTabs } from './navigation/WorkspaceChrome'
 import { useSoftwareUpdate } from '../../platform/desktop/SoftwareUpdate'
-import { WorkspaceSearch, type SearchJump, type SearchScope } from './WorkspaceSearch'
-import { PageHistory } from './PageHistory'
-import { PagePrint, type DocumentPrint } from './PagePrint'
+import { WorkspaceSearch, type SearchJump, type SearchScope } from './tools/WorkspaceSearch'
+import { PageHistory } from './pages/PageHistory'
+import { PagePrint, type DocumentPrint } from './pages/PagePrint'
+import './navigation/data-workspace.css'
 
 type Overlay = { kind: 'trash' | 'archive' }
   | { kind: 'search'; scope: SearchScope }
@@ -65,8 +68,7 @@ function DocumentTitle({ page, change }: { page: Page; change: (title: string) =
       onKeyDown={event => {
         if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
         event.preventDefault()
-        if (page.sheet) event.currentTarget.closest('.document')?.querySelector<HTMLElement>('.table-cell-input')?.focus()
-        else if (!page.database && page.blocks.every(item => item.kind === 'text' && !item.text)) {
+        if (page.blocks.every(item => item.kind === 'text' && !item.text)) {
           event.currentTarget.closest('.document')?.querySelector<HTMLElement>('[data-editor-entry] .inline-block-input')?.focus()
         }
       }}
@@ -155,7 +157,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const [searchJumpCount, refreshSearchJump] = useReducer((count: number) => count + 1, 0)
   const layout = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
-  const scrollPositions = useRef(new Map<string, Map<string | null, number>>())
+  const scrollPositions = useRef(new Map<string, Map<string, { left: number; top: number }>>())
 
   const inform = (message: string, error = false) => setNotice({ id: key(), message, error })
   const close = () => setOverlay(undefined)
@@ -261,14 +263,21 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     else history.replaceState({ motionVisit: visit }, '', url)
   }, [active, selectedTab.id, selectedTab.cursor, session, spaceId, tabState])
 
-  useLayoutEffect(() => {
-    scroll.current?.scrollTo(0, scrollPositions.current.get(selectedTab.id)?.get(active) ?? 0)
-  }, [active, selectedTab.id])
-
   const available = accessiblePages(workspace.pages)
   const pageById = new Map(available.map(item => [item.id, item]))
   const home = pageById.get(workspace.homeId) ?? available[0]
   const page = active === null ? home : pageById.get(active)
+  const dataPage = !!(page?.sheet || page?.database)
+  const view = page?.database?.view
+  useLayoutEffect(() => {
+    const body = scroll.current
+    if (!body) return
+    const positions = scrollPositions.current.get(selectedTab.id)
+    for (const element of [body, ...body.querySelectorAll<HTMLElement>('[data-workspace-scroll]')]) {
+      const position = positions?.get(JSON.stringify([active, element.dataset.workspaceScroll]))
+      element.scrollTo(position?.left ?? 0, position?.top ?? 0)
+    }
+  }, [active, selectedTab.id, view])
   const blocks = useMemo(() => expandLegacyToggles(page?.blocks ?? noBlocks), [page?.blocks])
   const sections = useMemo(() => documentLayout(blocks), [blocks])
   const headings = useMemo(() => sections.rows.flatMap(row => row.columns.flat()).filter(item => headingLevel(item.kind)), [sections])
@@ -312,7 +321,6 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const children = available.filter(item => item.parentId === page?.id && !item.row)
   const row = page?.row ? parent?.database?.rows.find(item => item.pageId === page.id) : undefined
   const showOutline = !!page && !page.database && !page.sheet && (page.showOutline ?? (headings.length > 0))
-  const fullWidth = !!(page?.database || page?.sheet || page?.fullWidth)
   const editingPageId = page?.id
   const blockHistory = useMemo(() => session.editHistory.get(editingPageId ?? '') ?? { past: [], future: [] }, [editingPageId, editorReset, session])
 
@@ -388,7 +396,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     if (type === 'database') { next.database = defaultDatabase(); next.blocks = [] }
     if (type === 'sheet') {
       next.sheet = true
-      next.blocks = [block('markdown', newMarkdownTable(Array<string>(5).fill(''), 5))]
+      next.blocks = [createSheetBlock(Array.from({ length: 6 }, () => Array<string>(5).fill('')))]
     }
     return { next, saved: commit(latest => ({ ...latest, pages: [...latest.pages, next] })) }
   }
@@ -472,10 +480,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     const duplicates = subtree.map(candidate => ({
       ...candidate, id: map.get(candidate.id)!, parentId: candidate.parentId ? map.get(candidate.parentId) ?? candidate.parentId : null,
       title: candidate.id === item.id ? t('{0} 副本', titleOf(candidate)) : candidate.title,
-      blocks: candidate.blocks.map(entry => ({ ...entry, id: key(),
-        text: entry.text.replace(/motion-page:([\w-]+)/g, (_, id: string) => `motion-page:${map.get(id) ?? id}`),
-        target: entry.target ? map.get(entry.target) ?? entry.target : undefined,
-      })), favorite: false, updatedAt: now(), revision: 1, versions: undefined, syncConflict: undefined,
+      blocks: candidate.blocks.map(entry => ({ ...remapBlockPageLinks(entry, map), id: key() })),
+      favorite: false, updatedAt: now(), revision: 1, versions: undefined, syncConflict: undefined,
       database: candidate.database ? { ...candidate.database, rows: candidate.database.rows.flatMap(record => map.has(record.pageId) ? [{ ...record, pageId: map.get(record.pageId)! }] : []) } : undefined,
     }))
     void commit(latest => ({
@@ -488,6 +494,10 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     })).then(() => inform(t('已创建副本')), () => inform(t('无法保存副本，请重试'), true))
     navigate(map.get(item.id)!)
   }
+
+  const childLinks = children.map(child => <button key={child.id} onClick={event => navigate(child.id, event)}>
+    <PageGlyph icon={child.icon} /><span>{titleOf(child)}</span><ChevronRight size={14} />
+  </button>)
 
   return <div ref={layout} className={`workspace ${sidebarOpen ? '' : 'sidebar-collapsed'}`}
     style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
@@ -514,9 +524,16 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       <header className="topbar">
         <div className="breadcrumb" aria-label={t('当前位置')}>
           <button className="icon-button" title={t('工作台')} onClick={event => navigate(workspace.homeId, event)}><House size={16} /></button>
-          {chain.map((item, index) => <span key={item.id}><ChevronRight size={13} />{index === chain.length - 1
-            ? <strong>{titleOf(item)}</strong>
-            : <button onClick={event => navigate(item.id, event)}>{titleOf(item)}</button>}</span>)}
+          {chain.map((item, index) => {
+            const current = index === chain.length - 1
+            const editable = current && (item.sheet || !!item.database)
+            return <span key={item.id} aria-current={current ? 'page' : undefined} className={editable ? 'data-breadcrumb-current' : undefined}>
+              <ChevronRight size={13} />{editable
+                ? <BreadcrumbTitle key={selectedTab.id} page={item} editIcon={() => setOverlay({ kind: 'page-icon', pageId: item.id })}
+                    rename={title => { void patchPage(item.id, value => ({ ...value, title })).catch(() => inform(t('无法保存页面，请重试'), true)) }} />
+                : current ? <strong>{titleOf(item)}</strong> : <button onClick={event => navigate(item.id, event)}>{titleOf(item)}</button>}
+            </span>
+          })}
         </div>
         <div className="top-actions">
           <button className={`saved-status ${saveStatus}`} title={saveStatus === 'error' ? t('重试保存') : t('所有修改保存在本设备')} onClick={() => {
@@ -549,27 +566,29 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       {showOutline && page && <DocumentOutline key={`${selectedTab.id}:${page.id}`} side={pageOutlineSide(page)}
         headings={headings} scroll={scroll} reveal={revealBlock} />}
       <div className="workspace-body" id="active-page" role="tabpanel" aria-labelledby={`tab-${selectedTab.id}`} ref={scroll}
-        onScroll={event => {
-          const positions = scrollPositions.current.get(selectedTab.id) ?? new Map<string | null, number>()
-          positions.set(active, event.currentTarget.scrollTop)
+        onScrollCapture={event => {
+          const element = event.target
+          if (!(element instanceof HTMLElement) || (element !== event.currentTarget && !element.hasAttribute('data-workspace-scroll'))) return
+          const positions = scrollPositions.current.get(selectedTab.id) ?? new Map()
+          positions.set(JSON.stringify([active, element.dataset.workspaceScroll]), { left: element.scrollLeft, top: element.scrollTop })
           scrollPositions.current.set(selectedTab.id, positions)
         }}>
-        {page ? <div className={`work-area ${fullWidth ? 'wide-doc' : ''} ${page.database ? 'database-page' : ''}`}>
+        {page ? <div className={`work-area ${dataPage ? 'data-workspace' : page.fullWidth ? 'wide-doc' : ''}`}>
           <article className="document" data-page-font={documentFont(page.font)} key={`${selectedTab.id}:${page.id}:${editorReset}`}>
-            <header className={`document-header ${page.cover ? 'covered' : ''}`}>
+            {!dataPage && <header className={`document-header ${page.cover ? 'covered' : ''}`}>
               {page.cover && coverArtwork()}
               <div className="document-heading">
                 <button type="button" className={`document-icon ${page.cover ? 'cover-icon' : ''}`} title={t('更改页面图标')}
                   onClick={() => setOverlay({ kind: 'page-icon', pageId: page.id })}><PageGlyph icon={page.icon} size={26} /></button>
                 <DocumentTitle page={page} change={title => { void patchPage(page.id, value => ({ ...value, title })) }} />
               </div>
-              {page.syncConflict && <p className="document-conflict-label">{t('同步冲突副本')}</p>}
-            </header>
+            </header>}
+            {page.syncConflict && <p className="document-conflict-label">{t('同步冲突副本')}</p>}
             {row && parent?.database && <div className="record-properties" aria-label={t('记录属性')}>
               {parent.database.fields.map(field => <label key={field.id}><span>{field.name}</span><CellEditor field={field} value={row.values[field.id]}
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
-            {page.database ? <DatabaseView database={page.database} pages={available} {...databaseActions(page.id)} />
+            {page.database ? <DatabaseView standalone database={page.database} pages={available} {...databaseActions(page.id)} />
               : <Editor blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
                 pages={available} assets={workspace.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
                 session.editHistory.set(page.id, blockHistory)
@@ -593,9 +612,9 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
                   return latest && expandLegacyToggles(latest.blocks)
                 }}
                 report={message => inform(message, true)} />}
-            {children.length > 0 && <section className="child-pages"><h2>{t('子页面')}</h2>{children.map(child =>
-              <button key={child.id} onClick={event => navigate(child.id, event)}><PageGlyph icon={child.icon} /><span>{titleOf(child)}</span><ChevronRight size={14} /></button>
-            )}</section>}
+            {childLinks.length > 0 && (dataPage
+              ? <details className="child-pages data-child-pages"><summary>{t('子页面')} <span>{childLinks.length}</span></summary>{childLinks}</details>
+              : <section className="child-pages"><h2>{t('子页面')}</h2>{childLinks}</section>)}
           </article>
         </div> : active ? <div className="unavailable-page">
           <h2>{t('当前空间中没有此页面')}</h2>

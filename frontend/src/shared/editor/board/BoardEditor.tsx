@@ -14,8 +14,9 @@ import { BoardActionsSheet, BoardPropertiesSheet } from './BoardActionSheets'
 import { Modal } from '../../ui/primitives'
 import { alignBox, type AlignmentGuide } from './alignment'
 import { boardImageTypes, imageDimensions, type BoardAssets } from './board-images'
-import { arrowPath, arrowPoints, artworkBounds, boxPort, boxesById, center, connectionTarget, corners, distance, normalizeRotation, pathMiddle, rotatePoint, shapeBounds } from './geometry'
+import { arrowPath, arrowPoints, artworkBounds, boxPort, boxesById, center, connectionTarget, corners, distance, normalizeRotation, pathMiddle, rotatePoint } from './geometry'
 import { boardLabelArea } from './label-layout'
+import { createMovePreview } from './move-preview'
 import { duplicateShapes, includedShapes, layoutShapes, marqueeSelection, omitShapes, reorderShapes, selectionWithGroups, translateSelection, type LayerAction, type LayoutAction } from './selection'
 
 const tools = [
@@ -38,7 +39,7 @@ type Gesture = {
   pointer: number; start: BoardPoint; screen: BoardPoint
 } & (
   { kind: 'pan'; view: View } |
-  { kind: 'move'; original: BoardShape[] } |
+  { kind: 'move'; preview: ReturnType<typeof createMovePreview> } |
   { kind: 'resize'; original: BoardBox } |
   { kind: 'rotate'; original: BoardBox } |
   { kind: 'marquee'; selection: string[] } |
@@ -497,7 +498,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
     if (!source.length) return
     try {
       const { exportBoard, saveBoardImage } = await import('./board-export')
-      await saveBoardImage(await exportBoard(element, source, shapes, assets, action.format), action.format)
+      await saveBoardImage(action.format, () => exportBoard(element, source, shapes, assets, action.format, action.pixelRatio))
     } catch { report(t('无法导出画板')) }
   }
 
@@ -576,7 +577,8 @@ export default function BoardEditor({ board, change, close, assets, images, addI
         select(next)
         if (hit.locked) return
         const moving = new Set(next)
-        gesture.current = { ...base, kind: 'move', original: shapes.filter(shape => moving.has(shape.id) && !shape.locked) }
+        const movable = shapes.filter(shape => moving.has(shape.id) && !shape.locked)
+        gesture.current = { ...base, kind: 'move', preview: createMovePreview(movable) }
       } else {
         const selection = event.shiftKey || multiple ? selectedIds : []
         select(selection)
@@ -636,13 +638,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
       const aligned = alignBox(shape, others, 7 / view.scale, minimumSize)
       return { changes: [aligned.shape], guides: aligned.guides }
     }
-    const movingBoxes = active.original.filter(isBoardBox)
-    if (event.altKey || !movingBoxes.length) return { changes: translateSelection(active.original, dx, dy, originalBoxes) }
-    const moving = new Set(movingBoxes.map(box => box.id))
-    const others = [...originalBoxes.values()].filter(box => !moving.has(box.id)).map(box => ({ ...box, ...shapeBounds(box, originalBoxes) }))
-    const bounds = artworkBounds(movingBoxes, 0, originalBoxes)
-    const aligned = alignBox({ ...bounds, x: bounds.x + dx, y: bounds.y + dy }, others, 7 / view.scale)
-    return { changes: translateSelection(active.original, aligned.shape.x - bounds.x, aligned.shape.y - bounds.y, originalBoxes), guides: aligned.guides }
+    return active.preview(dx, dy, originalBoxes, event.altKey ? undefined : 7 / view.scale)
   }
 
   function drag(event: PointerEvent<SVGSVGElement>) {
@@ -661,7 +657,8 @@ export default function BoardEditor({ board, change, close, assets, images, addI
     if (active.kind === 'pan') {
       setView({ ...active.view, x: active.view.x + screen.x - active.screen.x, y: active.view.y + screen.y - active.screen.y })
     } else if (active.kind === 'draw' || distance(active.screen, screen) > 4 || preview) {
-      setPreview(frame(active, world, event))
+      const next = frame(active, world, event)
+      if (next !== preview) setPreview(next)
     }
   }
 

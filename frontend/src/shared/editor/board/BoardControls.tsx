@@ -6,7 +6,7 @@ import type { LayerAction, LayoutAction } from './selection'
 
 type Item<T> = { value: T; label: string; disabled?: boolean }
 export type StyleAction = 'straight' | 'elbow' | 'solid' | 'dashed' | 'head-end' | 'head-both' | 'head-none' | 'filled' | 'outline'
-export type ExportAction = { format: 'png' | 'svg'; selection: boolean }
+export type ExportAction = { format: 'png' | 'svg'; selection: boolean; pixelRatio?: 1 | 2 }
 
 const layouts: Item<LayoutAction>[] = [
   { value: 'left', label: '左对齐' }, { value: 'center', label: '水平居中' }, { value: 'right', label: '右对齐' },
@@ -92,9 +92,11 @@ function BoardMenu<T>({ label, icon, items, run, pressed }: {
 export function BoardExportMenu({ selected, empty, run }: { selected: boolean; empty: boolean; run: (action: ExportAction) => void }) {
   if (empty) return null
   return <BoardMenu label="导出画板" icon={<Download size={16} />} run={run} items={[
-    { value: { format: 'png', selection: false }, label: '全画板 PNG' },
+    { value: { format: 'png', selection: false, pixelRatio: 2 }, label: '全画板 PNG · 2×' },
+    { value: { format: 'png', selection: false, pixelRatio: 1 }, label: '全画板 PNG · 1×' },
     { value: { format: 'svg', selection: false }, label: '全画板 SVG' },
-    { value: { format: 'png', selection: true }, label: '选中内容 PNG', disabled: !selected },
+    { value: { format: 'png', selection: true, pixelRatio: 2 }, label: '选中内容 PNG · 2×', disabled: !selected },
+    { value: { format: 'png', selection: true, pixelRatio: 1 }, label: '选中内容 PNG · 1×', disabled: !selected },
     { value: { format: 'svg', selection: true }, label: '选中内容 SVG', disabled: !selected },
   ]} />
 }
