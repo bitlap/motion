@@ -22,7 +22,7 @@ Motion 将文档、数据库与画板放在同一工作台。资料保存在本�
 
 所有平台共用版本号和一个 GitHub Release，安装包按平台区分；iOS 使用 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
 
-macOS 原生 TestFlight 渠道正在接入，见[商店渠道说明](./docs/macos-testflight.md)。
+macOS 原生 TestFlight 的构建与上传流程已接入，将随后续版本标签发布；目前尚未提供该渠道的安装构建，见[商店渠道说明](./docs/macos-testflight.md)。
 
 macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 iCloud 权限；Windows 支持 COS / S3。自行构建时的签名要求见[开发指南](./docs/development.md#icloud-签名)。
 
@@ -41,21 +41,21 @@ macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 
 
 ## 界面预览
 
-**桌面 · 浅色主题**
+参考 iAssets 的展示方式，以真实界面配合功能价值说明。README 与 App Store Connect 使用[同一套 PNG 展示图](./docs/images/app-store/manifest.json)，iOS 与 Mac 各 3 张。
 
-以下为共享前端的桌面布局浏览器预览，使用演示资料；[截图清单](./docs/images/desktop/manifest.json)记录来源与尺寸。
+**Mac**
 
-| 文档编辑 | 数据库看板 | 画板编辑 |
+| 让零散想法成为有序知识 | 看清每一步，推动项目进展 | 把思路画出来，让行动更清晰 |
 | --- | --- | --- |
-| [<img src="./docs/images/desktop/desktop-document.jpg" width="280" alt="文档编辑">](./docs/images/desktop/desktop-document.jpg) | [<img src="./docs/images/desktop/desktop-database.jpg" width="280" alt="数据库看板">](./docs/images/desktop/desktop-database.jpg) | [<img src="./docs/images/desktop/desktop-whiteboard.jpg" width="280" alt="画板编辑">](./docs/images/desktop/desktop-whiteboard.jpg) |
+| [<img src="./docs/images/app-store/macos/zh-Hans/01-document.png" width="280" alt="让零散想法成为有序知识">](./docs/images/app-store/macos/zh-Hans/01-document.png) | [<img src="./docs/images/app-store/macos/zh-Hans/02-database.png" width="280" alt="看清每一步，推动项目进展">](./docs/images/app-store/macos/zh-Hans/02-database.png) | [<img src="./docs/images/app-store/macos/zh-Hans/03-whiteboard.png" width="280" alt="把思路画出来，让行动更清晰">](./docs/images/app-store/macos/zh-Hans/03-whiteboard.png) |
 
-**移动端 · iOS · 浅色主题**
+**iOS · iPhone**
 
-以下为真实 iPhone 模拟器界面，使用演示资料；[截图清单](./docs/images/ios/manifest.json)记录采集日期与原始尺寸。
-
-| 文档编辑 | 数据库看板 | 画板编辑 |
+| 让零散想法成为有序知识 | 看清每一步，推动项目进展 | 把思路画出来，让行动更清晰 |
 | --- | --- | --- |
-| [<img src="./docs/images/ios/iphone-document.png" width="220" alt="iOS 文档编辑">](./docs/images/ios/iphone-document.png) | [<img src="./docs/images/ios/iphone-database.png" width="220" alt="iOS 数据库看板">](./docs/images/ios/iphone-database.png) | [<img src="./docs/images/ios/iphone-whiteboard.png" width="220" alt="iOS 画板编辑">](./docs/images/ios/iphone-whiteboard.png) |
+| [<img src="./docs/images/app-store/ios/zh-Hans/01-document.png" width="220" alt="让零散想法成为有序知识">](./docs/images/app-store/ios/zh-Hans/01-document.png) | [<img src="./docs/images/app-store/ios/zh-Hans/02-database.png" width="220" alt="看清每一步，推动项目进展">](./docs/images/app-store/ios/zh-Hans/02-database.png) | [<img src="./docs/images/app-store/ios/zh-Hans/03-whiteboard.png" width="220" alt="把思路画出来，让行动更清晰">](./docs/images/app-store/ios/zh-Hans/03-whiteboard.png) |
+
+Mac 画面来自共享前端的桌面布局预览，iOS 画面采集自真实 iPhone 模拟器；均使用演示资料。原始截图保留，排版与再生成步骤见[素材说明](./docs/app-store-screenshots.md)。
 
 ## 快速开始
 
@@ -68,7 +68,7 @@ npm ci
 npm run desktop -- dev
 ```
 
-保存 React 或 CSS 文件后，开发窗口会热更新。修改 Rust 后，Tauri 会重新编译并重启开发窗口。可设置 `MOTION_DEV_PROFILE_DIR`，让调试版使用独立的设置和资料目录。
+保存 React 或 CSS 文件后，开发窗口会热更新。修改 Rust 后，Tauri 会重新编译并重启开发窗口。普通桌面调试构建可设置 `MOTION_DEV_PROFILE_DIR`，使用独立的设置和资料目录；iOS 和 macOS 商店构建仍使用系统管理的沙盒。
 
 浏览器预览使用 `npm run dev`。iPhone 与 iPad 的构建步骤见 [iOS 指南](./docs/ios.md)。
 

@@ -25,6 +25,8 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别�
 
 Rust 缓存按平台、检查/发布模式与工具链隔离；PR 只读取缓存，主分支和发布任务保存缓存。缓存不包含 Apple 钥匙串、描述文件或 API 密钥。CI 前端产物保留一天，分发 IPA 保留七天。完整 Xcode 应用和 macOS ARM64/Universal 打包检查移到 tag 发布阶段；日常 CI 的 iOS 库检查不替代 Swift/UIKit 编译和真机验证。
 
+iOS tag 归档使用 macOS 26 runner 与 iOS 26 或更高版本 SDK，构建前检查 SDK；XcodeGen 使用固定版本并校验官方二进制 SHA-256。商店 PKG 只在临时 runner 中生成并上传，不进入公开 Release 或校验清单。
+
 桌面公开发布前仍要求三个安装包和三份更新签名齐全，并生成 `SHA256SUMS.txt` 与 `latest.json`。iOS 和 macOS 商店版由 TestFlight / App Store 更新，不进入桌面更新清单。
 
 ## 凭据

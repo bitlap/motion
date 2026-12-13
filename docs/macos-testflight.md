@@ -7,7 +7,7 @@ macOS 提供两个原生分发渠道，共用编辑器、资料格式与同步�
 | GitHub DMG | Intel / Apple Silicon 独立安装包；应用内检查更新 | Developer ID、Apple 公证；现有桌面资料路径 |
 | TestFlight / App Store | Universal 包覆盖两种架构；由 Apple 管理更新 | Apple Distribution 或 Mac App Distribution、Mac Installer Distribution、商店描述文件和 App Sandbox |
 
-商店渠道为待发布功能。上传成功不代表 Apple 已处理完毕，也不自动提交 App Store 审核或发布正式版本。GitHub Release 提供 DMG 和 Windows 安装包；iOS IPA 保存到 iOS TestFlight 工作流的 Actions 产物，商店 `.pkg` 仅作为上传中间产物，不作为普通本机安装包发布。
+商店渠道的构建与上传流程已接入，尚未发布安装构建；应用最低运行版本为 macOS 13.3，以 `native/tauri.appstore.conf.json` 为准。上传成功不代表 Apple 已处理完毕，也不自动提交 App Store 审核或发布正式版本。GitHub Release 提供 DMG 和 Windows 安装包；iOS IPA 保存到 iOS TestFlight 工作流的 Actions 产物，商店 `.pkg` 仅作为上传中间产物，不作为普通本机安装包发布。
 
 ## 本机资料与权限
 
@@ -21,7 +21,7 @@ macOS 提供两个原生分发渠道，共用编辑器、资料格式与同步�
 
 在现有 Motion App Store Connect 应用中添加原生 macOS 平台，保持同一 Bundle ID；iOS 应用可在 Mac 兼容运行不等于原生 macOS 构建。沿用应用已有的内部测试组和成员，通过组的“所有构建”访问设置分发，无需复制测试者账号。
 
-Apple Distribution 可复用现有证书和私钥；安装包仍需 Mac Installer Distribution 证书。描述文件使用 Mac App Store Connect 类型，必须启用 TestFlight 和生产 iCloud 容器。Developer ID 描述文件不能用于 TestFlight。团队、证书名称和私钥只进入临时签名配置，不写入 README 或公开配置。
+Apple Distribution 可复用现有证书和私钥；安装包仍需单独的 Mac Installer Distribution 证书。应用内必须嵌入匹配 Bundle ID 和分发证书的 Mac App Store Connect 描述文件，允许使用生产 iCloud 容器；Developer ID 描述文件不能用于 TestFlight。macOS 描述文件不保证包含 iOS 的 `beta-reports-active` 字段，不能用它判断是否可用于 macOS TestFlight。团队、证书名称和私钥只进入临时签名配置，不写入 README 或公开配置。
 
 ## GitHub Actions
 
@@ -37,18 +37,25 @@ PR 和主分支 CI 不构建商店 Universal 包，只保留配置与平台隔�
 | `MACOS_STORE_PROVISIONING_PROFILE_BASE64` | Mac App Store Connect 描述文件，Base64 |
 | `ASC_KEY_ID`、`ASC_ISSUER_ID`、`ASC_PRIVATE_KEY` | 复用现有团队 App Store Connect API 密钥 |
 
+两个 P12 使用同一导出密码，并应先确认能被 macOS `security import` 读取。iCloud 描述文件可以允许多个环境或通配服务，但应用实际签入的权限只包含 `Production` 和 `CloudDocuments`。
+
 签名前检查描述文件、证书匹配、有效期、iCloud 权限和 macOS 平台记录。构建后校验签名、权限、版本、构建号和双架构，使用 Mac Installer Distribution 生成 `.pkg`，再上传 ASC。营销版本读取统一版本，构建号使用独立 macOS TestFlight 工作流的计数器，从 `1000.0.1` 号段开始，生成规则见[发布说明](releases.md)。不同平台独立计数，重跑同一次任务不会改号，若 Apple 已接收构建，不应重复上传。
 
 上传受理后立即结束，不等待 Apple 处理或 TestFlight 可用状态。签名和上传失败会停止该次发布，临时钥匙串、API 私钥和签名配置始终清理。不要将私钥、P12、描述文件或完整工具响应作为公共 artifact 上传。
 
 ## 本机检查
 
+先按[开发指南](development.md#环境与运行)安装项目依赖；签名打包与上传还需完整 Xcode 及其命令行工具。Universal 构建需要两个 Rust 目标：
+
 ```sh
+rustup target add --toolchain stable aarch64-apple-darwin x86_64-apple-darwin
 npm run build:macos-store
 cargo check --locked --manifest-path native/Cargo.toml --no-default-features --features macos-app-store
 node --test scripts/macos-store-config.test.mjs scripts/mobile-platform.test.mjs
 npm run desktop -- build --debug --no-sign --target universal-apple-darwin --config native/tauri.appstore.conf.json -- --no-default-features --locked
 ```
+
+`MOTION_DEV_PROFILE_DIR` 不适用于商店构建；即使使用 `--no-sign`，也不要将其当作普通桌面调试构建或沙盒验证。
 
 Universal 构建需要安装 `aarch64-apple-darwin` 和 `x86_64-apple-darwin` 两个 Rust 目标。普通 CI 不编译完整商店应用；Universal 编译与签名验证在 tag 发布中执行，TestFlight 安装验证仍需单独完成。
 

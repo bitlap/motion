@@ -1,0 +1,19 @@
+{
+  "scenes": ["document", "database", "whiteboard"],
+  "languages": {
+    "zh-Hans": {
+      "document": { "title": ["让零散想法", "成为有序知识"], "caption": "笔记、待办与代码，在一页里整理" },
+      "database": { "title": ["看清每一步", "推动项目进展"], "caption": "表格、看板、日历，按你的方式管理" },
+      "whiteboard": { "title": ["把思路画出来", "让行动更清晰"], "caption": "用便签、图形与连线，梳理想法之间的关系" }
+    },
+    "en-US": {
+      "document": { "title": ["Turn your ideas", "into knowledge"], "caption": "Notes, tasks and code, together on one page" },
+      "database": { "title": ["See every step.", "Move work forward."], "caption": "Tables, boards and calendars for your projects" },
+      "whiteboard": { "title": ["Map your ideas.", "Find your next step."], "caption": "Connect notes and shapes to make thinking visible" }
+    }
+  },
+  "platforms": {
+    "ios": { "width": 1206, "height": 2622, "source": "docs/images/ios/iphone-{scene}.png", "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集" },
+    "macos": { "width": 2560, "height": 1600, "source": "docs/images/desktop/desktop-{scene}.jpg", "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集" }
+  }
+}
