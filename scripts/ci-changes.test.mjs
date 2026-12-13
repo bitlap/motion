@@ -9,19 +9,31 @@ import { ciScope, changedPaths } from './ci-changes.mjs'
 const all = { frontend: true, desktop: true, ios: true }
 test('文档不启动编译，共享和未知文件检查全部平台', () => {
   assert.deepEqual(ciScope(['README.md', 'README.en.md', 'CONTRIBUTING.md', 'docs/images/ios/sample.png']), { frontend: false, desktop: false, ios: false })
-  for (const path of ['native/src/shared/sync/mod.rs', 'native/Cargo.lock', 'native/tauri.conf.json', 'frontend/src/shared/editor/Editor.tsx', 'frontend/vite.config.ts', 'package-lock.json', '.github/workflows/ci.yml', 'unknown-file']) {
+  for (const path of ['native/src/shared/sync/mod.rs', 'native/Cargo.lock', 'native/tauri.conf.json', 'package-lock.json', '.github/workflows/ci.yml', 'unknown-file']) {
     assert.deepEqual(ciScope([path]), all, path)
   }
 })
 
 test('平台专属修改仍检查共享前端，混合修改覆盖双方', () => {
-  for (const path of ['native/src/platform/desktop/update.rs', 'native/src/platform/macos/menu.rs', 'frontend/src/platform/desktop/SoftwareUpdate.tsx', 'native/tauri.icloud.conf.json', 'scripts/desktop.mjs']) {
+  for (const path of ['native/src/platform/desktop/update.rs', 'native/src/platform/macos/menu.rs', 'native/tauri.icloud.conf.json', 'scripts/desktop.mjs']) {
     assert.deepEqual(ciScope([path]), { frontend: true, desktop: true, ios: false }, path)
   }
-  for (const path of ['native/ios/project.yml', 'native/plugins/motion-mobile/ios/Sources/Plugin.swift', 'frontend/src/platform/ios/App.tsx', 'native/tauri.ios.conf.json', 'scripts/ios-rust.mjs', 'scripts/setup-ios-ci.sh']) {
+  for (const path of ['native/ios/project.yml', 'native/plugins/motion-mobile/ios/Sources/Plugin.swift', 'native/tauri.ios.conf.json', 'scripts/ios-rust.mjs', 'scripts/setup-ios-ci.sh']) {
     assert.deepEqual(ciScope([path]), { frontend: true, desktop: false, ios: true }, path)
   }
   assert.deepEqual(ciScope(['native/ios/project.yml', 'scripts/desktop.mjs']), all)
+})
+
+
+test('纯前端和发布工作流调整不启动原生编译', () => {
+  for (const path of ['frontend/src/shared/ui/styles.css', 'frontend/src/platform/ios/App.tsx',
+    'frontend/src/platform/desktop/SoftwareUpdate.tsx', 'frontend/vite.config.ts',
+    '.github/workflows/desktop.yml', '.github/workflows/ios-testflight.yml',
+    '.github/workflows/macos-testflight.yml', '.github/workflows/release-validation.yml']) {
+    assert.deepEqual(ciScope([path]), { frontend: true, desktop: false, ios: false }, path)
+  }
+  assert.deepEqual(ciScope(['frontend/src/shared/ui/styles.css', 'native/src/platform/desktop/mod.rs']),
+    { frontend: true, desktop: true, ios: false })
 })
 
 test('手动执行、首次推送及缺失历史采用完整检查', () => {

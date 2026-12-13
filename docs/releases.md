@@ -1,6 +1,6 @@
 # 统一版本与发布
 
-macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号，以单个 `vX.Y.Z` 标签发布到同一个 GitHub Release。文件名区分平台与架构，发布说明按 macOS、Windows、iOS 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
+macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别启动桌面 GitHub Release、iOS TestFlight 和 macOS TestFlight 三套独立工作流。文件名区分平台与架构，发布说明按 macOS、Windows、iOS 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
 
 ## 版本与产物
 
@@ -9,21 +9,25 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号，以单个 `vX.Y.Z` 标签发�
 | macOS Apple Silicon / Intel | DMG、签名更新归档 | DMG 安装；应用内更新 |
 | macOS 商店 Universal | 上传专用 PKG，不作为 GitHub 安装包公开 | TestFlight / App Store；待发布，见[商店渠道](macos-testflight.md) |
 | Windows x64 | EXE、更新签名 | EXE 安装；应用内更新 |
-| iPhone / iPad | App Store Connect 分发签名 IPA | 受邀成员通过 TestFlight 安装；IPA 不能直接侧载 |
+| iPhone / iPad | App Store Connect 分发签名 IPA（Actions 产物） | 受邀成员通过 TestFlight 安装；IPA 不能直接侧载 |
 
 `package.json`、npm lock、Cargo manifest / lock、桌面与 iOS Tauri 配置中的版本必须一致。`scripts/check-release.mjs` 检查版本及 `vX.Y.Z` 标签。关于页显示纯版本号。桌面与 iOS 前端分别输出到 `dist/` 与 `dist-ios/`，macOS 商店渠道独立输出到 `dist-macos-store/`，分平台构建仍保持隔离。
 
 ## 持续集成与发布流程
 
-- `ci.yml`：普通 PR、`master` 推送与手动检查的统一入口。已识别的纯文档改动只判断范围；桌面或 iOS 专属修改只编译对应平台；共享和未知路径默认检查双方。共享前端在 Linux 上执行平台测试、类型检查和国际化检查，并生成桌面与 iOS 产物供普通桌面及 iOS 原生任务复用；商店任务单独生成对应渠道的前端。
-- `desktop.yml`：由 CI 调用检查 macOS ARM64、macOS x64 和 Windows x64 后端，也支持独立手动检查；统一发布时生成三个桌面安装包及更新签名。Windows 不加载 iCloud 测试或实现。
-- `ios.yml`：普通检查编译模拟器应用及 ARM64 后端，并保留 macOS 上的 iCloud 检查。默认不打包、上传模拟器应用；需要下载时，在 `CI` 或 iOS 手动运行中启用上传选项。
-- `macos-testflight.yml`：PR 和主分支 CI 构建无签名商店 Universal 应用；统一标签发布时使用独立环境签名、生成 PKG 并上传 macOS TestFlight，不等待后续处理。
-- `release.yml`：仅由 `v*` 标签推送启动，校验统一版本、标签、国际化及对应版本说明，再并行调用桌面打包、iOS 真机签名归档和 macOS 商店 Universal 签名。发布不再重复构建模拟器，也不等待模拟器任务。所有平台成功、Apple 接收上传后，才汇总产物并发布一个 GitHub Release。
+- `ci.yml`：PR 和 `master` 推送按改动范围检查。纯前端修改只运行共享回归、TypeScript 与桌面/iOS 前端构建，不启动 Rust；原生修改按平台运行 macOS x64、Windows x64 后端测试或 iOS ARM64 库检查。普通 CI 不构建模拟器 App、商店 Universal 或安装包，不读取分发凭据。
+- `desktop.yml`（Desktop Release）：仅由 `v*` 标签推送启动，独立构建 macOS ARM64/x64 DMG、Windows x64 EXE 及更新签名，随后校验并发布 GitHub Release。只等待本渠道三个桌面包，不等待两套 TestFlight，不再汇总 IPA。
+- `ios-testflight.yml`（iOS TestFlight）：仅由同一 `v*` 标签启动，独立执行 iOS 真机签名、归档、IPA 导出与 TestFlight 上传。IPA 保存为本工作流的 Actions 产物，保留七天。
+- `macos-testflight.yml`（macOS TestFlight）：仅由同一 `v*` 标签启动，独立构建、签名 Universal 商店应用，生成 PKG 并上传 TestFlight，不等待 Apple 后续处理。
+- `release-validation.yml`：供三个 tag 工作流复用的发布前检查，不负责构建或跨渠道汇总。检查统一 `vX.Y.Z` 版本、发布说明和同一提交的 `master` CI 记录。
 
-标签必须指向已完成主分支 CI 的提交，发布流水线会检查同一提交是否存在成功的 `master` CI 记录。若标签推送过早，先等待 CI 成功，再重跑发布，不移动标签。Rust 依赖和编译缓存按平台、架构、Debug / Release、工具链及 Cargo 配置隔离，PR 只读取缓存；主分支和发布任务保存缓存。缓存不包含 Apple 钥匙串、描述文件或 API 密钥。共享前端产物只保留一天，按需上传的模拟器与分发安装包保留七天。
+三个发布渠道互不调用，不能通过 PR、分支推送或手动启动分发工作流；`CI` 仍可手动运行验证。标签必须指向已完成主分支 CI 的提交。若标签推送过早，等待 CI 成功后只重跑所需渠道，不移动标签。某套 TestFlight 的凭据、签名或上传失败不会阻塞桌面 GitHub Release，两个 Apple 渠道也互不阻塞。
 
-普通检查无需 Apple 凭据。iOS 使用 macOS 26 runner 与 iOS 26 或更高版本 SDK，并在构建前检查 SDK 版本；XcodeGen 使用固定版本并校验官方二进制的 SHA-256。DMG、Windows 安装包与 iOS IPA 先作为 Actions 产物保存；公开发布前校验这些安装包和三份桌面更新签名，生成统一 `SHA256SUMS.txt` 和 `latest.json`。商店 PKG 只在临时 runner 中生成并上传，不进入公开 Release 或校验清单。桌面更新清单只用于 DMG / Windows 安装渠道，iOS 和 macOS 商店版通过 TestFlight / App Store 更新。
+Rust 缓存按平台、检查/发布模式与工具链隔离；PR 只读取缓存，主分支和发布任务保存缓存。缓存不包含 Apple 钥匙串、描述文件或 API 密钥。CI 前端产物保留一天，分发 IPA 保留七天。完整 Xcode 应用和 macOS ARM64/Universal 打包检查移到 tag 发布阶段；日常 CI 的 iOS 库检查不替代 Swift/UIKit 编译和真机验证。
+
+iOS tag 归档使用 macOS 26 runner 与 iOS 26 或更高版本 SDK，构建前检查 SDK；XcodeGen 使用固定版本并校验官方二进制 SHA-256。商店 PKG 只在临时 runner 中生成并上传，不进入公开 Release 或校验清单。
+
+桌面公开发布前仍要求三个安装包和三份更新签名齐全，并生成 `SHA256SUMS.txt` 与 `latest.json`。iOS 和 macOS 商店版由 TestFlight / App Store 更新，不进入桌面更新清单。
 
 ## 凭据
 
@@ -68,9 +72,9 @@ git push origin v1.0.0
 
 示例中的 `1.0.0` 必须替换为实际版本；公开发布或已被 Apple 接收的版本标签不可转移，公开安装包不覆盖。若标签首次构建失败且尚未产生任何分发，应先停止全部相关任务并核对后台状态，再以精确旧提交校验更新未发布标签；不得让两个提交并发发布同一版本。
 
-4. 跟进 `Release` 流水线。上传成功后不等待 Apple 后续处理状态；需要安装时再查看 App Store Connect。上传成功表示 Apple 已接收，还需处理完成并分发到内部测试组，才能通过 TestFlight 安装。外部测试可能需要 Beta App Review；流水线不会自动提交 App Store 商店审核或公开发布 App。
+4. 分别跟进 `Desktop Release`、`iOS TestFlight` 和 `macOS TestFlight` 三套流水线。上传成功后不等待 Apple 后续处理状态；需要安装时再查看 App Store Connect。上传成功表示 Apple 已接收，还需处理完成并分发到内部测试组，才能通过 TestFlight 安装。外部测试可能需要 Beta App Review；流水线不会自动提交 App Store 商店审核或公开发布 App。
 
-同一发布任务重跑保持 Apple 构建号不变。若 Apple 已接受该构建，重复上传可能被拒绝：先核对后台状态，只重跑尚未成功的任务，不重复上传已完成的 iOS 或 macOS TestFlight 任务。`scripts/release.mjs` 对已公开的 GitHub Release 保持不覆盖行为。
+拆分后的两个 Apple 渠道从 `1000.0.1` 构建号段开始，以各自工作流的 `run_number` 编码为 `4.2.2` 位数字格式，避免新工作流从 1 开始而低于历史构建号。同一任务重跑保持构建号不变。若 Apple 已接受该构建，重复上传可能被拒绝：先核对后台状态，只重跑尚未成功的任务，不重复上传已完成的 iOS 或 macOS TestFlight 任务。`scripts/release.mjs` 对已公开的 GitHub Release 保持不覆盖行为。
 
 ## 参考
 

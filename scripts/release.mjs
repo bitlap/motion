@@ -1,4 +1,4 @@
-// 所有平台构建和 TestFlight 上传成功后，才汇总产物并发布统一 Release。
+// 桌面安装包及更新签名齐全后独立发布，不依赖两套 TestFlight。
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ export function prepareRelease({ tag, repository, directory = 'release', notesDi
   if (!version || !/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) throw new Error('发布标签必须为 vX.Y.Z，且仓库名称必须有效。')
   const installers = [
     `motion-${version}-macos-arm64.dmg`, `motion-${version}-macos-x64.dmg`,
-    `motion-${version}-windows-x64.exe`, `motion-${version}-ios.ipa`,
+    `motion-${version}-windows-x64.exe`,
   ]
   const updates = [`motion-${version}-macos-arm64.app.tar.gz`, `motion-${version}-macos-x64.app.tar.gz`, installers[2]]
   const targets = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64']
@@ -42,7 +42,7 @@ function gh(args, optional = false) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const { RELEASE_TAG: tag, GH_REPO: repository, GITHUB_SHA: commit } = process.env
-  if (!/^[a-f0-9]{40}$/.test(commit ?? '') || process.env.GITHUB_REF_TYPE !== 'tag') throw new Error('统一发布仅支持实际版本标签。')
+  if (!/^[a-f0-9]{40}$/.test(commit ?? '') || process.env.GITHUB_REF_TYPE !== 'tag') throw new Error('桌面发布仅支持实际版本标签。')
   const prepared = prepareRelease({ tag, repository })
   const existing = gh(['api', `repos/${repository}/commits/${tag}`, '--jq', '.sha'])
   if (existing.stdout.trim() !== commit) throw new Error('发布标签与当前构建提交不一致。')
@@ -55,5 +55,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   else gh(['release', 'edit', tag, '--title', `Motion ${prepared.version}`, '--notes-file', prepared.notes])
   gh(['release', 'upload', tag, ...prepared.files.map(file => join('release', file)), '--clobber'])
   gh(['release', 'edit', tag, '--draft=false', '--latest'])
-  console.log(`Motion ${prepared.version} 已统一发布。`)
+  console.log(`Motion ${prepared.version} 桌面安装包已发布。`)
 }

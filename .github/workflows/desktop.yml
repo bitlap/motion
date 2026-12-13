@@ -1,35 +1,30 @@
-name: Desktop CI and Build
+name: Desktop Release
 
 on:
-  workflow_dispatch:
-  workflow_call:
-    inputs:
-      frontend_artifact:
-        description: 同一次 CI 已验证的前端产物，手动或发布构建留空
-        default: ''
-        type: string
-      release_tag:
-        description: 由统一发布流水线传入版本标签
-        required: false
-        default: ''
-        type: string
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
+  actions: read
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || '' }}
+  RELEASE_TAG: ${{ github.ref_name }}
 
 concurrency:
-  group: desktop-${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag || github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.release_tag }}
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  validate:
+    uses: ./.github/workflows/release-validation.yml
+
   build:
+    needs: validate
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ inputs.release_tag != '' && matrix.platform != 'windows-x64' && 60 || 35 }}
-    environment: ${{ inputs.release_tag != '' && matrix.platform != 'windows-x64' && 'macos-release' || 'desktop-ci' }}
+    timeout-minutes: 60
+    environment: ${{ matrix.platform != 'windows-x64' && 'macos-release' || 'desktop-ci' }}
     env:
       RUST_TARGET: ${{ matrix.target || '' }}
       BUNDLE_DIR: ${{ matrix.target && format('native/target/{0}/release/bundle', matrix.target) || 'native/target/release/bundle' }}
@@ -72,38 +67,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: native -> target
-          key: desktop-${{ matrix.platform }}-${{ inputs.release_tag != '' && 'release' || 'debug' }}
+          key: desktop-${{ matrix.platform }}-release
           cache-bin: false
           save-if: ${{ github.event_name != 'pull_request' }}
       - run: npm ci
-        if: inputs.frontend_artifact == '' || matrix.platform == 'macos-x64'
-      - run: npm run test:icloud
-        if: matrix.platform == 'macos-x64' && env.RELEASE_TAG == ''
-      - name: 检查手动构建的前端
-        if: inputs.frontend_artifact == '' && env.RELEASE_TAG == ''
-        run: npm run test:i18n
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.frontend_artifact != ''
-        with:
-          name: ${{ inputs.frontend_artifact }}
-      - name: 构建手动检查所需的前端
-        if: inputs.frontend_artifact == '' && env.RELEASE_TAG == ''
-        run: npm run build
-      - name: Check and test the desktop backend
-        if: env.RELEASE_TAG == ''
-        shell: bash
-        run: |
-          if [[ -n "$RUST_TARGET" ]]; then
-            cargo check --locked --target "$RUST_TARGET" --manifest-path native/Cargo.toml
-          else
-            cargo test --locked --manifest-path native/Cargo.toml
-          fi
       - name: Check the release version
-        if: env.RELEASE_TAG != ''
         shell: bash
         run: node scripts/check-release.mjs desktop
       - name: 配置 Developer ID、iCloud 与 Apple 公证
-        if: env.RELEASE_TAG != '' && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         env:
           MACOS_DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_CERTIFICATE_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -113,7 +85,6 @@ jobs:
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: node scripts/macos-signing.mjs setup
       - name: Build installer
-        if: env.RELEASE_TAG != ''
         shell: bash
         env:
           BUNDLE: ${{ matrix.bundle }}
@@ -148,7 +119,6 @@ jobs:
             npm run desktop -- build --bundles "$BUNDLE" "${args[@]}"
           fi
       - name: Collect installer and signed update
-        if: env.RELEASE_TAG != ''
         shell: bash
         env:
           BUNDLE: ${{ matrix.bundle }}
@@ -175,12 +145,37 @@ jobs:
             cp "${installers[0]}.sig" "$basename.exe.sig"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.RELEASE_TAG != ''
         with:
           name: installer-${{ matrix.platform }}
           path: release/
           if-no-files-found: error
           compression-level: 0
       - name: 清理 macOS 临时签名与公证资料
-        if: always() && env.RELEASE_TAG != '' && runner.os == 'macOS'
+        if: always() && runner.os == 'macOS'
         run: node scripts/macos-signing.mjs cleanup
+
+  publish:
+    name: 发布桌面安装包与更新清单
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: release
+          merge-multiple: true
+      - name: 校验完整产物、生成更新清单并发布
+        run: node scripts/release.mjs
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

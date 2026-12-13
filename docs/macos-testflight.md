@@ -7,7 +7,7 @@ macOS 提供两个原生分发渠道，共用编辑器、资料格式与同步�
 | GitHub DMG | Intel / Apple Silicon 独立安装包；应用内检查更新 | Developer ID、Apple 公证；现有桌面资料路径 |
 | TestFlight / App Store | Universal 包覆盖两种架构；由 Apple 管理更新 | Apple Distribution 或 Mac App Distribution、Mac Installer Distribution、商店描述文件和 App Sandbox |
 
-商店渠道的构建与上传流程已接入，尚未发布安装构建；应用最低运行版本为 macOS 13.3，以 `native/tauri.appstore.conf.json` 为准。上传成功不代表 Apple 已处理完毕，也不自动提交 App Store 审核或发布正式版本。GitHub Release 继续提供 DMG、Windows 安装包和 iOS IPA，商店 `.pkg` 仅作为上传中间产物，不作为普通本机安装包发布。
+商店渠道的构建与上传流程已接入，尚未发布安装构建；应用最低运行版本为 macOS 13.3，以 `native/tauri.appstore.conf.json` 为准。上传成功不代表 Apple 已处理完毕，也不自动提交 App Store 审核或发布正式版本。GitHub Release 提供 DMG 和 Windows 安装包；iOS IPA 保存到 iOS TestFlight 工作流的 Actions 产物，商店 `.pkg` 仅作为上传中间产物，不作为普通本机安装包发布。
 
 ## 本机资料与权限
 
@@ -25,7 +25,7 @@ Apple Distribution 可复用现有证书和私钥；安装包仍需单独的 Mac
 
 ## GitHub Actions
 
-PR 和主分支 CI 运行不带签名的商店 Universal 构建，不读取分发 Secrets。统一推送 `vX.Y.Z` 后，`release.yml` 调用 `macos-testflight.yml`，并与现有桌面和 iOS 发布共同作为 Release 的前置条件。不能通过手动任务或带平台后缀的标签触发上传。
+PR 和主分支 CI 不构建商店 Universal 包，只保留配置与平台隔离测试。推送统一 `vX.Y.Z` 标签后，`macos-testflight.yml` 独立签名、打包并上传；不再由统一发布工作流调用，也不阻塞桌面或 iOS 发布。不能通过手动任务、分支推送或带平台后缀的标签触发上传。
 
 在仅允许版本标签的 `macos-testflight` Environment 配置：
 
@@ -39,7 +39,7 @@ PR 和主分支 CI 运行不带签名的商店 Universal 构建，不读取分�
 
 两个 P12 使用同一导出密码，并应先确认能被 macOS `security import` 读取。iCloud 描述文件可以允许多个环境或通配服务，但应用实际签入的权限只包含 `Production` 和 `CloudDocuments`。
 
-签名前检查描述文件、证书匹配、有效期、iCloud 权限和 macOS 平台记录。构建后校验签名、权限、版本、构建号和双架构，使用 Mac Installer Distribution 生成 `.pkg`，再上传 ASC。营销版本读取统一版本，构建号使用 Release 流水线的 `github.run_number`，不同平台构建号独立。重跑同一标签不会改号，若 Apple 已接收构建，不应重复上传。
+签名前检查描述文件、证书匹配、有效期、iCloud 权限和 macOS 平台记录。构建后校验签名、权限、版本、构建号和双架构，使用 Mac Installer Distribution 生成 `.pkg`，再上传 ASC。营销版本读取统一版本，构建号使用独立 macOS TestFlight 工作流的计数器，从 `1000.0.1` 号段开始，生成规则见[发布说明](releases.md)。不同平台独立计数，重跑同一次任务不会改号，若 Apple 已接收构建，不应重复上传。
 
 上传受理后立即结束，不等待 Apple 处理或 TestFlight 可用状态。签名和上传失败会停止该次发布，临时钥匙串、API 私钥和签名配置始终清理。不要将私钥、P12、描述文件或完整工具响应作为公共 artifact 上传。
 
@@ -55,6 +55,8 @@ node --test scripts/macos-store-config.test.mjs scripts/mobile-platform.test.mjs
 npm run desktop -- build --debug --no-sign --target universal-apple-darwin --config native/tauri.appstore.conf.json -- --no-default-features --locked
 ```
 
-`MOTION_DEV_PROFILE_DIR` 不适用于商店构建；即使使用 `--no-sign`，也不要将其当作普通桌面调试构建或沙盒验证。无签名 CI 不验证系统沙盒授权或 Apple 接收状态，正式签名验证和 TestFlight 安装验证仍应分别进行。
+`MOTION_DEV_PROFILE_DIR` 不适用于商店构建；即使使用 `--no-sign`，也不要将其当作普通桌面调试构建或沙盒验证。
+
+Universal 构建需要安装 `aarch64-apple-darwin` 和 `x86_64-apple-darwin` 两个 Rust 目标。普通 CI 不编译完整商店应用；Universal 编译与签名验证在 tag 发布中执行，TestFlight 安装验证仍需单独完成。
 
 参考：[Tauri App Store 分发](https://v2.tauri.app/distribute/app-store/)、[Apple 证书类型](https://developer.apple.com/help/account/certificates/certificates-overview/)、[App Sandbox 文件访问](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)。

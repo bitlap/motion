@@ -1,0 +1,69 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { parse } from 'yaml'
+
+const workflows = Object.fromEntries(readdirSync('.github/workflows').filter(file => file.endsWith('.yml'))
+  .map(file => [file, parse(readFileSync(`.github/workflows/${file}`, 'utf8'))]))
+const releases = ['desktop.yml', 'ios-testflight.yml', 'macos-testflight.yml']
+
+test('三个发布渠道独立且只接受 v* tag，不允许 PR、分支、手动或其他工作流启动', () => {
+  for (const file of releases) {
+    const workflow = workflows[file]
+    assert.deepEqual(workflow.on, { push: { tags: ['v*'] } }, file)
+    assert.equal(workflow.concurrency['cancel-in-progress'], false, file)
+    assert.equal(workflow.jobs.validate.uses, './.github/workflows/release-validation.yml', file)
+    assert.ok(!JSON.stringify(workflow).includes('inputs.release_tag'), file)
+    for (const job of Object.values(workflow.jobs)) {
+      assert.ok(!releases.some(release => job.uses?.endsWith(`/${release}`)), file)
+    }
+  }
+})
+
+test('普通 CI 不调用发布渠道、不构建安装包或商店 Universal，纯前端由范围判断跳过原生检查', () => {
+  const ci = workflows['ci.yml']
+  assert.deepEqual(Object.keys(ci.on).sort(), ['pull_request', 'push', 'workflow_dispatch'])
+  assert.deepEqual(ci.on.push, { branches: ['master'] })
+  assert.ok(!ci.jobs['macos-testflight'])
+  for (const [name, job] of Object.entries(ci.jobs)) {
+    assert.ok(!job.uses, name)
+    const text = JSON.stringify(job)
+    assert.doesNotMatch(text, /universal-apple-darwin|ios:archive|ios:build|desktop -- build|secrets\./, name)
+  }
+  assert.match(JSON.stringify(ci.jobs.ios), /cargo check --locked --lib --target aarch64-apple-ios/)
+  assert.equal(ci.jobs.desktop.strategy.matrix.include.length, 2)
+  for (const platform of ['desktop', 'ios']) assert.equal(ci.jobs[platform].if, `needs.changes.outputs.${platform} == 'true'`)
+})
+
+test('桌面 Release 只汇总本工作流的桌面包，不等待 TestFlight 或 IPA', () => {
+  const publish = workflows['desktop.yml'].jobs.publish
+  assert.equal(publish.needs, 'build')
+  assert.doesNotMatch(JSON.stringify(publish), /ios-distribution|run-id|TestFlight/)
+  assert.deepEqual(workflows['release-validation.yml'].on, { workflow_call: null })
+  assert.ok(!workflows['release.yml'] && !workflows['ios.yml'])
+})
+
+test('工作流的本地复用引用与 job 依赖均有效', () => {
+  for (const [file, workflow] of Object.entries(workflows)) {
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      for (const dependency of job.needs ? [job.needs].flat() : []) assert.ok(workflow.jobs[dependency], `${file}/${name}: ${dependency}`)
+      if (job.uses?.startsWith('./.github/workflows/')) {
+        const called = workflows[job.uses.split('/').at(-1)]
+        assert.ok(called?.on && 'workflow_call' in called.on, `${file}/${name}: ${job.uses}`)
+      }
+    }
+  }
+})
+
+
+test('Apple 渠道在签名前写入迁移后的稳定构建号，发布凭据始终清理', () => {
+  for (const [file, name] of [['ios-testflight.yml', 'release'], ['macos-testflight.yml', 'build']]) {
+    const job = workflows[file].jobs[name]
+    assert.equal(job.needs, 'validate')
+    const numbering = job.steps.findIndex(step => step.run === 'node scripts/apple-build-number.mjs >> "$GITHUB_ENV"')
+    const signing = job.steps.findIndex(step => step.run?.includes(' setup'))
+    assert.ok(numbering >= 0 && signing > numbering, file)
+    assert.ok(job.steps.some(step => step.if === 'always()' && step.run?.endsWith(' cleanup')), file)
+    assert.doesNotMatch(JSON.stringify(job.env ?? {}), /MOTION_BUILD_NUMBER/)
+  }
+})
