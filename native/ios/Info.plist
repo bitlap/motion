@@ -35,7 +35,7 @@
 		<key>iCloud.org.bitlap.motion</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
-			<false/>
+			<true/>
 			<key>NSUbiquitousContainerName</key>
 			<string>Motion</string>
 			<key>NSUbiquitousContainerSupportedFolderLevels</key>
