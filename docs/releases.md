@@ -15,7 +15,7 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号，以单个 `vX.Y.Z` 标签发�
 
 ## 持续集成与发布流程
 
-- `ci.yml`：普通 PR、`master` 推送与手动检查的统一入口。文档修改只判断范围；桌面或 iOS 专属修改只编译对应平台；共享和未知路径默认检查双方。共享前端在 Linux 上执行平台测试、类型检查和国际化检查，并生成桌面与 iOS 产物供原生任务复用。
+- `ci.yml`：普通 PR、`master` 推送与手动检查的统一入口。已识别的纯文档改动只判断范围；桌面或 iOS 专属修改只编译对应平台；共享和未知路径默认检查双方。共享前端在 Linux 上执行平台测试、类型检查和国际化检查，并生成桌面与 iOS 产物供普通桌面及 iOS 原生任务复用；商店任务单独生成对应渠道的前端。
 - `desktop.yml`：由 CI 调用检查 macOS ARM64、macOS x64 和 Windows x64 后端，也支持独立手动检查；统一发布时生成三个桌面安装包及更新签名。Windows 不加载 iCloud 测试或实现。
 - `ios.yml`：普通检查编译模拟器应用及 ARM64 后端，并保留 macOS 上的 iCloud 检查。默认不打包、上传模拟器应用；需要下载时，在 `CI` 或 iOS 手动运行中启用上传选项。
 - `macos-testflight.yml`：PR 和主分支 CI 构建无签名商店 Universal 应用；统一标签发布时使用独立环境签名、生成 PKG 并上传 macOS TestFlight，不等待后续处理。
@@ -23,7 +23,7 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号，以单个 `vX.Y.Z` 标签发�
 
 标签必须指向已完成主分支 CI 的提交，发布流水线会检查同一提交是否存在成功的 `master` CI 记录。若标签推送过早，先等待 CI 成功，再重跑发布，不移动标签。Rust 依赖和编译缓存按平台、架构、Debug / Release、工具链及 Cargo 配置隔离，PR 只读取缓存；主分支和发布任务保存缓存。缓存不包含 Apple 钥匙串、描述文件或 API 密钥。共享前端产物只保留一天，按需上传的模拟器与分发安装包保留七天。
 
-普通检查无需 Apple 凭据。iOS 使用 macOS 26 runner 与 iOS 26 或更高版本 SDK，并在构建前检查 SDK 版本；XcodeGen 使用固定版本并校验官方二进制的 SHA-256。安装包先作为 Actions 产物保存；公开发布前校验所有安装包和三份桌面更新签名，生成统一 `SHA256SUMS.txt` 和 `latest.json`。桌面更新清单仅包含 macOS 与 Windows，iOS 和 macOS 商店版通过 TestFlight / App Store 更新。
+普通检查无需 Apple 凭据。iOS 使用 macOS 26 runner 与 iOS 26 或更高版本 SDK，并在构建前检查 SDK 版本；XcodeGen 使用固定版本并校验官方二进制的 SHA-256。DMG、Windows 安装包与 iOS IPA 先作为 Actions 产物保存；公开发布前校验这些安装包和三份桌面更新签名，生成统一 `SHA256SUMS.txt` 和 `latest.json`。商店 PKG 只在临时 runner 中生成并上传，不进入公开 Release 或校验清单。桌面更新清单只用于 DMG / Windows 安装渠道，iOS 和 macOS 商店版通过 TestFlight / App Store 更新。
 
 ## 凭据
 

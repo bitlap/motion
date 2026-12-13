@@ -21,7 +21,9 @@ cargo test --locked --manifest-path native/Cargo.toml
 cargo fmt --manifest-path native/Cargo.toml -- --check
 ```
 
-`npm run build` 先检查平台能力，再执行类型检查与打包；macOS 还运行 iCloud 检查，其他平台不加载 iCloud 检查。Windows 不编译或注册 iCloud 后端命令。
+`npm run build` 在类型检查与打包前执行移动能力、空间与删除恢复、表格及弹窗布局检查；macOS 额外运行 iCloud 检查，其他平台跳过 iCloud 检查。Windows 不编译或注册 iCloud 后端命令。`npm run build:ios` 使用同一组构建前检查，`npm run build:macos-store` 只执行类型检查与商店前端打包，商店 CI 另行运行平台、签名配置及国际化检查。
+
+国际化与富文本编辑的独立检查分别为 `npm run test:i18n` 和 `npm run test:editor`。弹窗布局检查依赖 Chromium；未找到浏览器时会跳过，构建通过不等于布局检查已经执行。具体环境和检查范围见 [iOS 验证](ios.md#验证)。
 
 macOS 调试应用可用 `npm run desktop -- build --debug --bundles app` 构建，产物位于 `native/target/debug/bundle/macos/Motion.app`。默认开发及 CI 临时签名不具备 iCloud 权限。
 
@@ -81,7 +83,7 @@ npm run desktop:icloud -- --debug --bundles app
 
 新开发机器需先导入对应签名证书及私钥到钥匙串，并从 Apple Developer 后台下载与应用匹配的描述文件，放到 `native/.signing/Motion.provisionprofile`。若使用其他开发团队，应同时修改 Bundle ID、容器 ID、签名身份以及 `Entitlements.icloud.plist` 中的团队和应用标识，并重新生成匹配的描述文件。
 
-默认开发构建不具备 iCloud 权限。正式发布 CI 会从 Secrets 加载 Developer ID、匹配的描述文件与团队 API 密钥，生成权限并完成 Apple 公证；不使用普通 Apple 账户密码，具体配置见[发布说明](releases.md#macos-签名与公证)。上线前需要用两台登录同一 Apple 账户的 Mac 验证上传、下载、离线恢复、账户退出及冲突保留。
+默认开发构建不具备 iCloud 权限。DMG 正式发布 CI 会从 Secrets 加载 Developer ID、匹配的描述文件与团队 API 密钥，生成权限并完成 Apple 公证；macOS 商店渠道使用独立的商店签名与沙盒配置。不使用普通 Apple 账户密码，具体配置见[签名与公证](releases.md#macos-签名与公证)及[商店渠道](macos-testflight.md)。上线前需要用登录同一 Apple 账户的设备验证上传、下载、离线恢复、账户退出及冲突保留；跨平台支持范围见[云同步](sync.md)。
 
 ## 维护
 
@@ -91,7 +93,7 @@ npm run desktop:icloud -- --debug --bundles app
 
 ### 同步删除的维护约定
 
-- `shared/sync/deletions.ts` 负责内容指纹及删除标记的合并与校验；`recover-deleted-space.ts` 负责文档恢复、引用重映射和幂等插入，平台代码不重复实现。
+- `frontend/src/shared/sync/deletions.ts` 负责内容指纹及删除标记的合并与校验；同目录的 `recover-deleted-space.ts` 负责文档恢复、引用重映射和幂等插入，平台代码不重复实现。
 - 空间删除标记与目录一起提交；文档永久删除标记与工作区快照一起提交。不要先删资料再单独写标记。
 - 删除标记长期保留。协议 v2 让旧客户端拒绝同步，不能通过忽略未知字段来兼容删除语义。
 - 涉及删除的修改须验证离线设备、新设备、缺失基线、并发编辑、恢复保存失败及上传失败重试；默认空间始终不可删除。

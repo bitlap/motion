@@ -12,10 +12,20 @@
 | [云同步](sync.md) | iCloud、COS / S3 配置、删除传播、文档冲突、升级与失败重试 |
 | [开发与架构](development.md) | 环境配置、共享与平台代码、后端约束及桌面 iCloud 签名 |
 | [iOS 开发](ios.md) | 原生能力、小屏适配、构建与真机验证 |
-| [README 与商店展示图](app-store-screenshots.md) | 真实截图、价值说明、中英文素材与生成步骤 |
+| [macOS TestFlight 与商店沙盒](macos-testflight.md) | Universal 构建、目录授权、分发签名与标签上传 |
+| [README 与商店展示图](app-store-screenshots.md) | 截图来源、尺寸、文案、生成步骤与上架前需补齐的素材 |
 | [统一发布](releases.md) | 所有平台共用版本和标签，分平台构建、签名及分发 |
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
-带日期的验证记录单独保存：[iOS，2026-12-12](validation/ios-2026-12-12.md)。
+仓库中的版本说明：[1.0.3](releases/1.0.3.md) · [1.0.2](releases/1.0.2.md) · [1.0.1](releases/1.0.1.md) · [1.0.0](releases/1.0.0.md)。安装包及已发布版本以 [GitHub Releases](https://github.com/bitlap/motion/releases) 为准。
 
-- [macOS TestFlight 与商店沙盒](macos-testflight.md)
+## 历史验证记录
+
+以下记录只描述当时的检查范围和结果，不代表当前版本已完成相同检查，也不替代真机或多设备同步验收。
+
+| 记录 | 内容 |
+| --- | --- |
+| [iOS，2026-12-12](validation/ios-2026-12-12.md) | 模拟器构建、原生 UI 检查与未覆盖项 |
+| [界面检查，2026-12-12](validation/ui-2026-12-12.md) | 1.0.1 发布候选的主题、示例和小屏布局 |
+| [移动端交互，2026-12-12](validation/mobile-interactions-2026-12-12.md) | 1.0.2 发布候选的菜单、滚动与移动操作入口 |
+| [桌面与移动界面巡检，2026-12-12](validation/ui-audit-2026-12-12.md) | 1.0.2 发布候选的逐页交互、弹窗及验证边界 |
