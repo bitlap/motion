@@ -39,21 +39,21 @@ macOS DMG installers use Developer ID signing and Apple notarization, including 
 
 ## Screenshots
 
-**Desktop · light theme**
+Real interfaces paired with benefit-focused headlines, following the iAssets presentation style. The README and App Store Connect share [the same PNG assets](./docs/images/app-store/manifest.json), with three images each for iOS and Mac. English headlines accompany Chinese demo interfaces.
 
-Desktop layout captured from the browser preview with demo data. See the [screenshot manifest](./docs/images/desktop/manifest.json) for the source and dimensions.
+**Mac**
 
-| Document editor | Database board | Whiteboard |
+| Turn ideas into knowledge | Move projects forward | Make your thinking visible |
 | --- | --- | --- |
-| [<img src="./docs/images/desktop/desktop-document.jpg" width="280" alt="Document editor">](./docs/images/desktop/desktop-document.jpg) | [<img src="./docs/images/desktop/desktop-database.jpg" width="280" alt="Database board">](./docs/images/desktop/desktop-database.jpg) | [<img src="./docs/images/desktop/desktop-whiteboard.jpg" width="280" alt="Whiteboard">](./docs/images/desktop/desktop-whiteboard.jpg) |
+| [<img src="./docs/images/app-store/macos/en-US/01-document.png" width="280" alt="Turn ideas into knowledge">](./docs/images/app-store/macos/en-US/01-document.png) | [<img src="./docs/images/app-store/macos/en-US/02-database.png" width="280" alt="Move projects forward">](./docs/images/app-store/macos/en-US/02-database.png) | [<img src="./docs/images/app-store/macos/en-US/03-whiteboard.png" width="280" alt="Make your thinking visible">](./docs/images/app-store/macos/en-US/03-whiteboard.png) |
 
-**Mobile · iOS · light theme**
+**iOS · iPhone**
 
-Real iPhone simulator screenshots with demo data. The [screenshot manifest](./docs/images/ios/manifest.json) records the capture date and original dimensions.
-
-| Document editor | Database board | Whiteboard |
+| Turn ideas into knowledge | Move projects forward | Make your thinking visible |
 | --- | --- | --- |
-| [<img src="./docs/images/ios/iphone-document.png" width="220" alt="iOS document editor">](./docs/images/ios/iphone-document.png) | [<img src="./docs/images/ios/iphone-database.png" width="220" alt="iOS database board">](./docs/images/ios/iphone-database.png) | [<img src="./docs/images/ios/iphone-whiteboard.png" width="220" alt="iOS whiteboard">](./docs/images/ios/iphone-whiteboard.png) |
+| [<img src="./docs/images/app-store/ios/en-US/01-document.png" width="220" alt="Turn ideas into knowledge">](./docs/images/app-store/ios/en-US/01-document.png) | [<img src="./docs/images/app-store/ios/en-US/02-database.png" width="220" alt="Move projects forward">](./docs/images/app-store/ios/en-US/02-database.png) | [<img src="./docs/images/app-store/ios/en-US/03-whiteboard.png" width="220" alt="Make your thinking visible">](./docs/images/app-store/ios/en-US/03-whiteboard.png) |
+
+Mac images use the shared frontend in a desktop browser layout; iOS images come from a real iPhone simulator. Both use demo data. Original captures are preserved; see [asset generation](./docs/app-store-screenshots.md).
 
 ## Quick start
 

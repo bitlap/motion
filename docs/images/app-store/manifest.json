@@ -1,0 +1,498 @@
+{
+  "reference": "iAssets/scripts/app_store/screenshot.html",
+  "content": "真实截图配价值说明；原图不重绘、不裁切。英文展示图沿用中文界面，并使用英文价值说明。",
+  "files": [
+    {
+      "file": "ios/zh-Hans/01-document.png",
+      "platform": "ios",
+      "language": "zh-Hans",
+      "scene": "document",
+      "width": 1206,
+      "height": 2622,
+      "source": "docs/images/ios/iphone-document.png",
+      "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集",
+      "title": [
+        "让零散想法",
+        "成为有序知识"
+      ],
+      "caption": "笔记、待办与代码，在一页里整理",
+      "bounds": {
+        "h1": {
+          "x": 84.40625,
+          "y": 186.921875,
+          "right": 1121.59375,
+          "bottom": 411.109375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".caption": {
+          "x": 84.40625,
+          "y": 432.8125,
+          "right": 1121.59375,
+          "bottom": 484.375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".screen": {
+          "x": 173.6640625,
+          "y": 655.5,
+          "right": 1032.3359375,
+          "bottom": 2522.375,
+          "width": 858.671875,
+          "scrollWidth": 859
+        }
+      }
+    },
+    {
+      "file": "ios/zh-Hans/02-database.png",
+      "platform": "ios",
+      "language": "zh-Hans",
+      "scene": "database",
+      "width": 1206,
+      "height": 2622,
+      "source": "docs/images/ios/iphone-database.png",
+      "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集",
+      "title": [
+        "看清每一步",
+        "推动项目进展"
+      ],
+      "caption": "表格、看板、日历，按你的方式管理",
+      "bounds": {
+        "h1": {
+          "x": 84.40625,
+          "y": 186.921875,
+          "right": 1121.59375,
+          "bottom": 411.109375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".caption": {
+          "x": 84.40625,
+          "y": 432.8125,
+          "right": 1121.59375,
+          "bottom": 484.375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".screen": {
+          "x": 173.6640625,
+          "y": 655.5,
+          "right": 1032.3359375,
+          "bottom": 2522.375,
+          "width": 858.671875,
+          "scrollWidth": 859
+        }
+      }
+    },
+    {
+      "file": "ios/zh-Hans/03-whiteboard.png",
+      "platform": "ios",
+      "language": "zh-Hans",
+      "scene": "whiteboard",
+      "width": 1206,
+      "height": 2622,
+      "source": "docs/images/ios/iphone-whiteboard.png",
+      "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集",
+      "title": [
+        "把思路画出来",
+        "让行动更清晰"
+      ],
+      "caption": "用便签、图形与连线，梳理想法之间的关系",
+      "bounds": {
+        "h1": {
+          "x": 84.40625,
+          "y": 186.921875,
+          "right": 1121.59375,
+          "bottom": 411.109375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".caption": {
+          "x": 84.40625,
+          "y": 432.8125,
+          "right": 1121.59375,
+          "bottom": 484.375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".screen": {
+          "x": 173.6640625,
+          "y": 655.5,
+          "right": 1032.3359375,
+          "bottom": 2522.375,
+          "width": 858.671875,
+          "scrollWidth": 859
+        }
+      }
+    },
+    {
+      "file": "ios/en-US/01-document.png",
+      "platform": "ios",
+      "language": "en-US",
+      "scene": "document",
+      "width": 1206,
+      "height": 2622,
+      "source": "docs/images/ios/iphone-document.png",
+      "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集",
+      "title": [
+        "Turn your ideas",
+        "into knowledge"
+      ],
+      "caption": "Notes, tasks and code, together on one page",
+      "bounds": {
+        "h1": {
+          "x": 84.40625,
+          "y": 186.921875,
+          "right": 1121.59375,
+          "bottom": 411.109375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".caption": {
+          "x": 84.40625,
+          "y": 432.8125,
+          "right": 1121.59375,
+          "bottom": 484.375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".screen": {
+          "x": 173.6640625,
+          "y": 655.5,
+          "right": 1032.3359375,
+          "bottom": 2522.375,
+          "width": 858.671875,
+          "scrollWidth": 859
+        }
+      }
+    },
+    {
+      "file": "ios/en-US/02-database.png",
+      "platform": "ios",
+      "language": "en-US",
+      "scene": "database",
+      "width": 1206,
+      "height": 2622,
+      "source": "docs/images/ios/iphone-database.png",
+      "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集",
+      "title": [
+        "See every step.",
+        "Move work forward."
+      ],
+      "caption": "Tables, boards and calendars for your projects",
+      "bounds": {
+        "h1": {
+          "x": 84.40625,
+          "y": 186.921875,
+          "right": 1121.59375,
+          "bottom": 411.109375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".caption": {
+          "x": 84.40625,
+          "y": 432.8125,
+          "right": 1121.59375,
+          "bottom": 484.375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".screen": {
+          "x": 173.6640625,
+          "y": 655.5,
+          "right": 1032.3359375,
+          "bottom": 2522.375,
+          "width": 858.671875,
+          "scrollWidth": 859
+        }
+      }
+    },
+    {
+      "file": "ios/en-US/03-whiteboard.png",
+      "platform": "ios",
+      "language": "en-US",
+      "scene": "whiteboard",
+      "width": 1206,
+      "height": 2622,
+      "source": "docs/images/ios/iphone-whiteboard.png",
+      "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集",
+      "title": [
+        "Map your ideas.",
+        "Find your next step."
+      ],
+      "caption": "Connect notes and shapes to make thinking visible",
+      "bounds": {
+        "h1": {
+          "x": 84.40625,
+          "y": 186.921875,
+          "right": 1121.59375,
+          "bottom": 411.109375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".caption": {
+          "x": 84.40625,
+          "y": 432.8125,
+          "right": 1121.59375,
+          "bottom": 484.375,
+          "width": 1037.1875,
+          "scrollWidth": 1037
+        },
+        ".screen": {
+          "x": 173.6640625,
+          "y": 655.5,
+          "right": 1032.3359375,
+          "bottom": 2522.375,
+          "width": 858.671875,
+          "scrollWidth": 859
+        }
+      }
+    },
+    {
+      "file": "macos/zh-Hans/01-document.png",
+      "platform": "macos",
+      "language": "zh-Hans",
+      "scene": "document",
+      "width": 2560,
+      "height": 1600,
+      "source": "docs/images/desktop/desktop-document.jpg",
+      "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集",
+      "title": [
+        "让零散想法",
+        "成为有序知识"
+      ],
+      "caption": "笔记、待办与代码，在一页里整理",
+      "bounds": {
+        "h1": {
+          "x": 179.1875,
+          "y": 176.625,
+          "right": 2380.8125,
+          "bottom": 294.171875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".caption": {
+          "x": 179.1875,
+          "y": 312.078125,
+          "right": 2380.8125,
+          "bottom": 375.421875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".screen": {
+          "x": 298.671875,
+          "y": 432,
+          "right": 2261.328125,
+          "bottom": 1536,
+          "width": 1962.65625,
+          "scrollWidth": 1963
+        }
+      }
+    },
+    {
+      "file": "macos/zh-Hans/02-database.png",
+      "platform": "macos",
+      "language": "zh-Hans",
+      "scene": "database",
+      "width": 2560,
+      "height": 1600,
+      "source": "docs/images/desktop/desktop-database.jpg",
+      "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集",
+      "title": [
+        "看清每一步",
+        "推动项目进展"
+      ],
+      "caption": "表格、看板、日历，按你的方式管理",
+      "bounds": {
+        "h1": {
+          "x": 179.1875,
+          "y": 176.625,
+          "right": 2380.8125,
+          "bottom": 294.171875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".caption": {
+          "x": 179.1875,
+          "y": 312.078125,
+          "right": 2380.8125,
+          "bottom": 375.421875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".screen": {
+          "x": 298.671875,
+          "y": 432,
+          "right": 2261.328125,
+          "bottom": 1536,
+          "width": 1962.65625,
+          "scrollWidth": 1963
+        }
+      }
+    },
+    {
+      "file": "macos/zh-Hans/03-whiteboard.png",
+      "platform": "macos",
+      "language": "zh-Hans",
+      "scene": "whiteboard",
+      "width": 2560,
+      "height": 1600,
+      "source": "docs/images/desktop/desktop-whiteboard.jpg",
+      "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集",
+      "title": [
+        "把思路画出来",
+        "让行动更清晰"
+      ],
+      "caption": "用便签、图形与连线，梳理想法之间的关系",
+      "bounds": {
+        "h1": {
+          "x": 179.1875,
+          "y": 176.625,
+          "right": 2380.8125,
+          "bottom": 294.171875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".caption": {
+          "x": 179.1875,
+          "y": 312.078125,
+          "right": 2380.8125,
+          "bottom": 375.421875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".screen": {
+          "x": 298.671875,
+          "y": 432,
+          "right": 2261.328125,
+          "bottom": 1536,
+          "width": 1962.65625,
+          "scrollWidth": 1963
+        }
+      }
+    },
+    {
+      "file": "macos/en-US/01-document.png",
+      "platform": "macos",
+      "language": "en-US",
+      "scene": "document",
+      "width": 2560,
+      "height": 1600,
+      "source": "docs/images/desktop/desktop-document.jpg",
+      "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集",
+      "title": [
+        "Turn your ideas",
+        "into knowledge"
+      ],
+      "caption": "Notes, tasks and code, together on one page",
+      "bounds": {
+        "h1": {
+          "x": 179.1875,
+          "y": 176.625,
+          "right": 2380.8125,
+          "bottom": 294.171875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".caption": {
+          "x": 179.1875,
+          "y": 312.078125,
+          "right": 2380.8125,
+          "bottom": 375.421875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".screen": {
+          "x": 298.671875,
+          "y": 432,
+          "right": 2261.328125,
+          "bottom": 1536,
+          "width": 1962.65625,
+          "scrollWidth": 1963
+        }
+      }
+    },
+    {
+      "file": "macos/en-US/02-database.png",
+      "platform": "macos",
+      "language": "en-US",
+      "scene": "database",
+      "width": 2560,
+      "height": 1600,
+      "source": "docs/images/desktop/desktop-database.jpg",
+      "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集",
+      "title": [
+        "See every step.",
+        "Move work forward."
+      ],
+      "caption": "Tables, boards and calendars for your projects",
+      "bounds": {
+        "h1": {
+          "x": 179.1875,
+          "y": 176.625,
+          "right": 2380.8125,
+          "bottom": 294.171875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".caption": {
+          "x": 179.1875,
+          "y": 312.078125,
+          "right": 2380.8125,
+          "bottom": 375.421875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".screen": {
+          "x": 298.671875,
+          "y": 432,
+          "right": 2261.328125,
+          "bottom": 1536,
+          "width": 1962.65625,
+          "scrollWidth": 1963
+        }
+      }
+    },
+    {
+      "file": "macos/en-US/03-whiteboard.png",
+      "platform": "macos",
+      "language": "en-US",
+      "scene": "whiteboard",
+      "width": 2560,
+      "height": 1600,
+      "source": "docs/images/desktop/desktop-whiteboard.jpg",
+      "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集",
+      "title": [
+        "Map your ideas.",
+        "Find your next step."
+      ],
+      "caption": "Connect notes and shapes to make thinking visible",
+      "bounds": {
+        "h1": {
+          "x": 179.1875,
+          "y": 176.625,
+          "right": 2380.8125,
+          "bottom": 294.171875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".caption": {
+          "x": 179.1875,
+          "y": 312.078125,
+          "right": 2380.8125,
+          "bottom": 375.421875,
+          "width": 2201.625,
+          "scrollWidth": 2202
+        },
+        ".screen": {
+          "x": 298.671875,
+          "y": 432,
+          "right": 2261.328125,
+          "bottom": 1536,
+          "width": 1962.65625,
+          "scrollWidth": 1963
+        }
+      }
+    }
+  ]
+}

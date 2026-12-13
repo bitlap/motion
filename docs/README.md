@@ -12,6 +12,7 @@
 | [云同步](sync.md) | iCloud、COS / S3 配置、删除传播、文档冲突、升级与失败重试 |
 | [开发与架构](development.md) | 环境配置、共享与平台代码、后端约束及桌面 iCloud 签名 |
 | [iOS 开发](ios.md) | 原生能力、小屏适配、构建与真机验证 |
+| [README 与商店展示图](app-store-screenshots.md) | 真实截图、价值说明、中英文素材与生成步骤 |
 | [统一发布](releases.md) | 所有平台共用版本和标签，分平台构建、签名及分发 |
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
