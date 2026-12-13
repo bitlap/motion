@@ -79,10 +79,8 @@ test('XLSX 导入按清单顺序建立普通表格，保留单元格值并识别
     await writeFile(html, '<meta charset="utf-8"><pre id="result"></pre><script src="check.js"></script>')
     const flags = ['--headless=new', '--no-first-run', '--disable-extensions',
       '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', '--virtual-time-budget=20000', pathToFileURL(html).href]
-    // A translated Node process otherwise starts the Intel Chrome slice on Apple Silicon.
-    const mac = process.platform === 'darwin'
-    const { stdout } = await promisify(execFile)(mac ? '/usr/bin/arch' : chrome,
-      mac ? ['-arm64', '-x86_64', chrome, ...flags] : flags, { timeout: 60000, maxBuffer: 2 * 1024 * 1024 })
+    // 直接启动浏览器，让系统选择兼容架构；Intel Mac 不支持强制 arm64。
+    const { stdout } = await promisify(execFile)(chrome, flags, { timeout: 60000, maxBuffer: 2 * 1024 * 1024 })
     const match = stdout.match(/<pre id="result">([A-Za-z0-9+/=]+)<\/pre>/)
     assert.ok(match, 'Chromium did not finish the import')
     const results = JSON.parse(Buffer.from(match[1], 'base64').toString())

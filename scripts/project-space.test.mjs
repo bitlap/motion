@@ -24,7 +24,7 @@ function fixture({ id = 'conflict-default-copy', race = false } = {}) {
   ] })
   let deletes = 0
   const module = { exports: {} }
-  runInNewContext(outputFiles[0].text, { module, exports: module.exports, navigator: { platform: 'iPhone', languages: ['zh-CN'] },
+  runInNewContext(outputFiles[0].text, { module, exports: module.exports, TextEncoder, navigator: { platform: 'iPhone', languages: ['zh-CN'] },
     nativeInvoke: async (command, args) => {
       if (command === 'load_spaces') return catalog
       if (command === 'load_workspace') return saved
@@ -49,7 +49,9 @@ test('带工作台、内容、附件和回收站的冲突空间可整体删除�
   assert.equal(state.saved, null)
   assert.equal(state.catalog.activeId, 'default')
   assert.deepEqual(state.catalog.spaces.map(space => space.id), ['default'])
-  assert.deepEqual(state.catalog.removedSpaceIds, ['conflict-sync'])
+  assert.equal(state.catalog.removedSpaceIds, undefined)
+  assert.equal(state.catalog.spaceDeletions['conflict-sync'].space.name, '默认空间（同步冲突）')
+  assert.deepEqual(Object.keys(state.catalog.spaceDeletions['conflict-sync'].pages), ['home', 'trashed'])
   assert.equal(state.deletes, 1)
 })
 

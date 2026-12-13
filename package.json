@@ -16,7 +16,7 @@
     "ios:dev": "node scripts/ios.mjs run",
     "ios:build": "node scripts/ios.mjs build",
     "test:mobile": "node --test scripts/mobile-platform.test.mjs",
-    "test:spaces": "node --test scripts/project-space.test.mjs scripts/sync-documents.test.mjs scripts/restore-pages.test.mjs",
+    "test:spaces": "node --test scripts/project-space.test.mjs scripts/deletion-snapshot.test.mjs scripts/sync-documents.test.mjs scripts/restore-pages.test.mjs",
     "test:editor": "node --test scripts/clipboard-rich-text.test.mjs scripts/document-range.test.mjs scripts/document-section.test.mjs",
     "test:tables": "node --test scripts/sheet-csv.test.mjs scripts/sheet-formatting.test.mjs scripts/table-range.test.mjs",
     "test:xlsx": "node --test scripts/xlsx-import.test.mjs",

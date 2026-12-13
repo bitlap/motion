@@ -276,6 +276,7 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
         <button type="button" className="primary" disabled={pending || cloud.busy}
           onClick={() => void cloud.run('resolve')}>{t('保留两份并继续')}</button>
       </SettingRow>}
+      {!!cloud.result?.recovered?.length && <p className="settings-feedback" role="status">{t('已将已删除空间的并发编辑保留到默认空间的「恢复的文档」中。')}</p>}
       {cloud.error && <p className="settings-feedback form-error" role="alert">{t(cloud.error)}</p>}
       {errors.length > 0 && <p className="settings-feedback form-error" role="alert">{errors.map(error => t(error)).join('; ')}</p>}
     </div>}

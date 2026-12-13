@@ -1,16 +1,10 @@
+import { canonical, mergeDeletionPages, pageFingerprint } from './deletions'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Block, Page, PageVersion, Workspace } from '../data/model'
 import { remapBlockPageLinks } from '../data/page-links'
 
 // 对象键顺序、保存时间和修订计数不代表正文冲突；历史版本单独合并。
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-  if (value && typeof value === 'object') return `{${Object.entries(value).filter(([, item]) => item !== undefined)
-    .sort(([a], [b]) => compare(a, b)).map(([name, item]) => `${JSON.stringify(name)}:${canonical(item)}`).join(',')}}`
-  return JSON.stringify(value) ?? 'null'
-}
 
 function content(page: Page | undefined) {
   if (!page) return 'missing'
@@ -36,6 +30,7 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { w
   if (!branches.length) throw new Error('没有可合并的文档版本')
   const indexes = branches.map(workspace => new Map(workspace.pages.map(page => [page.id, page])))
   const base = new Map(baseline?.pages.map(page => [page.id, page]))
+  const purgedPages = mergeDeletionPages(...branches.map(workspace => workspace.purgedPages), baseline?.purgedPages)
   const ids = new Set([...indexes.flatMap(index => [...index.keys()]), ...base.keys()])
   const selections = new Map<string, Selection>()
   const mappings = branches.map(() => new Map<string, string>())
@@ -60,6 +55,27 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { w
 
   for (const id of [...ids].sort()) {
     const previous = base.get(id)
+    // 永久删除优先于旧文档；与删除指纹不同的编辑保留为新标识副本，原标识永不复活。
+    if (Object.hasOwn(purgedPages, id)) {
+      const changed = indexes.flatMap((index, source) => {
+        const page = index.get(id)
+        return page && !purgedPages[id].includes(pageFingerprint(page)) && (!previous || pageFingerprint(page) !== pageFingerprint(previous)) ? [{ page, source }] : []
+      })
+      if (changed.length) conflicts++
+      const versions = new Map<string, typeof changed>()
+      for (const candidate of changed) {
+        const signature = content(candidate.page)
+        versions.set(signature, [...versions.get(signature) ?? [], candidate])
+      }
+      for (const version of versions.values()) {
+        const representative = withHistory(version.map(candidate => candidate.page))
+        copy(representative, version[0].source, 'permanent-deletion')
+        const copyId = mappings[version[0].source].get(id)!
+        for (const candidate of version) mappings[candidate.source].set(id, copyId)
+      }
+      if (previous) purgedPages[id] = [...new Set([...purgedPages[id], pageFingerprint(previous)])].sort()
+      continue
+    }
     const candidates = indexes.map((index, source) => ({ page: index.get(id), source }))
     const changed = previous ? candidates.filter(candidate => content(candidate.page) !== content(previous)) : candidates.filter(candidate => candidate.page)
     const relevant = changed.length ? changed : candidates.filter(candidate => candidate.page)
@@ -129,5 +145,5 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { w
     ?? pages.find(page => !page.deleted)?.id ?? pages[0]?.id ?? branches[0].homeId
   const assets = Object.fromEntries(branches.flatMap(workspace => Object.entries(workspace.assets))
     .sort(([a, av], [b, bv]) => compare(a, b) || compare(canonical(av), canonical(bv))))
-  return { workspace: { version: 1, pages, assets, homeId }, conflicts }
+  return { workspace: { version: 1, pages, assets, homeId, ...(Object.keys(purgedPages).length ? { purgedPages } : {}) }, conflicts }
 }

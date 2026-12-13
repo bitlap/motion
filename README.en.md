@@ -70,6 +70,8 @@ For a browser preview, run `npm run dev`. For iPhone and iPad, follow the [iOS g
 
 ## Documentation
 
+Desktop and iOS include a bilingual offline guide in **Settings → Help**. See the [sync guide (Chinese)](./docs/sync.md) for deletion propagation, conflicts, upgrade requirements, and the scope of unreleased changes.
+
 Detailed guides are currently written in Chinese.
 
 - [Usage and backups](./docs/usage.md)

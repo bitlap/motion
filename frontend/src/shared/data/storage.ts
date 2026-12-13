@@ -1,10 +1,11 @@
+import { deletedWorkspacePages, mergeDeletionPages, validDeletionPages } from '../sync/deletions'
 import { translate } from '../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { openDB } from 'idb'
-import { defaultSpaceId, defaultSpaceName, key, type SpaceDetails, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
+import { defaultSpaceId, defaultSpaceName, key, type SpaceDeletion, type SpaceDetails, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
 import { isSheetData } from '../sheet/sheet-validation'
 import { validDatabaseFormats } from './cell-format'
 import type { Theme } from '../ui/preferences'
@@ -95,6 +96,12 @@ function parseSpaces(saved: unknown): SpaceCatalog {
     (space.syncId !== undefined && (typeof space.syncId !== 'string' || !/^[\w-]{1,64}$/.test(space.syncId) || space.syncId === defaultSpaceId)))) {
     throw new Error('无法读取项目空间列表')
   }
+  if (catalog.spaceDeletions !== undefined && (!catalog.spaceDeletions || typeof catalog.spaceDeletions !== 'object' || Array.isArray(catalog.spaceDeletions) ||
+    Object.entries(catalog.spaceDeletions).some(([id, deletion]) => !/^[\w-]{1,64}$/.test(id) || id === defaultSpaceId ||
+      !deletion || deletion.space?.id !== id || typeof deletion.space.name !== 'string' || !deletion.space.name.trim() ||
+      (deletion.space.icon !== undefined && (typeof deletion.space.icon !== 'string' || !/^[\w-]{1,64}$/.test(deletion.space.icon))) || !validDeletionPages(deletion.pages)))) {
+    throw new Error('空间删除记录格式无效')
+  }
   const ids = new Set(catalog.spaces.map(space => space.id))
   const syncedIds = new Set(catalog.spaces.map(space => space.syncId ?? space.id))
   const removed = catalog.removedSpaceIds
@@ -143,7 +150,7 @@ export function selectProjectSpace(activeId: string, newSpace?: ProjectSpace) {
   }))
 }
 
-export async function deleteProjectSpace(spaceId: string, expected: Workspace, expectedName: string): Promise<SpaceCatalog> {
+export async function deleteProjectSpace(spaceId: string, expected: Workspace, expectedName: string, deletion?: SpaceDeletion): Promise<SpaceCatalog> {
   if (spaceId === defaultSpaceId) throw new Error('默认空间无法删除')
   function remove(catalog: SpaceCatalog, saved: unknown): SpaceCatalog {
     const space = catalog.spaces.find(item => item.id === spaceId)
@@ -153,13 +160,15 @@ export async function deleteProjectSpace(spaceId: string, expected: Workspace, e
     if (!workspace) throw new Error('找不到项目空间的资料库')
     // 删除范围扩大到完整空间后，重试也不能接受用户确认后新写入的资料。
     if (JSON.stringify(workspace) !== JSON.stringify(expected)) throw new Error('项目空间已被其他窗口修改，请重新打开后重试')
-    // 删除整个本地空间，不要求先清空不可移除的首页；同步冲突副本同样按空间 ID 删除。
-    // 记录同步身份，防止下次同步又把保留的云端副本拉回本机。
+    // 目录提交本身包含删除标记；本地文件清理中断也不会丢失待上传的删除意图。
+    const identity = space.syncId ?? space.id
+    const marker = deletion ?? { space: { id: identity, name: space.name, icon: space.icon }, pages: deletedWorkspacePages(workspace) }
+    const previousDeletion = Object.hasOwn(catalog.spaceDeletions ?? {}, identity) ? catalog.spaceDeletions![identity] : undefined
     return {
       ...catalog,
       activeId: catalog.activeId === spaceId ? defaultSpaceId : catalog.activeId,
       spaces: catalog.spaces.filter(item => item.id !== spaceId),
-      removedSpaceIds: [...(catalog.removedSpaceIds ?? []), space.syncId ?? space.id],
+      spaceDeletions: { ...catalog.spaceDeletions, [identity]: { ...marker, pages: mergeDeletionPages(previousDeletion?.pages, marker.pages) } },
     }
   }
 
@@ -184,6 +193,13 @@ export async function deleteProjectSpace(spaceId: string, expected: Workspace, e
   return next
 }
 
+export function saveSpaceDeletion(identity: string, deletion: SpaceDeletion) {
+  return updateSpaces(catalog => {
+    const previous = Object.hasOwn(catalog.spaceDeletions ?? {}, identity) ? catalog.spaceDeletions![identity] : undefined
+    return { ...catalog, spaceDeletions: { ...catalog.spaceDeletions, [identity]: { ...deletion, pages: mergeDeletionPages(previous?.pages, deletion.pages) } } }
+  })
+}
+
 export function saveSpaceDetails(id: string, details: SpaceDetails) {
   return updateSpaces(catalog => {
     if (!catalog.spaces.some(space => space.id === id)) throw new Error('找不到项目空间')
@@ -193,6 +209,7 @@ export function saveSpaceDetails(id: string, details: SpaceDetails) {
 
 export function saveSyncedSpace(space: ProjectSpace, expected?: ProjectSpace) {
   return updateSpaces(catalog => {
+    if (Object.hasOwn(catalog.spaceDeletions ?? {}, space.syncId ?? space.id)) throw new Error('该空间已删除，请重试同步')
     const current = catalog.spaces.find(item => item.id === space.id)
     if (current?.name !== expected?.name || current?.icon !== expected?.icon || current?.syncId !== expected?.syncId) {
       throw new Error('本机空间信息在同步期间发生了变化')

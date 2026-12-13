@@ -27,9 +27,7 @@ export async function runEditorFixture(contents) {
     await writeFile(join(dir, 'test.js'), outputFiles[0].contents)
     const args = ['--headless=new', '--no-first-run', '--disable-extensions', '--user-data-dir=' + join(dir, 'profile'),
       '--dump-dom', pathToFileURL(file).href]
-    const mac = process.platform === 'darwin'
-    const { stdout } = await promisify(execFile)(mac ? '/usr/bin/arch' : chrome,
-      mac ? ['-arm64', '-x86_64', chrome, ...args] : args, { timeout: 30000 })
+    const { stdout } = await promisify(execFile)(chrome, args, { timeout: 30000 })
     const encoded = stdout.match(/<output>([^<]+)<\/output>/)?.[1]
     if (!encoded) throw new Error('Editor DOM fixture did not complete')
     return JSON.parse(decodeURIComponent(encoded))

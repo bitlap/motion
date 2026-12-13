@@ -99,9 +99,9 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
       let unlock!: () => void
       reserved = new Promise<void>(resolve => { unlock = resolve })
       return {
-        install: (workspace: Workspace) => {
+        install: (workspace: Workspace, remote = false) => {
           publish({ workspace, saveStatus: 'saved' })
-          onLocalChange?.()
+          if (!remote) onLocalChange?.()
         },
         remove: () => { removed = true },
         release: () => { reserved = undefined; unlock() },
@@ -111,6 +111,17 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
 }
 
 export type ProjectSession = ReturnType<typeof projectSession>
+
+/** 同步安装在保留会话期间比较内存和磁盘基线，避免恢复文档覆盖其他窗口的新编辑。 */
+export async function installSyncedWorkspace(session: ProjectSession, workspace: Workspace, expected: Workspace) {
+  const reservation = session.reserve()
+  try {
+    await session.flush()
+    if (session.snapshot().workspace !== expected) throw new Error('本机页面在同步期间发生了变化，请重试')
+    await saveWorkspace(session.spaceId, workspace, expected)
+    reservation.install(workspace, true)
+  } finally { reservation.release() }
+}
 
 export async function moveBetweenProjects(source: ProjectSession, destination: ProjectSession, pageId: string, parentId: string | null) {
   const from = source.reserve()

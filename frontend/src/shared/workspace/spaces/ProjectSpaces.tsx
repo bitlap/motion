@@ -95,7 +95,7 @@ export function DeleteSpacePanel({ space, close, remove, busy }: {
       catch (failure) { setError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('无法删除项目空间')) }
       finally { setDeleting(false) }
     }}>
-      <p className="modal-description">{t('将从本机永久删除「{0}」及其中的所有页面、附件和回收站内容。云端副本会保留。', space.name)}</p>
+      <p className="modal-description">{t('将永久删除「{0}」及其中的所有页面和回收站内容，无法恢复。删除操作会同步到当前及以后连接的同步源和其他设备；并发编辑会保留到默认空间的「恢复的文档」中。', space.name)}</p>
       <p className="modal-description">{t('此操作无法恢复。请输入「{0}」确认删除。', space.name)}</p>
       <label>{t('工作空间名称')}<input value={confirmation} disabled={pending || space.id === defaultSpaceId}
         autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={event => setConfirmation(event.target.value)} /></label>
