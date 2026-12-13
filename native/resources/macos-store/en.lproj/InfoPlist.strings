@@ -1,0 +1,3 @@
+/* 与 iOS 的 App Store Connect 英文名称保持一致。 */
+"CFBundleName" = "Motion - Knowledge Workspace";
+"CFBundleDisplayName" = "Motion - Knowledge Workspace";

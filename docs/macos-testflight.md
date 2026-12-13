@@ -9,6 +9,8 @@ macOS 提供两个原生分发渠道，共用编辑器、资料格式与同步�
 
 商店渠道自 1.0.4 起通过版本标签构建并上传，安装需等待 Apple 处理及测试组分发；应用最低运行版本为 macOS 13.3，以 `native/tauri.appstore.conf.json` 为准。上传成功不代表 Apple 已处理完毕，也不自动提交 App Store 审核或发布正式版本。GitHub Release 提供 DMG 和 Windows 安装包；iOS IPA 保存到 iOS TestFlight 工作流的 Actions 产物，商店 `.pkg` 仅作为上传中间产物，不作为普通本机安装包发布。
 
+商店版应用名称与 iOS 的 App Store Connect 本地化一致：简体中文为「Motion - 本地优先的开源知识工作台」，英文为「Motion - Knowledge Workspace」。`Info.appstore.plist` 设置英文回退名称，`native/resources/macos-store/` 中的 `InfoPlist.strings` 按系统语言本地化；`CFBundleName` 与 `CFBundleDisplayName` 均使用完整名称，避免仅用「Motion」触发 Apple 名称占用错误 90129。包文件仍为 `Motion.app`。
+
 ## 本机资料与权限
 
 商店版通过系统解析沙盒的 Application Support 目录，配置保存在其 `config` 子目录，默认资料位于 `motion/library`。不会扫描主目录 `.motion` 或自动迁移 DMG 版的资料。切换渠道前请分别导出所有空间的 Motion ZIP，再在新渠道导入，并检查同步目标。不要同时运行相同 Bundle ID 的两个版本。
