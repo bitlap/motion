@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isDesktop } from '../../shared/data/storage'
+import { supportsUpdater } from '../runtime'
 import { useTranslation } from '../../shared/i18n'
 import { Modal } from '../../shared/ui/primitives'
 
@@ -30,7 +30,7 @@ export function useSoftwareUpdate(ready: boolean, prepare: PrepareUpdate) {
   const started = useRef(false)
 
   const check = useCallback(async (manual: boolean) => {
-    if (!isDesktop || installing.current) return
+    if (!supportsUpdater || installing.current) return
     if (manual) setDialog({ kind: 'checking' })
     if (checking.current) {
       if (manual) checking.current.mode = 'manual'
@@ -50,13 +50,13 @@ export function useSoftwareUpdate(ready: boolean, prepare: PrepareUpdate) {
   }, [])
 
   useEffect(() => {
-    if (!ready || !isDesktop || started.current) return
+    if (!ready || !supportsUpdater || started.current) return
     started.current = true
     void check(false)
   }, [ready, check])
 
   useEffect(() => {
-    if (!isDesktop) return
+    if (!supportsUpdater) return
     const subscription = getCurrentWindow().listen('motion-check-for-updates', () => void check(true))
       .catch(() => undefined)
     return () => { void subscription.then(unlisten => unlisten?.()) }

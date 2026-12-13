@@ -1,6 +1,8 @@
+import { recoverDeletedSpace, changedAfterDeletion } from './recover-deleted-space'
+import { canonical, mergeDeletionPages, validDeletionPages } from './deletions'
 import { translate } from '../i18n'
 import { readSnapshot } from '../data/archive/archive'
-import { defaultSpaceId, isDefaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type Workspace } from '../data/model'
+import { createEmptyWorkspace, defaultSpaceId, isDefaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type SpaceDeletion, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
 import { mergeDocuments } from './merge-documents'
 
@@ -16,14 +18,16 @@ export type SyncRepository = {
   hasUnsavedChanges?: () => boolean
   catalog: () => Promise<SpaceCatalog>
   load: (id: string) => Promise<Workspace>
+  remove?: (space: ProjectSpace, workspace: Workspace, deletion: SpaceDeletion, replacement?: Workspace) => Promise<void>
+  rememberDeletion?: (identity: string, deletion: SpaceDeletion) => Promise<void>
   apply: (space: ProjectSpace, workspace: Workspace, expected?: LocalSpace) => Promise<void>
 }
 
 type Clock = Record<string, number>
 type Ancestor = { document: string; clock: Clock }
-type Head = Ancestor & { version: 1; space: ProjectSpace; originDefault?: true; ancestors?: Ancestor[] }
+type Head = Ancestor & { version: 1 | 2; deleted?: SpaceDeletion; space: ProjectSpace; originDefault?: true; ancestors?: Ancestor[] }
 type Ledger = { device: string; synced: Record<string, string>; heads: Record<string, Head> }
-export type SyncResult = { uploaded: number; downloaded: number; conflicts: string[]; errors: string[] }
+export type SyncResult = { uploaded: number; downloaded: number; conflicts: string[]; errors: string[]; recovered?: string[] }
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(bytes)
@@ -37,7 +41,10 @@ const covers = (a: Clock, b: Clock) => Object.entries(b).every(([id, count]) => 
 function readHead(path: string, bytes: Uint8Array): Head {
   const [, identity, device] = path.match(/^([\w-]{1,64})\/devices\/([\w-]{1,64})\.json$/) ?? []
   const data = JSON.parse(decode(bytes)) as Head
-  if (!data || data.version !== 1 || !identity || identity === defaultSpaceId || data.space?.id !== identity || !device ||
+  if (!data || (data.version !== 1 && data.version !== 2) || !identity || identity === defaultSpaceId || data.space?.id !== identity || !device ||
+    (data.deleted !== undefined && (data.version !== 2 || data.originDefault || data.deleted.space?.id !== identity ||
+      typeof data.deleted.space.name !== 'string' || !data.deleted.space.name.trim() ||
+      (data.deleted.space.icon !== undefined && !validId(data.deleted.space.icon)) || !validDeletionPages(data.deleted.pages))) ||
     typeof data.space.name !== 'string' || !data.space.name.trim() ||
     (data.space.icon !== undefined && !validId(data.space.icon)) ||
     (data.originDefault !== undefined && data.originDefault !== true) ||
@@ -119,6 +126,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   const catalog = await repo.catalog()
   const localSpaces = new Map(catalog.spaces.map(space => [syncIdOf(space), space]))
   const removed = new Set(catalog.removedSpaceIds)
+  const deletions = new Map(Object.entries(catalog.spaceDeletions ?? {}))
   const remoteSpaces = new Map<string, Head[]>()
   const missingHeads = new Map<string, Head>()
   const localAssets = new Set<string>()
@@ -153,7 +161,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     const workspace = await repo.load(defaultSpace.id).catch(() => undefined)
     const pristine = workspace?.starter && isDefaultSpaceName(defaultSpace.name) && !defaultSpace.icon
     const adopt = pristine && [...remoteSpaces].filter(([id, heads]) => !localSpaces.has(id) &&
-      heads.some(head => head.originDefault)).map(([id]) => id).sort()[0]
+      heads.some(head => head.originDefault) && !heads.some(head => head.deleted) && !deletions.has(id)).map(([id]) => id).sort()[0]
     if (adopt) {
       localSpaces.delete(syncIdOf(defaultSpace))
       localSpaces.set(adopt, defaultSpace)
@@ -180,7 +188,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     return workspace
   }
 
-  async function publish(space: ProjectSpace, identity: string, workspace: Workspace, bytes: Uint8Array, document: string, heads: Head[]) {
+  async function publish(space: ProjectSpace, identity: string, workspace: Workspace, bytes: Uint8Array, document: string, heads: Head[], deleted?: SpaceDeletion) {
     await batches(Object.keys(workspace.assets), async id => {
       const path = `assets/${id}`
       if (!await remote.hasAsset(path)) {
@@ -191,8 +199,10 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     })
     await remote.put(`${identity}/workspaces/${document}`, bytes)
     const cloudSpace = { id: identity, name: space.name, icon: space.icon }
-    const originDefault = space.id === defaultSpaceId || heads.some(head => head.originDefault)
-    const record: Head = { version: 1, space: cloudSpace, document, clock: advance(heads, ledger.device), ancestors: ancestry(heads), ...(originDefault ? { originDefault: true } : {}) }
+    const originDefault = !deleted && (space.id === defaultSpaceId || heads.some(head => head.originDefault))
+    const record: Head = { version: deleted || Object.keys(workspace.purgedPages ?? {}).length ? 2 : 1,
+      ...(deleted ? { deleted } : {}), space: cloudSpace, document, clock: advance(heads, ledger.device),
+      ancestors: ancestry(heads), ...(originDefault ? { originDefault: true } : {}) }
     const path = `${identity}/devices/${ledger.device}.json`
     await remote.put(path, encode(record))
     for (const [missingPath, missing] of missingHeads) {
@@ -253,7 +263,11 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     await publish(space, identity, merged.workspace, bytes, await hashAsset(bytes), heads)
   }
 
-  for (const id of new Set([...localSpaces.keys(), ...remoteSpaces.keys(), ...[...missingHeads.values()].map(head => head.space.id)])) {
+  const identities = [...new Set([...localSpaces.keys(), ...deletions.keys(), ...remoteSpaces.keys(), ...[...missingHeads.values()].map(head => head.space.id)])]
+  // 先处理空间删除，恢复到默认空间的文档随后在本轮同步上传。
+  const deleting = (id: string) => deletions.has(id) || remoteSpaces.get(id)?.some(head => head.deleted)
+  identities.sort((a, b) => Number(!!deleting(b)) - Number(!!deleting(a)))
+  for (const id of identities) {
     try {
       const space = localSpaces.get(id)
       const workspace = space ? await repo.load(space.id) : undefined
@@ -266,6 +280,46 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
       const heads = remoteSpaces.get(id) ?? []
       const maximal = heads.filter(head => !heads.some(other => dominates(other.clock, head.clock)))
       const versions = [...new Map(maximal.map(head => [stateOf(head), head])).values()]
+      const deletedHeads = heads.filter(head => head.deleted)
+      const markers = [...(deletions.has(id) ? [deletions.get(id)!] : []), ...deletedHeads.map(head => head.deleted!)]
+      if (markers.length) {
+        if (!repo.rememberDeletion || !repo.remove) throw new Error('同步删除需要升级应用')
+        const details = [...markers].sort((a, b) => canonical(a.space) < canonical(b.space) ? -1 : canonical(a.space) > canonical(b.space) ? 1 : 0)[0].space
+        const marker: SpaceDeletion = { space: { id, name: details.name, ...(details.icon ? { icon: details.icon } : {}) },
+          pages: mergeDeletionPages(...markers.map(marker => marker.pages)) }
+        // 必须先持久化删除意图；失败重试不会把空间当成普通缺失空间下载。
+        await repo.rememberDeletion(id, marker)
+        const candidates: Workspace[] = local ? [local.workspace] : []
+        for (const head of maximal.filter(head => !head.deleted)) candidates.push(await retrieve(head))
+        const edited = candidates.map(candidate => changedAfterDeletion(candidate, marker)).filter(candidate => candidate.pages.length)
+        let replacement: Workspace | undefined
+        if (edited.length) {
+          const defaultSpace = (await repo.catalog()).spaces.find(space => space.id === defaultSpaceId)
+          if (!defaultSpace) throw new Error('找不到默认空间，无法保留未同步修改')
+          const replacingDefault = local?.space.id === defaultSpaceId
+          const destination = replacingDefault ? createEmptyWorkspace() : await repo.load(defaultSpace.id)
+          // 用稳定 ID 复用恢复副本。先保存恢复文档，再删除原空间；任何阶段失败都可安全重试。
+          const recovered = recoverDeletedSpace(destination, edited, id)
+          if (replacingDefault) replacement = recovered
+          else if (recovered !== destination) await repo.apply(defaultSpace, recovered, { space: defaultSpace, workspace: destination })
+        }
+        if (edited.length) (result.recovered ??= []).push(marker.space.name)
+        if (local) await repo.remove(local.space, local.workspace, marker, replacement)
+        if (local?.space.id === defaultSpaceId) {
+          const renewed = (await repo.catalog()).spaces.find(space => space.id === defaultSpaceId)
+          if (!renewed || syncIdOf(renewed) === id) throw new Error('默认空间同步身份尚未更新，请重试')
+          const workspace = await repo.load(defaultSpaceId)
+          const bytes = encode(workspace)
+          await publish(renewed, syncIdOf(renewed), workspace, bytes, await hashAsset(bytes), [])
+        }
+        // 删除头使用协议 v2，使旧客户端明确停止同步，不能忽略标记后上传旧空间。
+        const empty: Workspace = { version: 1, pages: [{ id: 'deleted-home', title: '', parentId: null, icon: 'home', blocks: [], favorite: false, updatedAt: '2000-01-01T00:00:00.000Z' }], homeId: 'deleted-home', assets: {} }
+        if (!deletedHeads.some(head => canonical(head.deleted) === canonical(marker) && heads.every(other => other === head || covers(head.clock, other.clock)))) {
+          const bytes = encode(empty)
+          await publish(marker.space, id, empty, bytes, await hashAsset(bytes), heads, marker)
+        }
+        continue
+      }
       const current = versions.length === 1 ? versions[0] : undefined
       const currentState = current ? stateOf(current) : undefined
       const missing = [...missingHeads.values()].filter(head => head.space.id === id)

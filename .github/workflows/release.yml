@@ -58,9 +58,16 @@ jobs:
       release_tag: ${{ github.ref_name }}
     secrets: inherit
 
+  macos-testflight:
+    needs: validate
+    uses: ./.github/workflows/macos-testflight.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+    secrets: inherit
+
   publish:
     name: 汇总所有平台并发布一个 Release
-    needs: [desktop, ios]
+    needs: [desktop, ios, macos-testflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

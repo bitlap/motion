@@ -1,11 +1,13 @@
+import { isMacAppStore, supportsUpdater } from '../../../platform/runtime'
+import { HelpGuide } from '../../ui/HelpGuide'
 import { AppInformation } from '../../ui/AppInformation'
 import { languages, setLocale, useLanguagePreference, useTranslation, type LanguagePreference } from '../../i18n'
 import { useRef, useState } from 'react'
-import { ChevronDown, Cloud, Settings2, Info } from 'lucide-react'
+import { ChevronDown, Cloud, Settings2, Info, CircleHelp } from 'lucide-react'
 import { CloudSyncSettings } from '../../sync/CloudSyncPanels'
 import type { CloudSync } from '../../sync/useCloudSync'
 import type { Preferences, Theme } from '../../ui/preferences'
-import { chooseDataDirectory, isDesktop, isNative, isMobile, type NativeStorageSettings } from '../../data/storage'
+import { chooseDataDirectory, isNative, isMobile, type NativeStorageSettings } from '../../data/storage'
 import { Modal } from '../../ui/primitives'
 import { SettingRow } from '../../ui/SettingRow'
 
@@ -13,7 +15,7 @@ const themes = [
   { id: 'system', label: '跟随系统' }, { id: 'light', label: '浅色' }, { id: 'dark', label: '深色' },
 ] as const
 
-export type SettingsSection = 'general' | 'sync' | 'about'
+export type SettingsSection = 'general' | 'sync' | 'help' | 'about'
 
 export function SettingsPanel({ section, select, display, changeDisplay, close, cloud, storage, moveStorage, checkForUpdates, showArchive }: {
   section: SettingsSection; select: (section: SettingsSection) => void
@@ -25,7 +27,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
   const t = useTranslation()
   const language = useLanguagePreference()
   const selectedItem = useRef<HTMLButtonElement>(null)
-  const title = section === 'general' ? t('通用') : section === 'sync' ? t('云同步') : t('关于 Motion')
+  const title = section === 'general' ? t('通用') : section === 'sync' ? t('云同步') : section === 'help' ? t('使用帮助') : t('关于 Motion')
   const [moving, setMoving] = useState(false)
   const blocked = moving || cloud.changingTarget
   const [savingTheme, setSavingTheme] = useState(false)
@@ -44,13 +46,13 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
   }
 
   return <Modal presentation="sheet" fitContent title={t('设置')} dismissDisabled={blocked} close={close} initialFocus={selectedItem} className="settings-dialog">
-    <nav className="settings-nav" aria-label={t('设置导航')} onKeyDown={event => {
-      if (blocked || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    <nav className="settings-nav" data-sections="4" aria-label={t('设置导航')} onKeyDown={event => {
+      if (blocked || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
       const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
       const index = buttons.findIndex(button => button === event.target)
       if (index < 0) return
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-        : (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length
+        : (index + (event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length
       event.preventDefault()
       buttons[next]?.focus()
     }}>
@@ -64,6 +66,11 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
         disabled={blocked} onClick={() => select('sync')}>
         <Cloud size={16} aria-hidden="true" /><span>{t('云同步')}</span>
       </button>}
+      <button type="button" className="settings-nav-parent" aria-current={section === 'help' ? 'page' : undefined}
+        aria-controls="settings-page" ref={section === 'help' ? selectedItem : undefined}
+        disabled={blocked} onClick={() => select('help')}>
+        <CircleHelp size={16} aria-hidden="true" /><span>{t('帮助')}</span>
+      </button>
       <button type="button" className="settings-nav-parent" aria-current={section === 'about' ? 'page' : undefined}
         aria-controls="settings-page" ref={section === 'about' ? selectedItem : undefined}
         disabled={blocked} onClick={() => select('about')}>
@@ -73,6 +80,9 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
     <section className="settings-content" id="settings-page" key={section} aria-labelledby="settings-page-title">
       <h2 className="settings-panel-title" id="settings-page-title">{title}</h2>
       {section === 'general' ? <>
+        <SettingRow label={t('使用帮助')} description={t('可离线阅读使用、同步删除和备份说明。')}>
+          <button type="button" className="soft-button" disabled={blocked} onClick={() => select('help')}>{t('打开使用指南')}</button>
+        </SettingRow>
         <SettingRow label={t('主题')} htmlFor="settings-theme">
           <div className="settings-select">
             <select id="settings-theme" value={display.theme} disabled={savingTheme || moving}
@@ -119,10 +129,11 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
           {moving && <p className="settings-feedback" role="status">{t('将资料复制到新目录，原目录保留副本。')}</p>}
           {storageError && <p className="settings-feedback form-error" role="alert">{t(storageError)}</p>}
         </>}
-        {isDesktop && <SettingRow label={t('软件更新')}>
+        {isMacAppStore && <SettingRow label={t('软件更新')} description={t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>}
+        {supportsUpdater && <SettingRow label={t('软件更新')}>
           <button type="button" className="soft-button" disabled={moving} onClick={checkForUpdates}>{t('检查更新…')}</button>
         </SettingRow>}
-      </> : section === 'sync' ? <CloudSyncSettings cloud={cloud} /> : <AppInformation />}
+      </> : section === 'sync' ? <CloudSyncSettings cloud={cloud} /> : section === 'help' ? <HelpGuide /> : <AppInformation />}
     </section>
   </Modal>
 }

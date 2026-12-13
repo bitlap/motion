@@ -5,7 +5,7 @@ import { build } from 'esbuild'
 
 // 打包实际同步适配器，仅替换原生 IPC 和本地二进制数据辅助函数。
 const bundled = await build({
-  entryPoints: ['frontend/src/shared/sync/objectStorage.ts'], bundle: true, write: false, format: 'esm', platform: 'node', define: { 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify('macos') },
+  entryPoints: ['frontend/src/shared/sync/objectStorage.ts'], bundle: true, write: false, format: 'esm', platform: 'node', define: { 'import.meta.env.VITE_MOTION_DISTRIBUTION': JSON.stringify('direct'), 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify('macos') },
   plugins: [{ name: 'native-fixture', setup(build) {
     build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, () => ({ path: 'ipc', namespace: 'fixture' }))
     build.onResolve({ filter: /data\/storage$/ }, () => ({ path: 'blob', namespace: 'fixture' }))

@@ -1,4 +1,4 @@
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -28,11 +28,7 @@ export async function runEditorFixture(contents, { virtualTimeBudget } = {}) {
     const args = ['--headless=new', '--no-first-run', '--disable-extensions', '--user-data-dir=' + join(dir, 'profile'),
       ...(virtualTimeBudget ? ['--virtual-time-budget=' + virtualTimeBudget] : []),
       '--dump-dom', pathToFileURL(file).href]
-    const mac = process.platform === 'darwin'
-    // 按硬件选择 Chrome 架构，兼容 Intel 和 Rosetta 下运行的 Node。
-    const arm = mac && (process.arch === 'arm64' || spawnSync('/usr/sbin/sysctl', ['-in', 'hw.optional.arm64'], { encoding: 'utf8' }).stdout?.trim() === '1')
-    const { stdout } = await promisify(execFile)(mac ? '/usr/bin/arch' : chrome,
-      mac ? [arm ? '-arm64' : '-x86_64', chrome, ...args] : args, { timeout: 30000 })
+    const { stdout } = await promisify(execFile)(chrome, args, { timeout: 30000 })
     const encoded = stdout.match(/<output>([^<]+)<\/output>/)?.[1]
     if (!encoded) throw new Error('Editor DOM fixture did not complete')
     return JSON.parse(decodeURIComponent(encoded))

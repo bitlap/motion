@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFile, spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -79,11 +79,8 @@ test('XLSX 导入按清单顺序建立普通表格，保留单元格值并识别
     await writeFile(html, '<meta charset="utf-8"><pre id="result"></pre><script src="check.js"></script>')
     const flags = ['--headless=new', '--no-first-run', '--disable-extensions',
       '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', '--virtual-time-budget=20000', pathToFileURL(html).href]
-    // 按硬件选择 Chrome 架构，兼容 Intel 和 Rosetta 下运行的 Node。
-    const mac = process.platform === 'darwin'
-    const arm = mac && (process.arch === 'arm64' || spawnSync('/usr/sbin/sysctl', ['-in', 'hw.optional.arm64'], { encoding: 'utf8' }).stdout?.trim() === '1')
-    const { stdout } = await promisify(execFile)(mac ? '/usr/bin/arch' : chrome,
-      mac ? [arm ? '-arm64' : '-x86_64', chrome, ...flags] : flags, { timeout: 60000, maxBuffer: 2 * 1024 * 1024 })
+    // 直接启动浏览器，让系统选择兼容架构；Intel Mac 不支持强制 arm64。
+    const { stdout } = await promisify(execFile)(chrome, flags, { timeout: 60000, maxBuffer: 2 * 1024 * 1024 })
     const match = stdout.match(/<pre id="result">([A-Za-z0-9+/=]+)<\/pre>/)
     assert.ok(match, 'Chromium did not finish the import')
     const results = JSON.parse(Buffer.from(match[1], 'base64').toString())

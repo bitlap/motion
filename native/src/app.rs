@@ -1,7 +1,7 @@
 //! Tauri 插件、状态、命令和平台生命周期的统一组装入口。
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 use crate::platform::apple::icloud;
-#[cfg(desktop)]
+#[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
 use crate::platform::desktop::update as app_update;
 #[cfg(target_os = "macos")]
 use crate::platform::macos;
@@ -29,7 +29,7 @@ pub(crate) fn run() {
         .on_menu_event(macos::menu::handle_event)
         .on_window_event(macos::menu::handle_window_event);
 
-    #[cfg(desktop)]
+    #[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
     let builder = builder
         .manage(app_update::UpdateState::default())
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -45,11 +45,11 @@ pub(crate) fn run() {
             print_document,
             #[cfg(desktop)]
             crate::platform::desktop::links::open_project_url,
-            #[cfg(desktop)]
+            #[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
             app_update::check_motion_update,
-            #[cfg(desktop)]
+            #[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
             app_update::install_motion_update,
-            #[cfg(desktop)]
+            #[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
             app_update::open_motion_releases,
             workspace::load_workspace,
             workspace::save_workspace,
@@ -68,9 +68,11 @@ pub(crate) fn run() {
             local::load_storage_settings,
             local::save_theme,
             local::change_data_directory,
+            #[cfg(all(target_os = "macos", feature = "macos-app-store"))]
+            local::reauthorize_data_directory,
             local::read_asset,
             local::write_asset,
-            #[cfg(desktop)]
+            #[cfg(all(desktop, not(feature = "macos-app-store")))]
             local::download_image,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             icloud::icloud_status,

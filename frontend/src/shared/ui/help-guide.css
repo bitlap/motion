@@ -1,0 +1,11 @@
+/* 帮助跟随主题和容器宽度；长说明只纵向滚动，触屏摘要保留足够点击高度。 */
+.help-guide { min-width: 0; display: grid; gap: 12px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.help-intro { color: var(--muted); }
+.help-topic { min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+.help-topic summary { min-height: 44px; cursor: pointer; padding: 10px 12px; font-weight: 600; }
+.help-topic summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.help-topic[open] summary { border-bottom: 1px solid var(--line); }
+.help-topic > div { display: grid; gap: 12px; padding: 12px; }
+.help-links { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.help-links .app-info-link { margin: 0; max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+:root .modal .settings-nav[data-sections="4"] button { flex-basis: 64px; }

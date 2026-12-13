@@ -20,9 +20,11 @@ Motion brings documents, databases, and whiteboards into one workspace. Your lib
 | Windows · x64 | [Latest release](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
 | iPhone / iPad · iOS 16.4+ | [Build from source](./docs/ios.md); TestFlight is invitation-only; no public installation link |
 
-All platforms share one version and GitHub Release, with separate installers; iOS is distributed through TestFlight. Desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
+All platforms share one version and GitHub Release, with separate installers; iOS is distributed through TestFlight. GitHub desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
 
-macOS release installers use Developer ID signing and Apple notarization, including iCloud entitlements. Windows supports COS / S3. See the [development guide](./docs/development.md#icloud-签名) for signing your own builds.
+Native macOS TestFlight support is being integrated; see the [store channel guide](./docs/macos-testflight.md) (Chinese).
+
+macOS DMG installers use Developer ID signing and Apple notarization, including iCloud entitlements. Windows supports COS / S3. See the [development guide](./docs/development.md#icloud-签名) for signing your own builds.
 
 ## Features
 
@@ -69,6 +71,8 @@ The development window hot-reloads React and CSS changes. Rust changes trigger a
 For a browser preview, run `npm run dev`. For iPhone and iPad, follow the [iOS guide](./docs/ios.md).
 
 ## Documentation
+
+Desktop and iOS include a bilingual offline guide in **Settings → Help**. See the [sync guide (Chinese)](./docs/sync.md) for deletion propagation, conflicts, upgrade requirements, and the scope of unreleased changes.
 
 Detailed guides are currently written in Chinese.
 

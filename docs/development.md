@@ -49,9 +49,9 @@ Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状
 
 共享业务放在 `frontend/src/shared/` 和 Rust `shared/` 中，平台系统调用放在 `frontend/src/platform/`、Rust `platform/` 或原生插件中。共享界面按能力调用适配器，不复制一套移动编辑器。各平台复用相同的数据格式；平台发布流程不改变同步协议。
 
-桌面设置、macOS 独立关于窗口与 iOS 关于页统一复用 `AppInformation`，包括平台对应版本、bitlap 维护者信息、GPL 许可、第三方声明、隐私与帮助。平台容器只处理窗口或页面布局；外链统一通过 `platform/links.ts` 调用系统浏览器。
+桌面设置、macOS 独立关于窗口与 iOS 关于页统一复用 `AppInformation`，包括平台对应版本、bitlap 维护者信息、GPL 许可、第三方声明、隐私与帮助。`HelpGuide` 提供同一份中英文离线帮助，设置页和关于窗口共用。行为变化时同时核对帮助、`docs/usage.md` 和 `docs/sync.md`；不要把仅本机保存、交给 iCloud、完整同步或物理清理混为一个状态；普通跨空间移动不能记为永久删除。平台容器只处理窗口或页面布局；外链统一通过 `platform/links.ts` 调用系统浏览器。
 
-`scripts/desktop.mjs` 通过 Tauri 的 `TAURI_APP_PATH` 指定原生工程，通过 `TAURI_FRONTEND_PATH` 指定运行 npm 构建命令的仓库根目录。请使用 `npm run desktop -- …`，避免依赖默认目录发现。Vite 根据模式分别输出根目录的 `dist/` 和 `dist-ios/`。移动端脚本、CI 和发布脚本同样使用 `native/`，生成工程不手工维护。
+`scripts/desktop.mjs` 通过 Tauri 的 `TAURI_APP_PATH` 指定原生工程，通过 `TAURI_FRONTEND_PATH` 指定运行 npm 构建命令的仓库根目录。请使用 `npm run desktop -- …`，避免依赖默认目录发现。Vite 根据模式分别输出根目录的 `dist/`、`dist-ios/` 和商店渠道的 `dist-macos-store/`。移动端脚本、CI 和发布脚本同样使用 `native/`，生成工程不手工维护。
 
 新增界面语言时，在 `frontend/src/shared/i18n/locales` 添加翻译文件，并在 `frontend/src/shared/i18n/locale.ts` 注册。语言状态与解析不依赖 React，组件通过 `index.ts` 订阅；系统语言变化和同源窗口的语言变更会更新界面。仅保留 `starter` 标记的初始示例随语言切换，首次用户编辑后移除标记，不再重写内容。使用 `npm run test:i18n` 验证默认语言、持久选择及跨语言资料库行为。
 
@@ -88,3 +88,14 @@ npm run desktop:icloud -- --debug --bundles app
 - [贡献指南与 PR 约定](../CONTRIBUTING.md)
 - [统一版本与发布](releases.md)
 - [依赖许可清单生成脚本](../scripts/generate-notices.mjs)：安装依赖后运行 `npm run notices:generate`，更新离线第三方许可说明。
+
+### 同步删除的维护约定
+
+- `shared/sync/deletions.ts` 负责内容指纹及删除标记的合并与校验；`recover-deleted-space.ts` 负责文档恢复、引用重映射和幂等插入，平台代码不重复实现。
+- 空间删除标记与目录一起提交；文档永久删除标记与工作区快照一起提交。不要先删资料再单独写标记。
+- 删除标记长期保留。协议 v2 让旧客户端拒绝同步，不能通过忽略未知字段来兼容删除语义。
+- 涉及删除的修改须验证离线设备、新设备、缺失基线、并发编辑、恢复保存失败及上传失败重试；默认空间始终不可删除。
+
+## macOS 商店渠道
+
+见 [macOS TestFlight](macos-testflight.md)。`macos-app-store` Cargo feature 隔离沙盒和更新能力，搭配 `tauri.appstore.conf.json` 及 `macos-store` 前端模式构建；不能混用普通桌面前端产物。默认构建仍启用 `desktop-updater`，商店构建通过 `-- --no-default-features` 排除安装器依赖。

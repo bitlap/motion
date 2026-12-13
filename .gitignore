@@ -28,3 +28,5 @@ dist-ios/
 native/plugins/motion-mobile/.tauri/
 /Motion-ios-simulator.zip
 /release/
+
+dist-macos-store/
