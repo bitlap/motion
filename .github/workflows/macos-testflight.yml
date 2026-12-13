@@ -1,0 +1,79 @@
+name: macOS TestFlight
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 由统一发布流水线传入版本标签；为空时只检查无签名构建
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-testflight-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: ${{ inputs.release_tag == '' }}
+
+jobs:
+  build:
+    name: macOS 商店 Universal
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    environment: ${{ inputs.release_tag != '' && 'macos-testflight' || 'desktop-ci' }}
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: 安装 Universal Rust 目标
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native -> target
+          key: macos-store-${{ inputs.release_tag != '' && 'release' || 'debug' }}
+          cache-bin: false
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - run: npm ci
+      - run: node --test scripts/macos-store-config.test.mjs scripts/mobile-platform.test.mjs
+      - run: npm run test:i18n
+      - name: PR 仅构建商店渠道，不读取分发凭据
+        if: inputs.release_tag == ''
+        run: npm run desktop -- build --debug --no-sign --target universal-apple-darwin --config native/tauri.appstore.conf.json -- --no-default-features --locked
+      - name: 检查统一版本
+        if: inputs.release_tag != ''
+        run: node scripts/check-release.mjs desktop
+      - name: 准备商店签名与 App Store Connect
+        if: inputs.release_tag != ''
+        env:
+          MACOS_STORE_CERTIFICATE_BASE64: ${{ secrets.MACOS_STORE_CERTIFICATE_BASE64 }}
+          MACOS_STORE_INSTALLER_CERTIFICATE_BASE64: ${{ secrets.MACOS_STORE_INSTALLER_CERTIFICATE_BASE64 }}
+          MACOS_STORE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_STORE_CERTIFICATE_PASSWORD }}
+          MACOS_STORE_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_STORE_PROVISIONING_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node scripts/macos-testflight.mjs setup
+      - name: 构建签名 Universal 应用
+        if: inputs.release_tag != ''
+        run: npm run desktop -- build --target universal-apple-darwin --config native/tauri.appstore.conf.json --config "$MOTION_MACOS_STORE_CONFIG" -- --no-default-features --locked
+      - name: 校验签名并生成商店安装包
+        if: inputs.release_tag != ''
+        run: node scripts/macos-testflight.mjs package
+      - name: 上传 macOS TestFlight，不等待后续处理
+        if: inputs.release_tag != ''
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/macos-testflight.mjs upload
+      - name: 清理临时签名资料
+        if: always() && inputs.release_tag != ''
+        run: node scripts/macos-testflight.mjs cleanup

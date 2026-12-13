@@ -1024,7 +1024,6 @@
   "页面右上角「… → 导出」支持 Markdown 和 PDF；表格可导出 CSV。手机通过系统分享面板存储到文件或分享给其他应用，取消不会算作导出成功。": "Use “… → Export” at the top of a page for Markdown or PDF; tables can also export CSV. On a phone, use the system share sheet to save to Files or share with another app. Cancelling is not reported as a successful export.",
   "Motion 备份 ZIP 只包含当前空间；有多个空间时请分别备份。恢复备份会替换当前空间，恢复旧备份可能带回以前删除的内容，请先备份现有资料并检查同步连接。": "A Motion backup ZIP contains only the current workspace; back up each workspace separately. Restoring replaces the current workspace and an old backup may bring back previously deleted content. Back up current data first and review your sync connection.",
   "卸载应用可能删除本机资料。桌面可在通用设置迁移资料目录，原目录会保留；手机通过导入、导出转移资料。": "Uninstalling may remove local data. On desktop, move the data directory in General settings; the original directory is retained. On a phone, transfer data through import and export.",
-  "桌面在「设置 → 通用 → 软件更新」检查更新；iOS 通过受邀的 TestFlight 或 App Store 渠道更新。在线文档跟随主分支，安装版本的功能以对应发布说明为准。": "On desktop, check for updates in Settings → General → Software update. On iOS, update through an invited TestFlight or App Store channel. Online documentation follows the main branch; consult your release notes for features available in an installed version.",
   "反馈问题时请提供版本、系统、操作步骤和错误提示。界面问题可附截图；不要公开访问密钥、Apple 账户、签名信息或私人文档。": "When reporting a problem, include the app version, operating system, steps, and error message. Screenshots help with visual issues. Do not disclose access keys, Apple Account details, signing information, or private documents.",
   "开始使用": "Getting started",
   "本机保存、云同步与备份": "Local saves, sync, and backups",
@@ -1042,5 +1041,17 @@
   "版本发布说明": "Release notes",
   "画板顶部「…」提供多选、复制粘贴、尺寸与位置等操作；看板卡片的「…」可以移动分组。手机页面右上角「…」还可在新标签打开页面并调整外观。": "The whiteboard’s top “…” menu provides multiple selection, copy and paste, size, and position controls. Use “…” on a board card to move it between groups. A phone page’s top “…” menu also opens the page in a new tab and changes its appearance.",
   "普通表格可拖选区域、复制粘贴并批量插入行列；触屏工具栏的「…」提供与右键相同的操作。桌面使用 ⌘K / Ctrl+K 搜索资料库，⌘F / Ctrl+F 查找当前页面。": "In regular tables, drag to select ranges, copy and paste, or insert rows and columns in batches. The touch toolbar’s “…” menu provides the same actions as right-click. On desktop, use ⌘K / Ctrl+K to search the workspace and ⌘F / Ctrl+F to find text in the current page.",
-  "目标空间保留同一页面的永久删除记录，请先复制页面后再移动": "The destination contains a permanent deletion record for this page. Duplicate the page before moving it."
+  "目标空间保留同一页面的永久删除记录，请先复制页面后再移动": "The destination contains a permanent deletion record for this page. Duplicate the page before moving it.",
+  "从 GitHub 安装的桌面版在「设置 → 通用 → 软件更新」检查更新；macOS 和 iOS 的商店版通过 TestFlight 或 App Store 更新。在线文档跟随主分支，安装版本的功能以对应发布说明为准。": "Desktop editions installed from GitHub check for updates in Settings → General → Software update. Store editions for macOS and iOS update through TestFlight or the App Store. Online documentation follows the main branch; consult your installed version’s release notes for available features.",
+  "macOS 商店版默认使用独立沙盒，不会自动读取 DMG 版资料。切换渠道前，请分别备份所有空间，再在新渠道导入；两个版本不要同时运行。": "The macOS store edition uses a separate sandbox and does not automatically read DMG data. Before switching channels, back up every space and import them into the new edition. Do not run both editions at the same time.",
+  "重新授权资料目录": "Authorize data directory again",
+  "请选择原资料目录，不会替换或覆盖已有资料。": "Select the original data directory. Existing data will not be replaced or overwritten.",
+  "没有可重新授权的资料目录。": "There is no data directory to authorize again.",
+  "目录访问授权缺失，请通过系统面板重新选择资料目录。": "Directory permission is missing. Select your original data directory in the system panel.",
+  "资料目录授权已失效，请重新选择文件夹。": "Data directory permission has expired. Select the folder again.",
+  "无法访问资料目录，请检查文件夹权限。": "Cannot access the data directory. Check its permissions.",
+  "无法保存目录访问授权，请重新选择文件夹。": "Cannot save directory permission. Select the folder again.",
+  "目录名称不是有效的 UTF-8。": "The directory name is not valid UTF-8.",
+  "目录书签未解析为有效路径。": "The directory bookmark did not resolve to a valid path.",
+  "保存文件": "Save file"
 }

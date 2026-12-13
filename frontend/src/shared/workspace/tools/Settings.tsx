@@ -1,3 +1,4 @@
+import { isMacAppStore, supportsUpdater } from '../../../platform/runtime'
 import { HelpGuide } from '../../ui/HelpGuide'
 import { AppInformation } from '../../ui/AppInformation'
 import { languages, setLocale, useLanguagePreference, useTranslation, type LanguagePreference } from '../../i18n'
@@ -6,7 +7,7 @@ import { ChevronDown, Cloud, Settings2, Info, CircleHelp } from 'lucide-react'
 import { CloudSyncSettings } from '../../sync/CloudSyncPanels'
 import type { CloudSync } from '../../sync/useCloudSync'
 import type { Preferences, Theme } from '../../ui/preferences'
-import { chooseDataDirectory, isDesktop, isNative, isMobile, type NativeStorageSettings } from '../../data/storage'
+import { chooseDataDirectory, isNative, isMobile, type NativeStorageSettings } from '../../data/storage'
 import { Modal } from '../../ui/primitives'
 import { SettingRow } from '../../ui/SettingRow'
 
@@ -128,7 +129,8 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
           {moving && <p className="settings-feedback" role="status">{t('将资料复制到新目录，原目录保留副本。')}</p>}
           {storageError && <p className="settings-feedback form-error" role="alert">{t(storageError)}</p>}
         </>}
-        {isDesktop && <SettingRow label={t('软件更新')}>
+        {isMacAppStore && <SettingRow label={t('软件更新')} description={t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>}
+        {supportsUpdater && <SettingRow label={t('软件更新')}>
           <button type="button" className="soft-button" disabled={moving} onClick={checkForUpdates}>{t('检查更新…')}</button>
         </SettingRow>}
       </> : section === 'sync' ? <CloudSyncSettings cloud={cloud} /> : section === 'help' ? <HelpGuide /> : <AppInformation />}

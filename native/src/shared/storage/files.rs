@@ -1,7 +1,7 @@
 //! 本地文档读取与临时文件替换，供资料库和工作区共用。
 use std::{fs, io, path::PathBuf};
 
-pub(super) fn load_document(path: PathBuf) -> Result<Option<String>, String> {
+pub(crate) fn load_document(path: PathBuf) -> Result<Option<String>, String> {
     match fs::read_to_string(path) {
         Ok(contents) => Ok(Some(contents)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -9,7 +9,7 @@ pub(super) fn load_document(path: PathBuf) -> Result<Option<String>, String> {
     }
 }
 
-pub(super) fn save_document(destination: PathBuf, contents: String) -> Result<(), String> {
+pub(crate) fn save_document(destination: PathBuf, contents: String) -> Result<(), String> {
     save_file(destination, contents.as_bytes())
 }
 

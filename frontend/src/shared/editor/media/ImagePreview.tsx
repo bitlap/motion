@@ -1,3 +1,4 @@
+import { isMacAppStore } from '../../../platform/runtime'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, Maximize2, Scan, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useTranslation } from '../../i18n'
@@ -89,7 +90,7 @@ export function ImagePreview({ images, selected, select, close }: {
     const name = downloadAsset.name || t('图片')
     const filename = extension && !/\.[a-z0-9]{1,12}$/i.test(name) ? `${name}.${extension}` : name
     try {
-      if (isIOS) {
+      if (isIOS || isMacAppStore) {
         await exportFile(await (await fetch(downloadUrl)).blob(), filename)
       } else if (!await downloadImageAsset(downloadAsset.id, filename)) {
         setDownloadStatus(t('图片已下载，无法打开下载文件夹'))

@@ -11,18 +11,24 @@ use tauri::{
 
 const QUIT: &str = "motion-quit";
 const ABOUT: &str = "motion-about";
+#[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
 const CHECK_UPDATE: &str = "motion-check-update";
 const OPEN: &str = "motion-open-window";
 const FEEDBACK: &str = "motion-feedback";
 const SETTINGS: &str = "motion-settings";
 const SAVE_BEFORE_CLOSE: &str = "motion-save-before-close";
 const OPEN_SETTINGS: &str = "motion-open-settings";
+#[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
 const CHECK_FOR_UPDATES: &str = "motion-check-for-updates";
 const ISSUES_PAGE: &str = "https://github.com/bitlap/motion/issues";
 
 struct Strings {
     chinese: bool,
     about: &'static str,
+    #[cfg(any(
+        test,
+        all(feature = "desktop-updater", not(feature = "macos-app-store"))
+    ))]
     check_update: &'static str,
     open: &'static str,
     feedback: &'static str,
@@ -33,6 +39,10 @@ struct Strings {
 const ENGLISH: Strings = Strings {
     chinese: false,
     about: "About Motion",
+    #[cfg(any(
+        test,
+        all(feature = "desktop-updater", not(feature = "macos-app-store"))
+    ))]
     check_update: "Check for Updates…",
     open: "Open Motion",
     feedback: "Send Feedback",
@@ -43,6 +53,10 @@ const ENGLISH: Strings = Strings {
 const SIMPLIFIED: Strings = Strings {
     chinese: true,
     about: "关于 Motion",
+    #[cfg(any(
+        test,
+        all(feature = "desktop-updater", not(feature = "macos-app-store"))
+    ))]
     check_update: "检查更新…",
     open: "打开 Motion",
     feedback: "反馈",
@@ -53,6 +67,10 @@ const SIMPLIFIED: Strings = Strings {
 const TRADITIONAL: Strings = Strings {
     chinese: true,
     about: "關於 Motion",
+    #[cfg(any(
+        test,
+        all(feature = "desktop-updater", not(feature = "macos-app-store"))
+    ))]
     check_update: "檢查更新…",
     open: "開啟 Motion",
     feedback: "意見回饋",
@@ -100,6 +118,7 @@ fn build_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wr
                 true,
                 &[
                     &MenuItem::with_id(app, ABOUT, labels.about, true, None::<&str>)?,
+                    #[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
                     &MenuItem::with_id(app, CHECK_UPDATE, labels.check_update, true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, SETTINGS, labels.settings, true, Some("Cmd+,"))?,
@@ -208,6 +227,7 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
                 eprintln!("Could not open About Motion: {error}");
             }
         }
+        #[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
         CHECK_UPDATE => {
             let _ = reveal_window(app);
             let _ = app.emit_to("main", CHECK_FOR_UPDATES, ());
@@ -238,6 +258,7 @@ fn status_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::W
             &MenuItem::with_id(app, OPEN, labels.open, true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, ABOUT, labels.about, true, None::<&str>)?,
+            #[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
             &MenuItem::with_id(app, CHECK_UPDATE, labels.check_update, true, None::<&str>)?,
             &MenuItem::with_id(app, FEEDBACK, labels.feedback, true, None::<&str>)?,
             &MenuItem::with_id(app, SETTINGS, labels.settings, true, None::<&str>)?,
