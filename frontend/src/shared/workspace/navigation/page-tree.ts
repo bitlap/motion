@@ -77,6 +77,10 @@ export function transferPages(source: Workspace, destination: Workspace, pageId:
 
   const movedIds = subtreeIds(source.pages, [pageId])
   if (destination.pages.some(page => movedIds.has(page.id))) throw new Error('目标空间已包含同一页面，无法合并移动')
+  // 明确永久删除过的身份不能通过移动复活，也不能写出页面与删除记录重叠的快照。
+  if ([...movedIds].some(id => Object.hasOwn(destination.purgedPages ?? {}, id))) {
+    throw new Error('目标空间保留同一页面的永久删除记录，请先复制页面后再移动')
+  }
 
   const subtree = source.pages.filter(page => movedIds.has(page.id))
   const remaining = source.pages.filter(page => !movedIds.has(page.id))
@@ -90,7 +94,8 @@ export function transferPages(source: Workspace, destination: Workspace, pageId:
   }
 
   return {
-    source: { ...source, starter: undefined, pages: remaining, assets: sourceAssets, purgedPages: mergeDeletionPages(source.purgedPages, deletedWorkspacePages({ ...source, pages: subtree, purgedPages: undefined })) },
+    // 移动保留页面身份且允许移回，不能把可逆的位置变更记成永久删除。
+    source: { ...source, starter: undefined, pages: remaining, assets: sourceAssets },
     destination: { ...destination, starter: undefined, assets: destinationAssets,
       pages: [...destination.pages, ...subtree.map(page => page.id === pageId ? revisePage(page, { ...page, parentId }) : page)] },
   }

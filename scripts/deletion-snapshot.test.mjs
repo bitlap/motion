@@ -33,15 +33,21 @@ test('删除标记格式损坏或与现存页面重叠时拒绝导入', () => {
   assert.throws(() => readSnapshot(JSON.stringify({ ...workspace(), purgedPages: { home: ['a'.repeat(64)] } })), /不能重复出现/)
 })
 
-test('跨空间移动在原空间保留删除标记，目标空间保留原文档和子树', () => {
+test('跨空间移动保持可逆，移回原空间不会与永久删除标记冲突', () => {
   const source = workspace(page('a'), page('child', { parentId: 'a' }))
   const destination = { ...workspace(), homeId: 'other-home', pages: [page('other-home')] }
   const moved = transferPages(source, destination, 'a', null)
   assert.deepEqual(moved.source.pages.map(page => page.id), ['home'])
-  assert.deepEqual(Object.keys(moved.source.purgedPages), ['a', 'child'])
+  assert.equal(moved.source.purgedPages, undefined)
   assert.ok(moved.destination.pages.some(page => page.id === 'a'))
   assert.ok(moved.destination.pages.some(page => page.id === 'child'))
   assert.equal(moved.destination.purgedPages, undefined)
+  const returned = transferPages(moved.destination, moved.source, 'a', null)
+  assert.deepEqual(returned.destination.pages.map(page => page.id), ['home', 'a', 'child'])
+  assert.deepEqual(readSnapshot(JSON.stringify(returned.destination)).pages, returned.destination.pages)
+  assert.equal(returned.destination.purgedPages, undefined)
+  const previouslyPurged = { ...destination, purgedPages: { a: [pageFingerprint(source.pages[1])] } }
+  assert.throws(() => transferPages(source, previouslyPurged, 'a', null), /请先复制页面后再移动/)
 })
 
 test('同步恢复使用磁盘基线比较，其他窗口已写入新资料时停止覆盖', async () => {

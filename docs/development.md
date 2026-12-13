@@ -49,7 +49,7 @@ Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状
 
 共享业务放在 `frontend/src/shared/` 和 Rust `shared/` 中，平台系统调用放在 `frontend/src/platform/`、Rust `platform/` 或原生插件中。共享界面按能力调用适配器，不复制一套移动编辑器。各平台复用相同的数据格式；平台发布流程不改变同步协议。
 
-桌面设置、macOS 独立关于窗口与 iOS 关于页统一复用 `AppInformation`，包括平台对应版本、bitlap 维护者信息、GPL 许可、第三方声明、隐私与帮助。平台容器只处理窗口或页面布局；外链统一通过 `platform/links.ts` 调用系统浏览器。
+桌面设置、macOS 独立关于窗口与 iOS 关于页统一复用 `AppInformation`，包括平台对应版本、bitlap 维护者信息、GPL 许可、第三方声明、隐私与帮助。`HelpGuide` 提供同一份中英文离线帮助，设置页和关于窗口共用。行为变化时同时核对帮助、`docs/usage.md` 和 `docs/sync.md`；不要把仅本机保存、交给 iCloud、完整同步或物理清理混为一个状态；普通跨空间移动不能记为永久删除。平台容器只处理窗口或页面布局；外链统一通过 `platform/links.ts` 调用系统浏览器。
 
 `scripts/desktop.mjs` 通过 Tauri 的 `TAURI_APP_PATH` 指定原生工程，通过 `TAURI_FRONTEND_PATH` 指定运行 npm 构建命令的仓库根目录。请使用 `npm run desktop -- …`，避免依赖默认目录发现。Vite 根据模式分别输出根目录的 `dist/` 和 `dist-ios/`。移动端脚本、CI 和发布脚本同样使用 `native/`，生成工程不手工维护。
 

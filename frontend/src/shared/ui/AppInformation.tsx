@@ -3,14 +3,12 @@ import { ArrowUpRight } from 'lucide-react'
 import license from '../../../../LICENSE?raw'
 import { useTranslation } from '../i18n'
 import { openProjectURL } from '../../platform/links'
-import { isMobile } from '../../platform/runtime'
-import { useCompactLayout } from './useCompactLayout'
+import { HelpGuide } from './HelpGuide'
 
 type Notice = { name: string; version: string; license: string; source: string; texts: { name: string; text: string }[] }
 
 export function AppInformation() {
   const t = useTranslation()
-  const compact = useCompactLayout()
   const [notices, setNotices] = useState<Notice[]>()
   const [error, setError] = useState('')
   const link = (label: string, url: string) => <button type="button" className="app-info-link" onClick={() => {
@@ -43,9 +41,7 @@ export function AppInformation() {
     </section>
     <section aria-label={t('使用帮助')}>
       <h3>{t('使用帮助')}</h3>
-      <p>{t('在侧栏管理项目空间、页面与回收站，通过页面菜单导出、打印或查看历史版本。「导入与导出」支持 Motion 备份、Notion、飞书 Markdown、XLSX 和 CSV。')}</p>
-      {(compact || isMobile) && <p>{t('手机编辑工具栏提供撤销、重做、插入和文字格式。页面右上角“…”可查找当前页面、打开新标签、查看历史及调整外观。画板顶部“…”提供多选、复制粘贴、尺寸与位置；看板卡片“…”可移动分组。')}</p>}
-      <p>{t('在设置中连接云服务可在设备间同步。iCloud 使用系统 Apple 账户；应用回到前台时继续检查同步。系统可能暂停后台任务。')}</p>
+      <details><summary>{t('阅读离线使用指南')}</summary><HelpGuide /></details>
     </section>
     <section aria-label={t('第三方开源许可')}>
       <h3>{t('第三方开源许可')}</h3>
