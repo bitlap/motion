@@ -1,7 +1,7 @@
 import { recoverDeletedSpace, changedAfterDeletion } from './recover-deleted-space'
 import { canonical, mergeDeletionPages, validDeletionPages } from './deletions'
 import { translate } from '../i18n'
-import { readSnapshot } from '../data/archive'
+import { readSnapshot } from '../data/archive/archive'
 import { createEmptyWorkspace, defaultSpaceId, isDefaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type SpaceDeletion, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
 import { mergeDocuments } from './merge-documents'

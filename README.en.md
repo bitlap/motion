@@ -27,7 +27,7 @@ macOS release installers use Developer ID signing and Apple notarization, includ
 ## Features
 
 - Block editor with Markdown shortcuts, code highlighting, columns, page outlines, and image cropping, captions, and previews.
-- Tables with grid paste, row and column editing, and CSV export.
+- Select a range by dragging or with Shift + arrow keys, copy and paste cells, and insert rows or columns. Spreadsheet pages support CSV import and export. Import an `.xlsx` file from Excel or Feishu to create a page for each worksheet.
 - Multidimensional tables with table, board, and calendar views that can be embedded and edited in a document.
 - Whiteboards with shapes, sticky notes, images, drawing, and connectors.
 - Workspaces, page trees, tabs, search, and page history.

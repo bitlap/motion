@@ -58,6 +58,7 @@ jobs:
       - run: npm ci
       - run: node --test scripts/ci-changes.test.mjs scripts/release.test.mjs
       - run: npm run test:i18n
+      - run: npm run test:editor
       # build 已包含平台测试与 TypeScript 检查；iOS 只需额外生成对应模式的产物。
       - run: npm run build
       - run: npm exec -- vite build --config frontend/vite.config.ts --mode ios

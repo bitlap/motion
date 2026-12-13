@@ -6,6 +6,8 @@ import { writeFile } from '@tauri-apps/plugin-fs'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { openDB } from 'idb'
 import { defaultSpaceId, defaultSpaceName, key, type SpaceDeletion, type SpaceDetails, type ProjectSpace, type SpaceCatalog, type Workspace } from './model'
+import { isSheetData } from '../sheet/sheet-validation'
+import { validDatabaseFormats } from './cell-format'
 import type { Theme } from '../ui/preferences'
 
 import { isNative } from '../../platform/runtime'
@@ -37,6 +39,12 @@ function parseWorkspace(saved: unknown): Workspace | undefined {
   if (saved == null) return undefined
   const workspace = (typeof saved === 'string' ? JSON.parse(saved) : saved) as Workspace
   if (workspace?.version !== 1 || !Array.isArray(workspace.pages) || !workspace.assets) {
+    throw new Error('无法打开当前版本的资料库')
+  }
+  const validSheets = (blocks: Workspace['pages'][number]['blocks']) =>
+    Array.isArray(blocks) && blocks.every(item => item.sheetData === undefined || (item.kind === 'markdown' && isSheetData(item.sheetData)))
+  if (workspace.pages.some(page => !validSheets(page.blocks) || page.versions?.some(version => !validSheets(version.blocks))
+    || (page.database && (!Array.isArray(page.database.fields) || !validDatabaseFormats(page.database))))) {
     throw new Error('无法打开当前版本的资料库')
   }
   return workspace

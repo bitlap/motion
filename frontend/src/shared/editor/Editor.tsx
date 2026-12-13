@@ -5,31 +5,36 @@ import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { block, headingLevel, isListKind, listStart, titleOf, type Asset, type Block, type BlockKind, type ColorRange, type ImageCrop, type Page, type TextColor } from '../data/model'
 import { emptyBoard } from '../data/board'
-import { useBlockDrag } from './block-drag'
-import { recordBlocks, restoreBlocks, type BlockHistory } from './block-history'
-import { normalizeColumns, placeBlock, removeFromColumns, type BlockSide } from './block-layout'
-import type { documentLayout } from './section-layout'
-import { codeFenceAt, hasInlineMarkdown, lineRange, markdownParagraph, markdownShortcut, newMarkdownTable, pastedMarkdownBlocks,
+import { readSheetTable, withSheetTable } from '../sheet/sheet'
+import { useBlockDrag } from './blocks/block-drag'
+import { useDocumentRange } from './text/use-document-range'
+import { recordBlocks, restoreBlocks, type BlockHistory } from './blocks/block-history'
+import { normalizeColumns, placeBlock, removeFromColumns, type BlockSide } from './blocks/block-layout'
+import type { documentLayout } from './sections/section-layout'
+import { moveDocumentBlock, moveNeighbours, sectionBlocks } from './sections/section-operations'
+import { writeSectionClipboard } from './sections/section-clipboard'
+import { clipboardBlocks, pastedFilesWithHtml } from './text/rich-paste'
+import { codeFenceAt, hasInlineMarkdown, lineRange, markdownParagraph, markdownShortcut, newMarkdownTable,
   readMarkdownFence, readMarkdownTable, remarkEditableParagraphs, remarkPreserveLines, stripClosingFence,
-  updateMarkdownFence, writeMarkdownTable, type MarkdownFence, type MarkdownTable } from './markdown-input'
-import { TableBlock } from './TableBlock'
-import { DocumentImage, type ImageLayout } from './DocumentImage'
-import { ImagePreview, type GalleryImage } from './ImagePreview'
-import { useAssetUrl } from './asset-url'
-import { InlineBlockInput, blockFieldAtStart, readBlockField, selectBlockField, splitBlockField, type BlockField } from './InlineBlockInput'
-import { BlockPopover } from './BlockPopover'
+  updateMarkdownFence, writeMarkdownTable, type MarkdownFence } from './text/markdown-input'
+import { TableBlock } from '../sheet/TableBlock'
+import { DocumentImage, type ImageLayout } from './media/DocumentImage'
+import { ImagePreview, type GalleryImage } from './media/ImagePreview'
+import { useAssetUrl } from './media/asset-url'
+import { InlineBlockInput, blockFieldAtStart, readBlockField, selectBlockField, splitBlockField, type BlockField } from './text/InlineBlockInput'
+import { BlockPopover } from './blocks/BlockPopover'
 import { IconPicker } from '../ui/IconPicker'
 import { isPageIcon } from '../ui/icons'
 import { PageGlyph } from '../ui/primitives'
 import { useCompactLayout } from '../ui/useCompactLayout'
 import { isMobile } from '../../platform/runtime'
-import { InsertBlockMenu } from './InsertBlockMenu'
-import { Redo2, Undo2 } from 'lucide-react'
+import { InsertBlockMenu } from './blocks/InsertBlockMenu'
+import { Copy, Redo2, Undo2 } from 'lucide-react'
 import { BoardBlock } from './board/BoardBlock'
-import type { OpenPage } from '../workspace/tabs'
-import { paintText, remarkTextColors, shiftTextColors, textColors } from './text-colors'
+import type { OpenPage } from '../workspace/navigation/tabs'
+import { paintText, remarkTextColors, shiftTextColors, textColors } from './text/text-colors'
 
-const CodeBlock = lazy(() => import('./CodeBlock').then(module => ({ default: module.CodeBlock })))
+const CodeBlock = lazy(() => import('./code/CodeBlock').then(module => ({ default: module.CodeBlock })))
 
 type BlockChoice = Exclude<BlockKind, 'toggle'> | 'table'
 
@@ -87,7 +92,7 @@ export function Attachment({ id, text, image, assets, imageLayout }: {
 type FencedMarkdown = {
   source: string
   update: (fence: MarkdownFence, patch: { text?: string; language?: string }) => void
-  editText?: (start: number, end: number, text: string, typing?: boolean) => void
+  editText?: (start: number, end: number, text: string, typing?: boolean | string) => void
   listCaret?: RefObject<number | undefined>
   exitList?: (start: number, end: number) => void
   splitParagraph?: (start: number, end: number, before: string, after: string) => void
@@ -252,7 +257,7 @@ function MarkdownTableView({ node, children }: MarkdownNodeProps) {
     ? markdownParagraph(context.source, start, end, false) : undefined
   const table = section ? readMarkdownTable(section.text) : undefined
   return table && section && context ? <TableBlock table={table} focus={false}
-    change={(text, cell) => context.editText?.(section.start, section.end, section.format(text), cell !== undefined)} />
+    change={(grid, cell) => context.editText?.(section.start, section.end, section.format(writeMarkdownTable(grid)), cell)} />
     : <table>{children}</table>
 }
 
@@ -331,7 +336,8 @@ const RenderedMarkdownBlock = memo(function RenderedMarkdownBlock({ item, defini
       editText: item.kind === 'markdown' ? (start, end, text, typing) => {
         const live = actions.current.blocks.current.find(block => block.id === item.id)
         if (live?.text.slice(start, end) === item.text.slice(start, end)) {
-          actions.current.change(item.id, { text: live.text.slice(0, start) + text + live.text.slice(end) }, typing ? `${item.id}:${start}` : undefined)
+          const group = typeof typing === 'string' ? `${item.id}:${start}:${typing}` : typing ? `${item.id}:${start}` : undefined
+          actions.current.change(item.id, { text: live.text.slice(0, start) + text + live.text.slice(end) }, group)
         }
       } : undefined,
       update(fence, patch) {
@@ -342,14 +348,6 @@ const RenderedMarkdownBlock = memo(function RenderedMarkdownBlock({ item, defini
       },
     } : undefined} />
 })
-
-const tables = new WeakMap<Block, MarkdownTable | undefined>()
-
-function tableFor(item: Block) {
-  if (item.kind !== 'markdown') return
-  if (!tables.has(item)) tables.set(item, readMarkdownTable(item.text))
-  return tables.get(item)
-}
 
 function sourceCaret(container: HTMLElement, source: string, x: number, y: number) {
   const nodePosition = document.caretPositionFromPoint?.(x, y)
@@ -487,7 +485,7 @@ type BlockMenuState = {
 }
 
 type RowPresentation = {
-  item: Block; index: number; last: boolean; selected: boolean; retained: boolean
+  item: Block; index: number; selected: boolean; retained: boolean
   foldable: boolean; folded: boolean; hidden: boolean; listNumber?: number
   entry: boolean; focusEnd: boolean
   visibleMenu?: BlockMenuState; dropSide?: BlockSide; dragging: boolean
@@ -514,6 +512,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   const [previewId, setPreviewId] = useState<string>()
   const popover = useRef<HTMLDivElement>(null)
   const input = useRef<BlockField>(null)
+  const plainPasteUntil = useRef(0)
   const editor = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
   const pendingCaret = useRef<{ id: string; offset: number; atEnd?: boolean }>(undefined)
@@ -530,7 +529,41 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   const markdownActions = useRef<MarkdownActions>({ blocks: current, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph })
   markdownActions.current = { blocks: current, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph }
   const editingKind = editing === draft.id ? draft.kind : blocks.find(item => item.id === editing)?.kind
-  const drag = useBlockDrag(editor, (id, target) => move(id, target.id, target.side), () => setMenu(undefined))
+  const documentRange = useDocumentRange(editor, {
+    blocks, readPaste: readPastedBlocks, isPlainPaste, addAttachment, report,
+    commit(next, caret) {
+      update(next)
+      if (caret) {
+        pendingCaret.current = caret
+        setEditing(caret.id)
+      }
+      setMenu(undefined)
+    },
+    focus(point) {
+      pendingCaret.current = point
+      setEditing(point.id)
+    },
+  })
+  const drag = useBlockDrag(editor, (id, target) => move(id, target.id, target.side), id => {
+    setMenu(undefined)
+    if (!folded.has(id) || !sections.foldable.has(id)) return
+    const items = sectionBlocks(current.current, sections, id)
+    const level = headingLevel(items[0].kind)!
+    const ends = new Map<string, string>()
+    for (const item of current.current) {
+      const parents = sections.owners.get(item.id) ?? []
+      if (parents.some(parent => folded.has(parent))) continue
+      for (const parent of parents) ends.set(parent, item.id)
+    }
+    for (const item of current.current) {
+      if ((headingLevel(item.kind) ?? 0) > level) ends.delete(item.id)
+    }
+    return {
+      members: new Set(items.map(item => item.id)),
+      split: !items[0].column && items.some(item => item.column),
+      label: t('整节 · {0} 个块', items.length), ends,
+    }
+  })
 
   useEffect(() => () => { history.group = undefined }, [history])
 
@@ -538,7 +571,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const field = input.current
     return {
       blocks: current.current,
-      caret: field && focusedBlock.current ? { id: focusedBlock.current, offset: readBlockField(field).start } : undefined,
+      caret: documentRange.sourcePoint() ?? (field && focusedBlock.current ? { id: focusedBlock.current, offset: readBlockField(field).start } : undefined),
     }
   }
 
@@ -552,6 +585,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   function undoOrRedo(redo: boolean) {
     const entry = restoreBlocks(history, editState(), redo)
     if (!entry) return
+    documentRange.clear()
     const caret = entry.caret && (entry.blocks.some(item => item.id === entry.caret?.id)
       ? entry.caret : { id: draft.id, offset: 0 })
     pendingCaret.current = caret
@@ -567,7 +601,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       if (target === document.body) return true
       if (!editor.current?.contains(target)) return false
       return !target.matches('input, textarea, [contenteditable]') || target === input.current ||
-        target.matches('.cm-content, .table-cell-input, .inline-block-input')
+        target.matches('.cm-content, .table-cell-input, .inline-block-input, .document-range-input')
     }
     function shortcut(event: globalThis.KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing || event.keyCode === 229 || !canRestore(event.target)) return
@@ -641,6 +675,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     update(source.map(item => item.id === id ? { ...item,
       ...(patch.text !== undefined && { colors: shiftTextColors(item.colors, item.text, patch.text) }),
       ...(patch.kind !== undefined && patch.kind !== item.kind && {
+        sheetData: undefined,
         imageWidth: undefined, imageCaption: undefined, imageAlign: undefined, imageOriginal: undefined, imageCrop: undefined,
       }),
       ...patch,
@@ -693,7 +728,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const after = tail.replace(/^\r?\n/, '')
     const suffixStart = item.text.length - after.length
     const replacement: Block[] = inserted.map((entry, position) => ({
-      ...entry, column: item.column, id: position === 0 && !before.trim() ? item.id : entry.id,
+      ...entry, column: item.column ?? entry.column, id: position === 0 && !before.trim() ? item.id : entry.id,
     }))
     const focus = replacement[focusIndex]
     if (before.trim()) replacement.unshift({ ...item, text: before,
@@ -712,22 +747,23 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     return focus.id
   }
 
-  async function pasteAttachments(files: File[], item: Block, field: BlockField) {
+  async function pasteAttachments(files: File[], item: Block, field: BlockField, html: string) {
     const selection = readBlockField(field)
     const parts = item.kind === 'text' && field === input.current ? splitBlockField(field) : undefined
-    const inserted: Block[] = []
+    const attachments: Block[] = []
     let failure: string | undefined
     for (const file of files) {
       const kind = file.type.startsWith('image/') ? 'image' : 'file'
       const name = file.name || t(kind === 'image' ? '图片' : '附件')
       try {
         const asset = await addAttachment(file.name ? file : new File([file], name, { type: file.type }))
-        inserted.push({ ...block(kind, name), asset })
+        attachments.push({ ...block(kind, name), asset })
       } catch (error) {
         failure ??= error instanceof Error ? error.message : t('无法保存附件')
       }
     }
     if (failure) report(failure)
+    const inserted = pastedFilesWithHtml(html, attachments)
     if (!inserted.length) return
 
     const mounted = !!editor.current
@@ -773,7 +809,22 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     }
   }
 
+  function rememberPasteMode(event: KeyboardEvent<HTMLDivElement>) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'v') {
+      plainPasteUntil.current = event.shiftKey ? performance.now() + 1500 : 0
+    }
+  }
+
+  function isPlainPaste() { return performance.now() < plainPasteUntil.current }
+
+  function readPastedBlocks(data: DataTransfer) {
+    const plainOnly = isPlainPaste()
+    plainPasteUntil.current = 0
+    return clipboardBlocks(data, plainOnly, { assets, pages })
+  }
+
   function handleAttachmentPaste(event: ClipboardEvent<HTMLDivElement>) {
+    if (isPlainPaste()) return
     const field = event.target instanceof Element ? event.target.closest<BlockField>('.inline-block-input, .block-edit textarea') : null
     if (!field) return
     const { files, items } = event.clipboardData
@@ -787,7 +838,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     if (!item) return
     event.preventDefault()
     setMenu(undefined)
-    void pasteAttachments(attachments, item, field)
+    void pasteAttachments(attachments, item, field, field instanceof HTMLTextAreaElement ? '' : event.clipboardData.getData('text/html'))
   }
 
   function exitList(item: Block, start: number, end: number) {
@@ -877,8 +928,20 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   function move(from: string, target: string, side: BlockSide) {
-    const next = placeBlock(current.current, from, target, side)
+    const next = moveDocumentBlock(current.current, sections, folded, from, target, side)
     if (next !== current.current) update(next)
+  }
+
+  function neighbours(item: Block) {
+    return moveNeighbours(current.current, sections, folded, item)
+  }
+
+  async function copySection(id: string) {
+    try {
+      await writeSectionClipboard(sectionBlocks(current.current, sections, id), { pages, assets })
+      report(t('已复制'))
+    } catch { report(t('无法复制内容')) }
+    setMenu(undefined)
   }
 
   function removeBlock(id: string) {
@@ -919,6 +982,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   function format(item: Block, marker: string) {
+    if (documentRange.format(marker)) return
     const field = input.current
     if (!field) return
     const { start, end, value } = readBlockField(field)
@@ -1114,8 +1178,8 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     }
   }
 
-  function renderRow({ item, index, last, selected, retained, foldable, folded, hidden, listNumber, entry, focusEnd, visibleMenu, dropSide, dragging, definitions, assets, pages, t }: RowPresentation) {
-      const table = tableFor(item)
+  function renderRow({ item, index, selected, retained, foldable, folded, hidden, listNumber, entry, focusEnd, visibleMenu, dropSide, dragging, definitions, assets, pages, t }: RowPresentation) {
+      const table = readSheetTable(item)
       const kind = table ? 'table' : item.kind === 'toggle' ? 'h3' : item.kind
       const choice = choiceByKind.get(kind)
       const KindIcon = choice?.icon ?? AlignLeft
@@ -1130,13 +1194,19 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       const textEvents = {
         onKeyDown: (event: KeyboardEvent<BlockField>) => handleKey(event, item, index),
         onPaste: (event: ClipboardEvent<BlockField>) => {
-          if (event.defaultPrevented) return
-          const pasted = pastedMarkdownBlocks(event.clipboardData.getData('text/plain'))
-          if (!pasted.length) return
+          if (event.defaultPrevented || event.currentTarget instanceof HTMLTextAreaElement) return
+          const items = readPastedBlocks(event.clipboardData)
+          if (!items.length) return
           event.preventDefault()
-          const items = pasted.map(item => ({ ...block(), ...item }))
-          if (items.at(-1)?.kind === 'divider') items.push(block())
           const { value, start, end } = readBlockField(event.currentTarget)
+          if (items.length === 1 && items[0].kind === 'text') {
+            const inserted = items[0].text
+            pendingCaret.current = { id: item.id, offset: start + inserted.length }
+            change(item.id, { text: value.slice(0, start) + inserted + value.slice(end) })
+            setMenu(undefined)
+            return
+          }
+          if (items.at(-1)?.kind === 'divider') items.push(block())
           insertBlocks({ ...item, text: value }, start, end, items, items.length - 1)
         },
         onCompositionStart: () => { composing.current = true },
@@ -1174,6 +1244,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       const controls = visibleMenu?.mode === 'type' || visibleMenu?.mode === 'mention' ? listId : undefined
       const activeDescendant = controls && suggestions.length ? `${listId}-${visibleMenu?.selected ?? 0}` : undefined
       const foldLabel = t(folded ? '展开标题内容' : '收起标题内容')
+      const adjacent = visibleMenu?.mode === 'options' ? neighbours(item) : undefined
       return <div id={`block-${item.id}`} data-editor-block={item.id} data-kind={kind} data-block-color={item.color}
         data-editor-entry={entry || undefined} data-editor-draft={item.id === draft.id || undefined}
         tabIndex={divider ? 0 : editable ? undefined : -1}
@@ -1213,7 +1284,10 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
           </button>}
         </div>)}
         {table ? <TableBlock table={table} focus={selected} focusEnd={focusEnd} sheet={sheet}
-          change={(text, cell) => change(item.id, { text }, cell ? `${item.id}:${cell}` : false)} />
+          undo={sheet && history.past.length ? () => undoOrRedo(false) : undefined}
+          redo={sheet && history.future.length ? () => undoOrRedo(true) : undefined}
+          change={(grid, cell) => change(item.id, sheet || item.sheetData ? withSheetTable(item, grid)
+            : { text: writeMarkdownTable(grid) }, cell ? `${item.id}:${cell}` : false)} />
           : render(item, editable ? <>
           {keepInput && <div className="block-edit" hidden={!active && !entry}>
           {!entry && <div className="format-bar">
@@ -1262,11 +1336,12 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
             <button onClick={() => add(item.id)}><Plus size={15} />{t('在下方添加块')}</button>
             {foldable && <button onClick={() => { toggleFold(item.id); setMenu(undefined) }}>
               {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}{foldLabel}</button>}
+            {headingLevel(item.kind) && <button onClick={() => void copySection(item.id)}><Copy size={15} />{t('复制整节')}</button>}
             {editable && <button onClick={() => showColors(item)}><Palette size={15} />{t('文字颜色')}</button>}
             {item.column ? <button onClick={() => { update(removeFromColumns(current.current, item.id)); setMenu(undefined) }}><Columns2 size={15} />{t('移出分栏')}</button>
               : <button onClick={() => splitColumn(item)}><Columns2 size={15} />{t('并排分栏')}</button>}
-            <button disabled={index === 0} onClick={() => { const target = current.current[index - 1]; if (target) move(item.id, target.id, 'before'); setMenu(undefined) }}><ArrowUp size={15} />{t('上移')}</button>
-            <button disabled={last} onClick={() => { const target = current.current[index + 1]; if (target) move(item.id, target.id, 'after'); setMenu(undefined) }}><ArrowDown size={15} />{t('下移')}</button>
+            <button disabled={!adjacent?.up} onClick={() => { if (adjacent?.up) move(item.id, adjacent.up.id, 'before'); setMenu(undefined) }}><ArrowUp size={15} />{t(folded ? '上移整节' : '上移')}</button>
+            <button disabled={!adjacent?.down} onClick={() => { if (adjacent?.down) move(item.id, adjacent.down.id, 'after'); setMenu(undefined) }}><ArrowDown size={15} />{t(folded ? '下移整节' : '下移')}</button>
             <button className="danger" onClick={() => removeBlock(item.id)}><Trash2 size={15} />{t('删除块')}</button>
           </>}
           {visibleMenu.mode === 'color' && <div className="color-palette" role="group" aria-label={visibleMenu.range ? t('选中文字颜色') : t('整块文字颜色')}>
@@ -1299,15 +1374,16 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   const rowElement = (item: Block) => {
     const index = positions.get(item.id) ?? blocks.length
     const visibleMenu = menu?.id === item.id ? menu : undefined
-    return <EditorRow key={item.id} item={item} index={index} last={index === blocks.length - 1}
+    return <EditorRow key={item.id} item={item} index={index}
       selected={editing === item.id} retained={retainedBlock.current === item.id} visibleMenu={visibleMenu}
       entry={entryId === item.id} focusEnd={pendingCaret.current?.id === item.id && pendingCaret.current.atEnd === true}
       foldable={sections.foldable.has(item.id)} folded={folded.has(item.id)} hidden={isHidden(item)} listNumber={sections.numbers.get(item.id)}
-      dropSide={drag.target?.id === item.id ? drag.target.side : undefined} dragging={drag.dragging === item.id}
+      dropSide={(drag.target?.indicator ?? drag.target?.id) === item.id ? drag.target?.side : undefined} dragging={drag.dragging === item.id}
       assets={assets} definitions={definitions} pages={item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
       render={latestRow} t={t} />
   }
-  return <div ref={editor} className="editor" data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onPasteCapture={handleAttachmentPaste} onKeyDown={event => {
+  return <div ref={editor} className="editor" data-single-grid={sheet && blocks.length === 1 || undefined}
+    data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onKeyDownCapture={rememberPasteMode} onPasteCapture={handleAttachmentPaste} onKeyDown={event => {
     if (event.key === 'Escape' && menu) {
       if (popover.current?.contains(event.target as Node)) menu.anchor?.focus({ preventScroll: true })
       setMenu(undefined)
@@ -1315,10 +1391,11 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !popover.current?.contains(event.relatedTarget)) setMenu(undefined)
   }}>
-    {(compact || isMobile) && <div className="editor-touch-toolbar" role="toolbar" aria-label={t('编辑工具')}>
+    {!sheet && <textarea ref={documentRange.proxy} className="document-range-input" tabIndex={-1} aria-label={t('编辑块')} />}
+    {!sheet && (compact || isMobile) && <div className="editor-touch-toolbar" role="toolbar" aria-label={t('编辑工具')}>
       <button type="button" disabled={!history.past.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(false)}><Undo2 size={17} />{t('撤销')}</button>
       <button type="button" disabled={!history.future.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(true)}><Redo2 size={17} />{t('重做')}</button>
-      {!sheet && <button type="button" onClick={() => setInserting(true)}><Plus size={17} />{t('插入')}</button>}
+      <button type="button" onClick={() => setInserting(true)}><Plus size={17} />{t('插入')}</button>
       {editing && !['board', 'image', 'file', 'page', 'divider', 'code'].includes(editingKind ?? '') && <div className="editor-touch-formats" role="group" aria-label={t('文字格式')}>
         {formatActions.map(({ Icon, marker, label }) => <button type="button" key={label} aria-label={t(label)} title={t(label)}
           onPointerDown={event => event.preventDefault()} onClick={() => { const item = current.current.find(item => item.id === editing); if (item) format(item, marker) }}><Icon size={17} /></button>)}

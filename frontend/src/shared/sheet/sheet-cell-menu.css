@@ -1,0 +1,17 @@
+.sheet-cell-menu.popover {
+  position: fixed;
+  z-index: 32;
+  width: max-content;
+  min-width: min(174px, calc(100vw - 12px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet-cell-menu button svg { flex: none; }
+.sheet-cell-menu button:not(:disabled):focus-visible { outline: none; background: var(--accent-soft); }
+.sheet-cell-menu button:disabled { opacity: .42; }
+.sheet-cell-menu [role="separator"] { height: 1px; margin: 3px 4px; background: var(--line); }
+
+@media (pointer: coarse) {
+  .sheet-cell-menu.popover button { min-height: 44px; }
+}

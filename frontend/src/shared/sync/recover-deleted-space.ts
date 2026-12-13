@@ -1,5 +1,6 @@
 import { translate } from '../i18n'
 import type { Page, SpaceDeletion, Workspace } from '../data/model'
+import { remapBlockPageLinks } from '../data/page-links'
 import { pageFingerprint } from './deletions'
 import { mergeDocuments } from './merge-documents'
 
@@ -25,10 +26,7 @@ export function recoverDeletedSpace(destination: Workspace, branches: Workspace[
   const folderId = `recovered-space-${identity}`
   const folder: Page = { id: folderId, title: translate('恢复的文档'), parentId: null, icon: 'folder',
     blocks: [], favorite: false, updatedAt: '2000-01-01T00:00:00.000Z' }
-  const remap = (text: string) => text.replace(/motion-page:([\w-]+)/g, (match, id) => `motion-page:${mapping.get(id) ?? id}`)
-  const blocks = (blocks: Page['blocks']) => blocks.map(block => ({ ...block, text: remap(block.text),
-    ...(block.extra === undefined ? {} : { extra: remap(block.extra) }),
-    ...(block.target ? { target: mapping.get(block.target) ?? block.target } : {}) }))
+  const blocks = (blocks: Page['blocks']) => blocks.map(block => remapBlockPageLinks(block, mapping))
   const pages = recovered.pages.map(page => ({ ...page, id: mapping.get(page.id)!, deleted: false,
     parentId: page.parentId && mapping.get(page.parentId) || folderId,
     blocks: blocks(page.blocks),

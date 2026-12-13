@@ -29,7 +29,7 @@
 :root[data-platform="ios"] .modal:not(.settings-dialog):not(.board-dialog):not(.content-sheet):not([data-presentation="page"]) { max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom)) - var(--modal-top-gap, 0px) - 24px); }
 @media (max-width: 640px) {
   :root[data-platform="ios"] .sidebar { top: calc(var(--motion-safe-top, env(safe-area-inset-top)) + var(--titlebar-height)); bottom: var(--motion-safe-bottom, env(safe-area-inset-bottom)); }
-  :root[data-platform="ios"] .work-area { padding: 0 18px 32px 34px; }
+  :root[data-platform="ios"] .work-area:not(.data-workspace) { padding: 0 18px 32px 34px; }
   :root[data-platform="ios"] .nav-page { min-height: 44px; }
   :root[data-platform="ios"] .modal.board-dialog { width: 100%; height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom))); border-radius: 0; }
 }

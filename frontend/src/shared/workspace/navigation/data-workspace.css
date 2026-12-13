@@ -1,0 +1,47 @@
+/* Data pages use the workspace viewport. Documents keep their reading margins. */
+.work-area.data-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+.data-workspace > .document {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+.data-workspace > .document > :is(.editor, .database) {
+  flex: 1;
+  min-height: 0;
+}
+
+.data-workspace .editor { overflow: auto; }
+.data-workspace .editor:not([data-single-grid]) .sheet-grid > .table-block-scroll { flex: none; }
+.data-workspace .editor[data-single-grid],
+.data-workspace .editor[data-single-grid] > .editor-row {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.data-workspace .editor[data-single-grid] > .editor-row {
+  flex: 1;
+  padding: 0;
+  margin: 0;
+}
+
+.data-workspace .child-pages {
+  flex: none;
+  max-height: 30%;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 12px;
+}
+.data-child-pages summary { padding-block: 6px; cursor: pointer; color: var(--muted); font-size: 12px; }
+.data-child-pages summary span { margin-inline-start: 3px; font-variant-numeric: tabular-nums; }

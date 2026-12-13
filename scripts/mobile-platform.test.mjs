@@ -66,3 +66,26 @@ test('画板双指缩放保持内容锚点，双指平移不改变比例，并�
   assert.equal(pinchViewport(view, start, [{ x: -500, y: 0 }, { x: 500, y: 0 }], .1, 4).scale, 4)
   assert.equal(pinchViewport(view, start, [{ x: 0, y: 0 }, { x: 0, y: 0 }], .1, 4).scale, .1)
 })
+
+test('画板拖拽复用吸附后的预览，并跟随辅助线、修饰键和目标图形变化', async () => {
+  const result = await build({ entryPoints: ['frontend/src/shared/editor/board/move-preview.ts'], bundle: true, write: false, format: 'esm', platform: 'node' })
+  const { createMovePreview } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  const box = { id: 'moving', kind: 'rectangle', x: 0, y: 0, width: 20, height: 20 }
+  const other = { ...box, id: 'target', x: 100, y: 100 }
+  const boxes = new Map([[box.id, box], [other.id, other]])
+  const move = createMovePreview([box])
+  const snapped = move(98, 102, boxes, 7)
+  assert.deepEqual(snapped.changes, [{ ...box, x: 100, y: 100 }])
+  assert.equal(snapped.guides.length, 2)
+  assert.equal(move(101, 97, boxes, 7), snapped)
+  const free = move(100, 100, boxes)
+  assert.deepEqual(free.changes, snapped.changes)
+  assert.deepEqual(free.guides, [])
+  assert.deepEqual(move(98, 102, boxes).changes, [{ ...box, x: 98, y: 102 }])
+  assert.deepEqual(move(98, 102, boxes, 7), snapped)
+
+  const replaced = new Map(boxes).set(other.id, { ...other, x: 140, y: 140 })
+  const updated = move(98, 102, replaced, 7)
+  assert.deepEqual(updated.changes, [{ ...box, x: 98, y: 102 }])
+  assert.deepEqual(updated.guides, [])
+})

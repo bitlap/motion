@@ -31,10 +31,11 @@ macOS 调试应用可用 `npm run desktop -- build --debug --bundles app` 构建
 
 | 路径 | 内容 |
 | --- | --- |
-| [`frontend/src/shared/workspace`](../frontend/src/shared/workspace/) | 项目空间、页面树、标签、搜索、页面历史和设置 |
-| [`frontend/src/shared/editor`](../frontend/src/shared/editor/) | 文档编辑、代码块、大纲和画板 |
-| [`frontend/src/shared/database`](../frontend/src/shared/database/) | 表格、看板和日历 |
-| [`frontend/src/shared/data`](../frontend/src/shared/data/) | 数据模型、持久化、导入与备份 |
+| [`frontend/src/shared/workspace`](../frontend/src/shared/workspace/) | 工作区入口。`navigation/` 管理侧栏和标签，`pages/` 管理历史、打印和回收站，`spaces/` 管理项目空间，`tools/` 放置搜索、设置与导入导出面板 |
+| [`frontend/src/shared/editor`](../frontend/src/shared/editor/) | 文档编辑入口。`text/` 管理文本选区和粘贴，`blocks/` 管理通用块操作，`sections/` 管理章节，`document/` 放置文档菜单和大纲，`code/`、`media/` 和 `board/` 分别管理代码块、媒体和画板 |
+| [`frontend/src/shared/sheet`](../frontend/src/shared/sheet/) | 普通表格的网格、工具栏、编辑、选区、剪贴板与数据规则 |
+| [`frontend/src/shared/database`](../frontend/src/shared/database/) | 多维表格的表格、看板和日历视图 |
+| [`frontend/src/shared/data`](../frontend/src/shared/data/) | 通用数据模型、持久化和页面版本。`archive/` 管理导入、导出与备份 |
 | [`frontend/src/shared/sync`](../frontend/src/shared/sync/) | 云存储配置、同步和冲突处理 |
 | [`frontend/src/shared/i18n`](../frontend/src/shared/i18n/) | 界面语言资源与语言切换 |
 | [`frontend/src/shared/ui`](../frontend/src/shared/ui/) | 通用组件、主题和样式 |

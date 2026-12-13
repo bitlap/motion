@@ -11,7 +11,7 @@ const { outputFiles } = await build({
   stdin: { contents: "export * from './frontend/src/shared/sync/deletions'; export * from './frontend/src/shared/sync/recover-deleted-space'; export * from './frontend/src/shared/sync/merge-documents'; export * from './frontend/src/shared/sync/sync-spaces'", resolveDir: process.cwd() },
   bundle: true, write: false, format: 'cjs', platform: 'node',
   plugins: [{ name: 'memory-sync', setup(build) {
-    build.onResolve({ filter: /^\.\.\/(i18n|data\/(archive|model|storage))$/ }, ({ path }) => ({ path, namespace: 'fixture' }))
+    build.onResolve({ filter: /^\.\.\/(i18n|data\/(archive\/archive|model|storage))$/ }, ({ path }) => ({ path, namespace: 'fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents:
       path.endsWith('i18n') ? 'export const translate=s=>s' :
       path.endsWith('archive') ? 'export const readSnapshot=JSON.parse' :
@@ -214,6 +214,8 @@ test('冲突文档内的页面块与历史链接都映射到对应副本，删�
   const documents = text => workspace(page('parent', text, { blocks: [
     { id: 'link', kind: 'page', text, target: 'child' },
     { id: 'markdown', kind: 'markdown', text: '[child](motion-page:child)' },
+    { id: 'sheet', kind: 'markdown', text: '', sheetData: { version: 1, align: [null],
+      rows: [['motion-page:child'], [{ text: 'child', source: '[child](motion-page:child)', format: { bold: true } }]] } },
   ], versions: [{ id: 'history', capturedAt: '2026-12-13T00:00:00Z', title: 'history', blocks: [{ id: 'old-link', kind: 'page', text: '', target: 'child' }] }] }),
   page('child', 'child', { parentId: 'parent' }))
   const result = merge([documents('left'), documents('right')]).workspace
@@ -221,6 +223,8 @@ test('冲突文档内的页面块与历史链接都映射到对应副本，删�
   const childId = result.pages.find(p => p.parentId === copy.id).id
   assert.equal(copy.blocks[0].target, childId)
   assert.equal(copy.blocks[1].text, `[child](motion-page:${childId})`)
+  assert.deepEqual(copy.blocks[2].sheetData.rows,
+    [[`motion-page:${childId}`], [{ text: 'child', source: `[child](motion-page:${childId})`, format: { bold: true } }]])
   assert.equal(copy.versions[0].blocks[0].target, childId)
   const base = documents('base'), deletion = workspace(), edited = documents('base')
   edited.pages.find(p => p.id === 'child').blocks[0].text = 'edited child'
@@ -283,6 +287,7 @@ test('空间恢复保留数据库祖先、字段、记录及链接，重复恢�
   const deletion = { space: { id: 'custom', name: 'custom' }, pages: deletedWorkspacePages(before) }
   const after = clone(before)
   after.pages.find(p => p.id === 'row').blocks[0].text = 'motion-page:db'
+  after.pages.find(p => p.id === 'row').blocks[0].sheetData = { version: 1, align: [null], rows: [['motion-page:db'], [{ text: 'motion-page:db', source: '[db](motion-page:db)' }]] }
   const selected = changedAfterDeletion(after, deletion)
   assert.equal(selected.pages.length, 2)
   const first = clone(recoverDeletedSpace(workspace(), [selected], 'custom'))
@@ -291,6 +296,8 @@ test('空间恢复保留数据库祖先、字段、记录及链接，重复恢�
   assert.equal(restoredDb.database.rows[0].pageId, restoredRow.id)
   assert.equal(restoredRow.parentId, restoredDb.id)
   assert.equal(restoredRow.blocks[0].text, `motion-page:${restoredDb.id}`)
+  assert.equal(restoredRow.blocks[0].sheetData.rows[0][0], `motion-page:${restoredDb.id}`)
+  assert.equal(restoredRow.blocks[0].sheetData.rows[1][0].source, `[db](motion-page:${restoredDb.id})`)
   restoredRow.blocks[0].text = 'edited after recovery'
   assert.deepEqual(clone(recoverDeletedSpace(first, [selected], 'custom')), first)
   const purged = { ...first, pages: first.pages.filter(p => p.id !== restoredRow.id), purgedPages: { [restoredRow.id]: [pageFingerprint(restoredRow)] } }

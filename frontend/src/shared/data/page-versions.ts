@@ -1,4 +1,5 @@
 import { key, type Page, type PageVersion } from './model'
+import type { CellFormat } from './cell-format'
 
 const snapshotInterval = 60_000
 const versionLimit = 20
@@ -11,8 +12,28 @@ export function savePageVersion(page: Page, capturedAt = new Date()): Page {
   const snapshot: PageVersion = { id: key(), capturedAt: capturedAt.toISOString(), title: page.title, blocks: page.blocks }
   const remaining = [snapshot, ...versions].slice(0, versionLimit)
   let characters = 0
+  const formatLengths = new WeakMap<CellFormat, number>()
   const firstOverBudget = remaining.findIndex(version => {
-    characters += version.title.length + version.blocks.reduce((sum, block) => sum + block.text.length + (block.extra?.length ?? 0), 0)
+    characters += version.title.length
+    for (const block of version.blocks) {
+      characters += block.text.length + (block.extra?.length ?? 0)
+      // A stored axis size needs up to four digits (or null) and a comma in JSON.
+      characters += 5 * ((block.sheetData?.columnWidths?.length ?? 0) + (block.sheetData?.rowHeights?.length ?? 0))
+      if (block.sheetData) for (const row of block.sheetData.rows) {
+        for (const cell of row) {
+          characters += 1 + (typeof cell === 'string' ? cell.length : cell.text.length + cell.source.length)
+          if (typeof cell !== 'string' && cell.format) {
+            let length = formatLengths.get(cell.format)
+            if (length === undefined) {
+              length = JSON.stringify(cell.format).length
+              formatLengths.set(cell.format, length)
+            }
+            characters += length
+          }
+        }
+        if (characters > characterLimit) return true
+      }
+    }
     return characters > characterLimit
   })
   return { ...page, versions: firstOverBudget < 0 ? remaining : remaining.slice(0, Math.max(1, firstOverBudget)) }

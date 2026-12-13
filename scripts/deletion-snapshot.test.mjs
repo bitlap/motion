@@ -5,7 +5,7 @@ import { build } from 'esbuild'
 
 // 使用真实页面树和快照解析器；只隔离文件读写，验证删除标记与内容一起保存。
 const bundled = await build({
-  stdin: { contents: "export * from './frontend/src/shared/workspace/spaces'; export * from './frontend/src/shared/workspace/page-tree'; export * from './frontend/src/shared/data/archive'; export * from './frontend/src/shared/sync/deletions'", resolveDir: process.cwd() },
+  stdin: { contents: "export * from './frontend/src/shared/workspace/spaces/spaces'; export * from './frontend/src/shared/workspace/navigation/page-tree'; export * from './frontend/src/shared/data/archive/archive'; export * from './frontend/src/shared/sync/deletions'", resolveDir: process.cwd() },
   bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'isolated-storage', setup(build) {
     build.onResolve({ filter: /\/storage$|^\.\/storage$/ }, () => ({ path: 'storage', namespace: 'fixture' }))
