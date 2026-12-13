@@ -1,6 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assertStoreTag, storeEntitlements } from './macos-store-config.mjs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assertStoreBundlePermissions, assertStoreTag, storeEntitlements } from './macos-store-config.mjs'
+
+test('安装后普通用户必须可读取描述文件、进入目录并执行主程序', { skip: process.platform === 'win32' }, t => {
+  const root = mkdtempSync(join(tmpdir(), 'motion-store-permissions-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  chmodSync(root, 0o755)
+  const contents = join(root, 'Contents'); mkdirSync(contents, { mode: 0o755 })
+  const profile = join(contents, 'embedded.provisionprofile'); writeFileSync(profile, 'public profile', { mode: 0o600 })
+  assert.throws(() => assertStoreBundlePermissions(root), /embedded.provisionprofile/)
+  chmodSync(profile, 0o644)
+  const executable = join(contents, 'motion'); writeFileSync(executable, 'executable', { mode: 0o700 })
+  assert.throws(() => assertStoreBundlePermissions(root), /motion/)
+  chmodSync(executable, 0o755)
+  chmodSync(contents, 0o700)
+  assert.throws(() => assertStoreBundlePermissions(root), /Contents/)
+  chmodSync(contents, 0o755)
+  symlinkSync('motion', join(contents, 'current'))
+  assert.doesNotThrow(() => assertStoreBundlePermissions(root))
+})
 
 const team = 'TESTTEAM00'
 const bundle = 'org.example.test'

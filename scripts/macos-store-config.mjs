@@ -1,4 +1,19 @@
-// 纯校验函数可在无 Apple 凭据的 PR CI 中运行，拒绝误用开发或 Developer ID 描述文件。
+import { lstatSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
+
+// 安装器以 root 安装应用，所有用户都必须能读取包内容和进入目录。
+export function assertStoreBundlePermissions(root) {
+  function visit(path) {
+    const stat = lstatSync(path)
+    if (stat.isSymbolicLink()) return
+    const required = stat.isDirectory() || (stat.mode & 0o100) ? 0o005 : 0o004
+    if ((stat.mode & required) !== required) throw new Error(`商店应用包含普通用户不可访问的文件：${relative(root, path) || '.'}`)
+    if (stat.isDirectory()) for (const name of readdirSync(path)) visit(join(path, name))
+  }
+  visit(root)
+}
+
+// 无 Apple 凭据时也可验证，拒绝误用开发或 Developer ID 描述文件。
 export function assertStoreTag(env) {
   if (env.GITHUB_EVENT_NAME !== 'push' || !/^v\d+\.\d+\.\d+$/.test(env.RELEASE_TAG ?? '') ||
       env.GITHUB_REF !== `refs/tags/${env.RELEASE_TAG}`) throw new Error('macOS TestFlight 仅允许统一 vX.Y.Z 标签推送。')
