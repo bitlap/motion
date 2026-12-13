@@ -12,6 +12,10 @@
 
 在 **设置 → 云同步 → 服务商 → iCloud** 中点击「连接 iCloud」。在系统中登录同一 Apple 账户，开启 iCloud 云盘，并允许 Motion 使用 iCloud，无需填写访问密钥。
 
+iOS 和 macOS 的 iCloud 文档目录统一设为在用户云盘中可见：iPhone / iPad 可在「文件 → iCloud 云盘 → Motion」查看，Mac 可在「Finder → iCloud 云盘 → Motion」查看；同步资料位于其中的 `sync-v1` 目录。macOS DMG 与商店版使用相同设置。
+
+目录可见性变更需要安装包含该改动且构建号更高的新构建，启动应用并实际写入 iCloud，等待系统更新容器元数据；只修改源码或连接尚未使用的空容器不会立即显示文件夹。参见 [Apple 容器元数据更新说明](https://developer.apple.com/library/archive/qa/qa1893/_index.html)。管理和删除资料请使用应用内操作，同步对象的手动删除规则见[失败处理](#失败处理)。
+
 此功能需要匹配容器权限的签名构建。自 1.0.3 起，正式 macOS DMG 使用 Developer ID 签名和 Apple 公证，并包含 iCloud 权限；iOS TestFlight 使用应用分发签名。macOS 原生 TestFlight 自 1.0.4 起通过独立的商店签名与沙盒配置构建并上传，见[商店渠道](macos-testflight.md)。默认开发构建和普通 CI 检查构建不代表具备 iCloud 权限，自行构建请参考[开发说明](development.md#icloud-签名)。
 
 连接后默认开启自动同步，重启后保留连接；可以关闭自动同步或断开连接。断开本身不会删除本地或云端资料，也不会取消已经记录的删除操作。切换 Apple 账户后暂停同步，必须重新连接，避免自动向新账户上传。
