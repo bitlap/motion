@@ -38,7 +38,7 @@ impl Migration {
             || !base.is_absolute()
             || source.starts_with(base)
             || base.starts_with(source)
-            || !self.backup_name.starts_with("previous-documents-")
+            || !self.backup_name.starts_with("previous-library-")
             || !self
                 .backup_name
                 .bytes()
@@ -112,20 +112,31 @@ pub(super) fn migrate(
     source: &Path,
     base: &Path,
     switched: bool,
+    adopt_matching: bool,
     commit: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let journal = config.join(JOURNAL);
     let migration: Migration = if let Some(contents) = load_document(journal.clone())? {
         serde_json::from_str(&contents).map_err(error)?
     } else {
-        if switched || exists(&base.join(LIBRARY)).map_err(error)? {
-            return Err("迁移目标资料库已存在，请保留两处资料并检查设置。".into());
+        if switched {
+            return Err(INVALID.into());
         }
         create_directory(base).map_err(error)?;
         check_copy_target(source, base).map_err(error)?;
         let digest = fingerprint(source).map_err(error)?;
+        if exists(&base.join(LIBRARY)).map_err(error)? {
+            if !adopt_matching {
+                return Err("迁移目标资料库已存在，请保留两处资料并检查设置。".into());
+            }
+            if fingerprint(&base.join(LIBRARY)).map_err(error)? != digest {
+                return Err(
+                    "共享资料库与本渠道旧库内容不同，已保留两份，请先核对后再切换。".into(),
+                );
+            }
+        }
         let backup = tempfile::Builder::new()
-            .prefix("previous-documents-")
+            .prefix("previous-library-")
             .tempdir_in(base)
             .map_err(error)?
             .keep();
@@ -193,7 +204,7 @@ mod tests {
         let expected = fingerprint(&source).unwrap();
         let note = source.parent().unwrap().join("unrelated.txt");
         fs::write(&note, b"user document").unwrap();
-        migrate(&config, &source, &target, false, || {
+        migrate(&config, &source, &target, false, false, || {
             assert!(source.exists());
             assert_eq!(fingerprint(&target.join(LIBRARY)).unwrap(), expected);
             save_document_durable(config.join("settings.json"), "committed".into())
@@ -209,7 +220,7 @@ mod tests {
                 path.file_name()
                     .unwrap()
                     .to_string_lossy()
-                    .starts_with("previous-documents-")
+                    .starts_with("previous-library-")
             })
             .unwrap();
         assert_eq!(fingerprint(&backup.join(LIBRARY)).unwrap(), expected);
@@ -220,13 +231,13 @@ mod tests {
     fn failed_settings_commit_keeps_source_and_reuses_verified_copy() {
         let temp = tempfile::tempdir().unwrap();
         let (config, source, target) = fixture(temp.path());
-        assert!(migrate(&config, &source, &target, false, || Err(
+        assert!(migrate(&config, &source, &target, false, false, || Err(
             "simulated disk full".into()
         ))
         .is_err());
         assert!(source.exists());
         let backup_name = plan(&config).backup_name;
-        migrate(&config, &source, &target, false, || Ok(())).unwrap();
+        migrate(&config, &source, &target, false, false, || Ok(())).unwrap();
         assert!(!source.exists());
         assert!(target.join(backup_name).join(LIBRARY).is_dir());
         assert!(!source.parent().unwrap().exists());
@@ -236,7 +247,7 @@ mod tests {
     fn resumes_after_commit_and_rename_without_overwriting_new_edits() {
         let temp = tempfile::tempdir().unwrap();
         let (config, source, target) = fixture(temp.path());
-        assert!(migrate(&config, &source, &target, false, || {
+        assert!(migrate(&config, &source, &target, false, false, || {
             let p = plan(&config);
             let retired = source
                 .parent()
@@ -247,7 +258,7 @@ mod tests {
         })
         .is_err());
         fs::write(target.join("library/workspace.json"), b"new edit").unwrap();
-        migrate(&config, &source, &target, true, || {
+        migrate(&config, &source, &target, true, false, || {
             panic!("must not switch twice")
         })
         .unwrap();
@@ -263,7 +274,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (config, source, target) = fixture(temp.path());
         save_file(target.join("library/workspace.json"), b"other library").unwrap();
-        assert!(migrate(&config, &source, &target, false, || panic!(
+        assert!(migrate(&config, &source, &target, false, false, || panic!(
             "must not switch"
         ))
         .is_err());
@@ -282,12 +293,12 @@ mod tests {
     fn refuses_changed_sources_and_tampered_journal_paths() {
         let temp = tempfile::tempdir().unwrap();
         let (config, source, target) = fixture(temp.path());
-        assert!(migrate(&config, &source, &target, false, || Err(
+        assert!(migrate(&config, &source, &target, false, false, || Err(
             "interrupted".into()
         ))
         .is_err());
         fs::write(source.join("workspace.json"), b"external edit").unwrap();
-        assert!(migrate(&config, &source, &target, false, || panic!(
+        assert!(migrate(&config, &source, &target, false, false, || panic!(
             "must not switch"
         ))
         .is_err());
@@ -298,7 +309,7 @@ mod tests {
         let mut p = plan(&config);
         p.backup_name = "../other-folder".into();
         save_document_durable(config.join(JOURNAL), serde_json::to_string(&p).unwrap()).unwrap();
-        assert!(migrate(&config, &source, &target, true, || panic!(
+        assert!(migrate(&config, &source, &target, true, false, || panic!(
             "must not switch"
         ))
         .is_err());
@@ -310,7 +321,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (config, source, target) = fixture(temp.path());
         fs::write(source.join("spaces/.remote.json.icloud"), b"placeholder").unwrap();
-        let result = migrate(&config, &source, &target, false, || {
+        let result = migrate(&config, &source, &target, false, false, || {
             panic!("must not switch")
         });
         assert!(result.unwrap_err().contains("占位文件"));
@@ -323,7 +334,7 @@ mod tests {
         for changed in [false, true] {
             let temp = tempfile::tempdir().unwrap();
             let (config, source, target) = fixture(temp.path());
-            assert!(migrate(&config, &source, &target, false, || {
+            assert!(migrate(&config, &source, &target, false, false, || {
                 let p = plan(&config);
                 let retired = source
                     .parent()
@@ -339,7 +350,7 @@ mod tests {
                 Err("interrupted during cleanup".into())
             })
             .is_err());
-            let result = migrate(&config, &source, &target, true, || {
+            let result = migrate(&config, &source, &target, true, false, || {
                 panic!("already switched")
             });
             assert_eq!(result.is_err(), changed);
@@ -368,7 +379,7 @@ mod tests {
         let outside = temp.path().join("outside.txt");
         fs::write(&outside, b"outside").unwrap();
         std::os::unix::fs::symlink(&outside, source.join("linked-file")).unwrap();
-        assert!(migrate(&config, &source, &target, false, || panic!(
+        assert!(migrate(&config, &source, &target, false, false, || panic!(
             "must not switch"
         ))
         .is_err());
@@ -385,7 +396,7 @@ mod tests {
         fs::create_dir(source.join("nested")).unwrap();
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(source.join("nested"), &target).unwrap();
-        assert!(migrate(&config, &source, &target, false, || panic!(
+        assert!(migrate(&config, &source, &target, false, false, || panic!(
             "must not switch"
         ))
         .is_err());

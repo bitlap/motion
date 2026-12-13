@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assertStoreBundlePermissions, assertStoreTag, storeEntitlements } from './macos-store-config.mjs'
+import { sharedAppGroup } from './macos-app-group.mjs'
 
 test('安装后普通用户必须可读取描述文件、进入目录并执行主程序', { skip: process.platform === 'win32' }, t => {
   const root = mkdtempSync(join(tmpdir(), 'motion-store-permissions-'))
@@ -50,8 +51,15 @@ test('商店签名只申请所需沙盒能力，并由描述文件确定身份',
   assert.equal(grants['com.apple.security.network.client'], true)
   assert.equal(grants['com.apple.security.print'], true)
   assert.equal(grants['com.apple.developer.team-identifier'], team)
+  assert.deepEqual(grants['com.apple.security.application-groups'], [sharedAppGroup(team, bundle)])
   assert.equal(grants['com.apple.security.network.server'], undefined)
   assert.equal(grants['com.apple.security.get-task-allow'], undefined)
+})
+
+test('DMG 和商店版使用同一团队派生的 App Group，不接受错格式标识', () => {
+  assert.equal(sharedAppGroup(team, bundle), `${team}.${bundle}.library`)
+  for (const value of ['', 'bad-team', 'team123456']) assert.throws(() => sharedAppGroup(value, bundle))
+  assert.throws(() => sharedAppGroup(team, '../folder'))
 })
 
 test('拒绝 Developer ID、开发、过期、错平台、错应用和缺少生产 iCloud 的描述文件', () => {

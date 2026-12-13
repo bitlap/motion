@@ -149,8 +149,11 @@ fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
         }
         sync_directory(destination)?;
     } else if kind.is_file() {
-        fs::copy(source, destination)?;
-        File::open(destination)?.sync_all()?;
+        let mut input = File::open(source)?;
+        // Windows 刷新文件要求可写句柄；沿用创建副本时的句柄，避免只读 reopen 后 Access Denied。
+        let mut output = File::create_new(destination)?;
+        io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
     } else {
         return Err(unsupported());
     }

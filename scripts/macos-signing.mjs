@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash, createPrivateKey, randomUUID } from 'node:crypto'
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { sharedAppGroup } from './macos-app-group.mjs'
 
 if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS !== 'true' || !process.env.RUNNER_TEMP || !process.env.GITHUB_ENV) {
   throw new Error('macOS 分发签名仅支持 GitHub macOS runner。')
@@ -81,6 +82,7 @@ for (const value of [team, identity, process.env.ASC_KEY_ID, process.env.ASC_ISS
 const entitlements = {
   'com.apple.application-identifier': `${team}.${bundle}`,
   'com.apple.developer.team-identifier': team,
+  'com.apple.security.application-groups': [sharedAppGroup(team, bundle)],
   'com.apple.developer.icloud-services': ['CloudDocuments'],
   'com.apple.developer.icloud-container-identifiers': [container],
   'com.apple.developer.ubiquity-container-identifiers': [container],
