@@ -9,7 +9,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
 
-Motion brings documents, databases, and whiteboards into one workspace. Your library stays on your device, with optional iCloud, Tencent Cloud COS, or S3-compatible sync.
+Motion brings documents, spreadsheets, databases, and whiteboards into one workspace. You can import content from Notion or Feishu. Your library stays on your device, with optional sync via iCloud, Tencent Cloud COS, or S3-compatible storage.
 
 ## Download
 
@@ -31,7 +31,7 @@ macOS DMG installers use Developer ID signing and Apple notarization, including 
 - Write with Markdown shortcuts, nested lists, equations, columns, and page outlines. Edit across paragraphs and crop, caption, or preview images.
 - Give [code blocks](./docs/usage.md#代码块) a title, choose a language for syntax highlighting, wrap long lines, and adjust the height. You can copy the full code even when the block is collapsed.
 - Select a range by dragging or with Shift + arrow keys, copy and paste cells, and insert rows or columns. Spreadsheet pages support CSV import and export. Import an `.xlsx` file from Excel or Feishu to create a page for each worksheet.
-- Multidimensional tables with table, board, and calendar views that can be embedded and edited in a document.
+- Choose **Multidimensional table** to create a database. You can embed it in a document and switch between table, board, and calendar views.
 - Whiteboards with shapes, sticky notes, images, drawing, and connectors.
 - Workspaces, page trees, tabs, search, and page history.
 - Notion and Feishu import, Markdown / PDF export, and ZIP backups.

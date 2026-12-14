@@ -9,7 +9,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
 
-Motion 将文档、数据库与画板放在同一工作台。资料保存在本机，可按需使用 iCloud、腾讯云 COS 或 S3 兼容存储同步。
+Motion 将文档、普通表格、多维表格和画板放在同一个工作空间里。你可以从 Notion 或飞书导入资料。资料保存在本机，也可按需通过 iCloud、腾讯云 COS 或 S3 兼容存储同步。
 
 ## 下载
 
