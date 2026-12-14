@@ -11,17 +11,17 @@ function tidy(ranges: ColorRange[]): ColorRange[] | undefined {
   for (const range of ranges.sort((a, b) => a.from - b.from)) {
     if (range.from >= range.to) continue
     const last = merged.at(-1)
-    if (last?.color === range.color && last.to === range.from) last.to = range.to
+    if (last?.color === range.color && last.background === range.background && last.to === range.from) last.to = range.to
     else merged.push({ ...range })
   }
   return merged.length ? merged : undefined
 }
 
-export function paintText(ranges: ColorRange[] = [], from: number, to: number, color?: TextColor) {
+export function paintText(ranges: ColorRange[] = [], from: number, to: number, color?: TextColor, background?: boolean) {
   const remaining = ranges.flatMap(range => range.to <= from || range.from >= to ? [range] : [
     { ...range, to: Math.min(from, range.to) }, { ...range, from: Math.max(range.from, to) },
   ])
-  if (color) remaining.push({ from, to, color })
+  if (color) remaining.push({ from, to, color, ...(background && { background }) })
   return tidy(remaining)
 }
 
@@ -45,9 +45,9 @@ export const remarkTextColors: Plugin<[ColorRange[]?, boolean?], Root> = (ranges
   if (!ranges.length && !sourcePositions) return
   const source = String(file.value)
   const sourceRange = (from: number, to: number) => ({ 'data-source-from': from, 'data-source-to': to })
-  const span = (value: string, from: number, to: number, trackSource: boolean, color?: TextColor): Parent['children'][number] => ({
+  const span = (value: string, from: number, to: number, trackSource: boolean, color?: TextColor, background?: boolean): Parent['children'][number] => ({
     type: 'emphasis', children: [{ type: 'text', value }],
-    data: { hName: 'span', hProperties: { ...(trackSource && sourceRange(from, to)), ...(color && { 'data-text-color': color }) } },
+    data: { hName: 'span', hProperties: { ...(trackSource && sourceRange(from, to)), ...(color && { 'data-text-color': color, 'data-text-highlight': background || undefined }) } },
   })
   function colorText(node: Text, trackSource: boolean): Parent['children'] {
     const plain = (from: number, to: number) => trackSource ? span(source.slice(from, to), from, to, true) : { type: 'text' as const, value: source.slice(from, to) }
@@ -58,7 +58,7 @@ export const remarkTextColors: Plugin<[ColorRange[]?, boolean?], Root> = (ranges
     if (!matching.length) return [trackSource ? span(node.value, from, to, true) : node]
     if (source.slice(from, to) !== node.value) {
       const whole = matching.find(range => range.from <= from && range.to >= to)
-      return whole || trackSource ? [span(node.value, from, to, trackSource, whole?.color)] : [node]
+      return whole || trackSource ? [span(node.value, from, to, trackSource, whole?.color, whole?.background)] : [node]
     }
     let cursor = from
     const parts: Parent['children'] = []
@@ -67,7 +67,7 @@ export const remarkTextColors: Plugin<[ColorRange[]?, boolean?], Root> = (ranges
       const end = Math.min(to, range.to)
       if (end <= start) continue
       if (start > cursor) parts.push(plain(cursor, start))
-      parts.push(span(source.slice(start, end), start, end, trackSource, range.color))
+      parts.push(span(source.slice(start, end), start, end, trackSource, range.color, range.background))
       cursor = end
     }
     if (cursor < to) parts.push(plain(cursor, to))

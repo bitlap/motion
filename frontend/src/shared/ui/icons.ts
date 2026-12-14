@@ -123,18 +123,22 @@ const general = {
 } satisfies IconGroup
 
 export const icons = { ...common, ...documents, ...projects, ...technology, ...creative, ...life, ...general }
-export type PageIcon = keyof typeof icons
-export const isPageIcon = (value: unknown): value is PageIcon => typeof value === 'string' && Object.hasOwn(icons, value)
+export type PageIcon = keyof typeof icons | `emoji:${string}` | `image:${string}`
+export const isImageIcon = (value: unknown): value is `image:${string}` =>
+  typeof value === 'string' && /^image:(png|jpeg|webp|gif):[a-f0-9]{64}$/.test(value)
+export const isEmojiIcon = (value: unknown): value is `emoji:${string}` =>
+  typeof value === 'string' && value.length <= 38 && /^emoji:[\p{Extended_Pictographic}\p{Regional_Indicator}][\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u200D]*$/u.test(value)
+export const isPageIcon = (value: unknown): value is PageIcon => isImageIcon(value) || isEmojiIcon(value) || typeof value === 'string' && Object.hasOwn(icons, value)
 
 const groupedIcons = [
   ['常用', common], ['文档', documents], ['项目', projects], ['技术', technology],
   ['创作', creative], ['生活', life], ['其他', general],
 ] as const
-export const iconGroups = groupedIcons.map(([label, glyphs]) => ({ label, keys: Object.keys(glyphs) as PageIcon[] }))
+export const iconGroups = groupedIcons.map(([label, glyphs]) => ({ label, keys: Object.keys(glyphs) as (keyof typeof icons)[] }))
 
-export function searchIcons(query: string): PageIcon[] {
+export function searchIcons(query: string): (keyof typeof icons)[] {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  return (Object.keys(icons) as PageIcon[]).filter(key => {
+  return (Object.keys(icons) as (keyof typeof icons)[]).filter(key => {
     const [, label, keywords] = icons[key]
     const text = [key, label, translate(label), keywords].join(' ').toLocaleLowerCase()
     return terms.every(term => text.includes(term))

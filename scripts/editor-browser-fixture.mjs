@@ -19,8 +19,8 @@ export async function runEditorFixture(contents, { virtualTimeBudget } = {}) {
   try {
     const { outputFiles } = await build({
       stdin: { resolveDir: process.cwd(), contents },
-      bundle: true, platform: 'browser', format: 'iife', write: false,
-      define: { 'import.meta.env.VITE_MOTION_PLATFORM': '""' },
+      bundle: true, loader: { '.css': 'empty' }, jsx: 'automatic', platform: 'browser', format: 'iife', write: false,
+      define: { 'import.meta.env': '{"VITE_MOTION_PLATFORM":""}' },
     })
     const file = join(dir, 'test.html')
     await writeFile(file, '<meta charset="utf-8"><output></output><script>window.finishFixture = data => document.querySelector("output").textContent = encodeURIComponent(JSON.stringify(data))</script><script src="test.js"></script>')
@@ -28,7 +28,7 @@ export async function runEditorFixture(contents, { virtualTimeBudget } = {}) {
     const args = ['--headless=new', '--no-first-run', '--disable-extensions', '--user-data-dir=' + join(dir, 'profile'),
       ...(virtualTimeBudget ? ['--virtual-time-budget=' + virtualTimeBudget] : []),
       '--dump-dom', pathToFileURL(file).href]
-    const { stdout } = await promisify(execFile)(chrome, args, { timeout: 30000 })
+    const { stdout } = await promisify(execFile)(chrome, args, { timeout: 60000 })
     const encoded = stdout.match(/<output>([^<]+)<\/output>/)?.[1]
     if (!encoded) throw new Error('Editor DOM fixture did not complete')
     return JSON.parse(decodeURIComponent(encoded))

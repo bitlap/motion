@@ -66,6 +66,7 @@ export function sheetValues(item?: Block): string[][] | undefined {
 }
 
 export function blockPlainText(item: Block) {
+  if (item.kind === 'code' && item.codeTitle) return item.codeTitle + '\n' + item.text
   return item.sheetData
     ? item.sheetData.rows.map(row => row.map(cell => typeof cell === 'string' ? cell : cell.text).join('\t')).join('\n')
     : item.text

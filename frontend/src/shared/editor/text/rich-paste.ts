@@ -20,6 +20,7 @@ function omit(element: Element) {
 
 function linkTarget(href: string | null, links: LinkContext) {
   if (!href) return
+  if (/^motion-page:[\w-]+#[\w-]+$/.test(href)) return href
   const local = /^motion-(page|asset):([\w-]+)$/.exec(href)
   if (local) {
     const [, kind, id] = local
@@ -60,6 +61,9 @@ function inlineNode(node: Node, links: LinkContext): PhrasingContent[] {
   if (weight === 'bold' || Number(weight) >= 600 || (!weight && (tag === 'strong' || tag === 'b'))) children = [{ type: 'strong', children }]
   if (node.style.fontStyle === 'italic' || tag === 'em' || tag === 'i') children = [{ type: 'emphasis', children }]
   if (['s','strike','del'].includes(tag) || node.style.textDecoration.includes('line-through')) children = [{ type: 'delete', children }]
+  if (tag === 'u' || node.style.textDecoration.includes('underline')) {
+    children = [{ type: 'html', value: '<u>' }, ...children, { type: 'html', value: '</u>' }]
+  }
   return children
 }
 

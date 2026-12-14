@@ -1,6 +1,18 @@
+import './blocks/editing.css'
+import { readCodeMeta, type CodeMeta } from './code/code-meta'
+import type { CodeDisplay } from '../data/model'
+import { createPortal } from 'react-dom'
+import { useBlockSelection, moveGroup } from './blocks/block-selection'
+import { LinkDialog, linkAt, type LinkEdit } from './text/LinkDialog'
+import { formatDocumentRange, visibleOffset, visibleRange } from './text/document-range'
+import { ReferencePicker, BlockReference } from './blocks/BlockReference'
+import { remarkUnderline } from './text/underline'
+import { canNest, childDepth, maxListDepth, listEnd, normalizeListDepths, shiftList, sameColumn } from './blocks/list-layout'
+import { remarkMath } from './text/remark-math'
+import { MathSpan, remarkFormula, Formula } from './text/Formula'
 import { useTranslation, translate } from '../i18n'
 import { Children, cloneElement, createContext, isValidElement, lazy, memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import { AlignLeft, ArrowDown, ArrowUp, ArrowUpRight, Bold, CheckSquare, ChevronDown, ChevronRight, Code2, Columns2, FileText, GripVertical, Heading1, Heading2, Heading3, Image, Info, Italic, Link, List, ListOrdered, Minus, Palette, Paperclip, Plus, Quote, Shapes, Table2, TableProperties, Trash2, type LucideIcon } from 'lucide-react'
+import { Underline, Strikethrough, Eraser, Highlighter, Link2, Sigma, IndentIncrease, IndentDecrease, AlignLeft, ArrowDown, ArrowUp, ArrowUpRight, Bold, CheckSquare, ChevronDown, ChevronRight, Code2, Columns2, FileText, GripVertical, Heading1, Heading2, Heading3, Image, Info, Italic, Link, List, ListOrdered, Minus, Palette, Paperclip, Plus, Quote, Shapes, Table2, TableProperties, Trash2, type LucideIcon } from 'lucide-react'
 import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { block, headingLevel, isListKind, listStart, titleOf, type Asset, type Block, type BlockKind, type ColorRange, type ImageCrop, type Page, type TextColor } from '../data/model'
@@ -10,7 +22,9 @@ import { useBlockDrag } from './blocks/block-drag'
 import { useDocumentRange } from './text/use-document-range'
 import { adjacentBlock, enterBlock, leavingLine, type CaretEntry } from './text/block-navigation'
 import { recordBlocks, restoreBlocks, type BlockHistory } from './blocks/block-history'
-import { normalizeColumns, placeBlock, removeFromColumns, type BlockSide } from './blocks/block-layout'
+import { BookmarkCard, Disclosure } from './blocks/LinkedContent'
+import { bookmarkLink } from '../data/bookmark'
+import { lane, normalizeColumns, placeBlock, removeFromColumns, type BlockSide } from './blocks/block-layout'
 import type { documentLayout } from './sections/section-layout'
 import { moveDocumentBlock, moveNeighbours, sectionBlocks } from './sections/section-operations'
 import { writeSectionClipboard } from './sections/section-clipboard'
@@ -58,8 +72,10 @@ const choices: { kind: BlockChoice; label: string; icon: LucideIcon; keywords: s
   { kind: 'todo', label: '待办事项', icon: CheckSquare, keywords: 'todo checkbox', group: 'basic' },
   { kind: 'quote', label: '引用', icon: Quote, keywords: 'quote', group: 'basic' },
   { kind: 'callout', label: '提示框', icon: Info, keywords: 'callout info', group: 'content' },
+  { kind: 'formula', label: '公式', icon: Sigma, keywords: 'formula math equation latex', group: 'content' },
   { kind: 'code', label: '代码块', icon: Code2, keywords: 'code', group: 'content' },
   { kind: 'divider', label: '分割线', icon: Minus, keywords: 'divider', group: 'content' },
+  { kind: 'reference', label: '引用段落', icon: Quote, keywords: 'reference block ref 段落引用', group: 'content' },
   { kind: 'page', label: '页面链接', icon: Link, keywords: 'link page', group: 'content' },
   { kind: 'image', label: '图片', icon: Image, keywords: 'image link image from link photo url 本地图片 图片链接', group: 'media' },
   { kind: 'file', label: '附件', icon: Paperclip, keywords: 'file', group: 'media' },
@@ -67,6 +83,11 @@ const choices: { kind: BlockChoice; label: string; icon: LucideIcon; keywords: s
   { kind: 'database', label: '多维表格', icon: TableProperties, keywords: 'database base bitable 多维表格 数据库', group: 'media' },
   { kind: 'board', label: '画板', icon: Shapes, keywords: 'board whiteboard diagram flowchart 白板 流程图', group: 'media' },
   { kind: 'markdown', label: 'Markdown', icon: FileText, keywords: 'markdown', group: 'content' },
+]
+const extraFormats = [
+  { Icon: Underline, marker: '<u>', label: '下划线' },
+  { Icon: Strikethrough, marker: '~~', label: '删除线' },
+  { Icon: Eraser, marker: 'clear', label: '清除格式' },
 ]
 const formatActions = [
   { Icon: Bold, marker: '**', label: '粗体' },
@@ -94,7 +115,7 @@ export function Attachment({ id, text, image, assets, imageLayout }: {
 
 type FencedMarkdown = {
   source: string
-  update: (fence: MarkdownFence, patch: { text?: string; language?: string }) => void
+  update: (fence: MarkdownFence, patch: CodeMeta & { text?: string; language?: string }) => void
   editText?: (start: number, end: number, text: string, typing?: boolean | string) => void
   listCaret?: RefObject<number | undefined>
   paragraphEntry?: RefObject<CaretEntry | undefined>
@@ -278,6 +299,7 @@ const EmptyMarkdownListItem = markdownParagraphs.p
 
 function MarkdownPre({ node, children }: ExtraProps & { children?: ReactNode }) {
   const fenced = useContext(FencedMarkdownContext)
+  const [layout, setLayout] = useState<CodeDisplay>({})
   const start = node?.position?.start.offset
   const end = node?.position?.end.offset
   const code = node?.children[0]
@@ -287,31 +309,46 @@ function MarkdownPre({ node, children }: ExtraProps & { children?: ReactNode }) 
   if (!fence) return <pre>{children}</pre>
   const names = code.properties.className
   const language = Array.isArray(names) ? names.find(name => typeof name === 'string' && name.startsWith('language-')) : names
-  return <div className="embedded-code"><Suspense fallback={<pre>{children}</pre>}>
+  const meta = readCodeMeta(fence.info)
+  return <div className="embedded-code"><Suspense fallback={<pre>{meta.codeCollapsed ? meta.codeTitle : children}</pre>}>
     <CodeBlock source={value.value.replace(/\n$/, '')} language={typeof language === 'string' ? language.slice(9) : undefined}
+      display={{ ...layout, ...meta }} changeDisplay={patch => {
+        if ('codeTitle' in patch || 'codeCollapsed' in patch) fenced.update(fence, patch)
+        else setLayout(previous => ({ ...previous, ...patch }))
+      }}
       focus={false} report={fenced.report} changeLanguage={language => fenced.update(fence, { language })}
       changeSource={text => fenced.update(fence, { text })} />
   </Suspense></div>
 }
 
-function MarkdownText({ text, colors, assets, openPage, fenced, preserveLines }: {
+function MarkdownText({ text, colors, assets, openPage, fenced, preserveLines, saveImage }: {
   text: string; colors?: ColorRange[]; assets: Record<string, Asset>; openPage: OpenPage; fenced?: FencedMarkdown; preserveLines: boolean
+  saveImage: (start: number, end: number, file: File) => Promise<void>
 }) {
   return <FencedMarkdownContext.Provider value={fenced}><Markdown
-    remarkPlugins={[remarkGfm, ...(preserveLines ? [remarkPreserveLines] : []),
+    remarkPlugins={[remarkGfm, remarkMath, remarkFormula, remarkUnderline, ...(preserveLines ? [remarkPreserveLines] : []),
       ...(fenced?.editText ? [remarkEditableParagraphs] : []), [remarkTextColors, colors, true]]} urlTransform={url => {
-    if (/^motion-(?:page|asset):[\w-]+$/.test(url)) return url
+    if (/^motion-(?:page|asset):[\w-]+(?:#[\w-]+)?$/.test(url)) return url
     return defaultUrlTransform(url)
   }} components={{
+    span: MathSpan,
     a: ({ href, children }) => {
-      if (href?.startsWith('motion-page:')) return <button className="inline-page" onClick={event => openPage(href.slice(12), event)}>{children}</button>
+      if (href?.startsWith('motion-page:')) {
+        const [id, blockId] = href.slice(12).split('#')
+        return <button className="inline-page" onClick={event => openPage(id, {
+          blockId, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey,
+        })}>{children}</button>
+      }
       if (href?.startsWith('motion-asset:')) return <Attachment id={href.slice(13)} text={typeof children === 'string' ? children : undefined} assets={assets} />
       return <a href={href} target="_blank" rel="noreferrer">{children}</a>
     },
-    img: ({ src, alt }) => {
+    img: ({ src, alt, node }) => {
       if (typeof src !== 'string') return null
       if (src.startsWith('motion-asset:')) return <Attachment id={src.slice(13)} text={alt} assets={assets} image />
-      return <RemoteImage key={src} src={src} alt={alt ?? ''} />
+      const start = node?.position?.start.offset
+      const end = node?.position?.end.offset
+      return <RemoteImage key={src} src={src} alt={alt ?? ''} save={start != null && end != null
+        ? file => saveImage(start, end, file) : undefined} />
     },
     pre: MarkdownPre,
     ...markdownParagraphs,
@@ -322,6 +359,8 @@ function MarkdownText({ text, colors, assets, openPage, fenced, preserveLines }:
 }
 
 type MarkdownActions = {
+  readPageBlocks: EditorProps['readPageBlocks']
+  addAttachment: EditorProps['addAttachment']
   paragraphEntry: RefObject<CaretEntry | undefined>
   blocks: RefObject<Block[]>
   change: (id: string, patch: Partial<Block>, typing?: boolean | string) => void
@@ -336,6 +375,25 @@ const RenderedMarkdownBlock = memo(function RenderedMarkdownBlock({ item, defini
 }) {
   const listCaret = useRef<number>(undefined)
   return <MarkdownText text={definitions ? `${item.text}\n\n${definitions}` : item.text} colors={item.colors} assets={assets}
+    saveImage={async (start, end, file) => {
+      const raw = item.text.slice(start, end)
+      const alt = /^!\[((?:\\.|[^\]])*)\]/.exec(raw)?.[1]
+      const valid = () => {
+        const { blocks, readPageBlocks } = actions.current
+        const current = blocks.current
+        const live = readPageBlocks()
+        const target = current.find(b => b.id === item.id)
+        return target?.text === item.text && target.kind === item.kind &&
+          (live === current || (live && JSON.stringify(live) === JSON.stringify(current)))
+      }
+      if (alt === undefined || end > item.text.length || !valid()) throw new Error()
+      const asset = await actions.current.addAttachment(file)
+      if (!valid()) throw new Error()
+      const replacement = `![${alt}](motion-asset:${asset})`
+      actions.current.change(item.id, raw === item.text && ['text', 'markdown'].includes(item.kind) && !item.disclosure
+        ? { kind: 'image', asset, text: alt }
+        : { text: item.text.slice(0, start) + replacement + item.text.slice(end) })
+    }}
     preserveLines={item.kind !== 'markdown'} openPage={(id, gesture) => actions.current.openPage(id, gesture)}
     fenced={item.kind === 'text' || item.kind === 'markdown' ? {
       source: item.text,
@@ -354,7 +412,7 @@ const RenderedMarkdownBlock = memo(function RenderedMarkdownBlock({ item, defini
         const live = actions.current.blocks.current.find(block => block.id === item.id)
         if (!live) return
         const text = updateMarkdownFence(live.text, fence, patch)
-        if (text !== live.text) actions.current.change(item.id, { text }, patch.text !== undefined)
+        if (text !== live.text) actions.current.change(item.id, { text }, 'codeTitle' in patch ? item.id + ':codeTitle:' + fence.start : patch.text !== undefined)
       },
     } : undefined} />
 })
@@ -367,6 +425,7 @@ function sourceCaret(container: HTMLElement, source: string, x: number, y: numbe
   const element = node instanceof Element ? node : node?.parentElement
   const marked = element?.closest<HTMLElement>('[data-source-from]')
   if (!node || offset === undefined || !marked || !container.contains(marked)) return source.length
+  if (marked.dataset.mathSource) return Number(marked.dataset.sourceFrom) + 1
   let visibleOffset = offset
   if (node !== marked.firstChild || marked.childNodes.length !== 1 || node.nodeType !== Node.TEXT_NODE) {
     const prefix = document.createRange()
@@ -467,17 +526,18 @@ function mentionAt(text: string, caret: number) {
   if (!match || (line.slice(0, match.index).match(/`/g)?.length ?? 0) % 2) return
   return { query: match[1], start: caret - match[1].length - 1 }
 }
-const inlinePreviewElements = ['p', 'strong', 'em', 'del', 'code', 'a', 'br', 'span']
+const inlinePreviewElements = ['p', 'strong', 'em', 'u', 'del', 'code', 'a', 'br', 'span']
 
 function InlinePreview({ text, colors }: { text: string; colors?: ColorRange[] }) {
-  if (!colors?.length && !hasInlineMarkdown(text)) return null
+  if (!colors?.length && !/\$[^$]+\$/.test(text) && !hasInlineMarkdown(text)) return null
   return <div className="inline-preview" aria-hidden="true">
-    <Markdown remarkPlugins={[remarkGfm, [remarkTextColors, colors]]} allowedElements={inlinePreviewElements} unwrapDisallowed
-      components={{ a: ({ children }) => <span className="inline-preview-link">{children}</span> }}>{text}</Markdown>
+    <Markdown remarkPlugins={[remarkGfm, remarkMath, remarkFormula, remarkUnderline, [remarkTextColors, colors]]} allowedElements={inlinePreviewElements} unwrapDisallowed
+      components={{ span: MathSpan, a: ({ children }) => <span className="inline-preview-link">{children}</span> }}>{text}</Markdown>
   </div>
 }
 
 type EditorProps = {
+  pageId?: string
   blocks: Block[]; pages: Page[]; assets: Record<string, Asset>
   autoFocusBody?: boolean; sheet?: boolean
   sections: ReturnType<typeof documentLayout>; folded: ReadonlySet<string>
@@ -496,7 +556,7 @@ type BlockMenuState = {
 
 type RowPresentation = {
   item: Block; index: number; selected: boolean; retained: boolean
-  foldable: boolean; folded: boolean; hidden: boolean; listNumber?: number
+  grouped: boolean; foldable: boolean; folded: boolean; hidden: boolean; listNumber?: number
   entry: boolean; focusEnd: boolean
   visibleMenu?: BlockMenuState; dropSide?: BlockSide; dragging: boolean
   definitions: string; assets: Record<string, Asset>; pages?: Page[]; t: ReturnType<typeof useTranslation>
@@ -508,7 +568,7 @@ const EditorRow = memo(function EditorRow({ render, ...row }: RowPresentation & 
   return render.current(row)
 })
 
-export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
+export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const [inserting, setInserting] = useState(false)
@@ -518,6 +578,8 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   const entryId = lastBlock && blankText(lastBlock) && !sections.owners.get(lastBlock.id)?.some(id => folded.has(id)) ? lastBlock.id : draft.id
   const [editing, setEditing] = useState<string | undefined>(() => autoFocusBody && emptyDocument ? entryId : undefined)
   const [menu, setMenu] = useState<BlockMenuState>()
+  const [linkEdit, setLinkEdit] = useState<LinkEdit>()
+  const [reference, setReference] = useState<{ item: Block; command?: [number, number]; append: boolean }>()
   const [iconTarget, setIconTarget] = useState<Block>()
   const [previewId, setPreviewId] = useState<string>()
   const [imageInsert, setImageInsert] = useState<{ item: Block; command?: [number, number]; append: boolean }>()
@@ -539,8 +601,8 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   if (editing) retainedBlock.current = editing
   const latestRow = useRef(renderRow)
   latestRow.current = renderRow
-  const markdownActions = useRef<MarkdownActions>({ blocks: current, paragraphEntry, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph })
-  markdownActions.current = { blocks: current, paragraphEntry, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph }
+  const markdownActions = useRef<MarkdownActions>({ blocks: current, paragraphEntry, change, openPage, report, addAttachment, readPageBlocks, exitList, splitParagraph: splitMarkdownParagraph })
+  markdownActions.current = { blocks: current, paragraphEntry, change, openPage, report, addAttachment, readPageBlocks, exitList, splitParagraph: splitMarkdownParagraph }
   const editingKind = editing === draft.id ? draft.kind : blocks.find(item => item.id === editing)?.kind
   const documentRange = useDocumentRange(editor, {
     blocks, readPaste: readPastedBlocks, isPlainPaste, addAttachment, report,
@@ -557,8 +619,23 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       setEditing(point.id)
     },
   })
+  const selection = useBlockSelection(editor, !!sheet, {
+    blocks, sections, folded, commit: update, copy: copyBlocks,
+    edit() {
+      documentRange.clear()
+      setMenu(undefined)
+      setEditing(undefined)
+      window.getSelection()?.removeAllRanges()
+    },
+  })
+  const groupIds = new Set(selection.group.map(item => item.id))
   const drag = useBlockDrag(editor, (id, target) => move(id, target.id, target.side), id => {
     setMenu(undefined)
+    if (groupIds.has(id)) {
+      const members = selection.group
+      return { members: groupIds, ends: new Map<string, string>(),
+        split: members.some(item => !sameColumn(members[0], item)), label: t('已选 {0} 个块', members.length) }
+    }
     if (!folded.has(id) || !sections.foldable.has(id)) return
     const items = sectionBlocks(current.current, sections, id)
     const level = headingLevel(items[0].kind)!
@@ -589,6 +666,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   function update(blocks: Block[], typing?: string) {
+    if (!typing) blocks = normalizeListDepths(blocks)
     recordBlocks(history, editState(), blocks, typing)
     current.current = blocks
     if (blocks.some(item => item.id === draft.id)) setDraft(block())
@@ -614,7 +692,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       if (target === document.body) return true
       if (!editor.current?.contains(target)) return false
       return !target.matches('input, textarea, [contenteditable]') || target === input.current ||
-        target.matches('.cm-content, .table-cell-input, .inline-block-input, .document-range-input')
+        target.matches('.cm-content, .code-title, .table-cell-input, .inline-block-input, .document-range-input')
     }
     function shortcut(event: globalThis.KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing || event.keyCode === 229 || !canRestore(event.target)) return
@@ -659,7 +737,8 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     if (field && row?.contains(field)) {
       if (document.activeElement !== field) field.focus({ preventScroll: true })
       if (caret) {
-        if (caret.entry) enterBlock(field, caret.entry)
+        if (caret.entry && field instanceof HTMLTextAreaElement) selectBlockField(field, caret.entry.forward ? 0 : field.value.length)
+        else if (caret.entry) enterBlock(field, caret.entry)
         else selectBlockField(field, caret.offset)
         pendingCaret.current = undefined
       }
@@ -689,20 +768,21 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     update(source.map(item => item.id === id ? { ...item,
       ...(patch.text !== undefined && { colors: shiftTextColors(item.colors, item.text, patch.text) }),
       ...(patch.kind !== undefined && patch.kind !== item.kind && {
-        sheetData: undefined,
+        sheetData: undefined, targetBlock: undefined, disclosure: undefined, bookmark: undefined,
+        codeHeight: undefined, codeWrap: undefined, codeTitle: undefined, codeCollapsed: undefined,
         imageWidth: undefined, imageCaption: undefined, imageAlign: undefined, imageOriginal: undefined, imageCrop: undefined,
       }),
       ...patch,
     } : item), typeof typing === 'string' ? typing : typing ? id : undefined)
   }
 
-  function add(afterId: string) {
+  function add(afterId: string, nested = false) {
     const index = current.current.findIndex(candidate => candidate.id === afterId)
     if (index < 0) return
-    const item = { ...block(), column: current.current[index]?.column }
+    const item = { ...block(), column: current.current[index]?.column, indent: nested ? childDepth(current.current[index]) : undefined }
     if (folded.has(afterId)) toggleFold(afterId)
     const next = [...current.current]
-    next.splice(index + 1, 0, item)
+    next.splice(listEnd(next, index) + 1, 0, item)
     update(next)
     setEditing(item.id)
     setMenu(undefined)
@@ -720,7 +800,10 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const index = isDraft ? current.current.length : current.current.findIndex(candidate => candidate.id === item.id)
     if (index < 0) return
     const blocks = [...current.current]
-    blocks.splice(index, isDraft ? 0 : 1, { ...item, ...patch }, { ...next, column: item.column })
+    // Enter at the end of a parent adds a sibling after its existing children.
+    const end = isListKind(item.kind) && !next.text && patch.text === item.text ? listEnd(blocks, index) : index
+    blocks.splice(index, isDraft ? 0 : 1, { ...item, ...patch })
+    blocks.splice(end + 1, 0, { ...next, indent: next.indent ?? item.indent, column: item.column })
     pendingCaret.current = { id: next.id, offset: 0 }
     update(blocks)
     setEditing(next.id)
@@ -730,8 +813,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   function turnInto(item: Block, patch: Partial<Block>) {
     pendingCaret.current = { id: item.id, offset: 0 }
     change(item.id, { extra: undefined, checked: undefined, fence: undefined, calloutIcon: undefined,
-      ...(patch.kind !== 'code' ? { codeHeight: undefined, codeWrap: undefined } : {}),
-      ...(patch.kind === 'code' ? { color: undefined, colors: undefined } : {}), ...patch })
+      ...(patch.kind === 'code' || patch.kind === 'formula' ? { color: undefined, colors: undefined } : {}), ...patch })
     setMenu(undefined)
   }
 
@@ -743,14 +825,14 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const after = tail.replace(/^\r?\n/, '')
     const suffixStart = item.text.length - after.length
     const replacement: Block[] = inserted.map((entry, position) => ({
-      ...entry, column: item.column ?? entry.column, id: position === 0 && !before.trim() ? item.id : entry.id,
+      ...entry, indent: ((entry.indent ?? 0) + (item.indent ?? 0)) || undefined, column: item.column ?? entry.column, id: position === 0 && !before.trim() ? item.id : entry.id,
     }))
     const focus = replacement[focusIndex]
     if (before.trim()) replacement.unshift({ ...item, text: before,
       colors: shiftTextColors(item.colors, item.text, before),
     })
     if (after.trim()) replacement.push({ ...block(item.kind === 'markdown' ? 'markdown' : 'text', after),
-      column: item.column, color: item.color, colors: item.colors?.flatMap(range => range.to > suffixStart
+      column: item.column, indent: item.indent, color: item.color, colors: item.colors?.flatMap(range => range.to > suffixStart
         ? [{ ...range, from: Math.max(0, range.from - suffixStart), to: range.to - suffixStart }] : []),
     })
     const next = [...current.current]
@@ -790,7 +872,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const unchanged = live.kind === item.kind && live.text === item.text
     const caret = document.activeElement === field && unchanged ? readBlockField(field) : undefined
     const keepTyping = mounted && caret?.start === selection.start && caret.end === selection.end
-    const replacement: Block[] = inserted.map(attachment => ({ ...attachment, column: live.column }))
+    const replacement: Block[] = inserted.map(attachment => ({ ...attachment, indent: childDepth(live) || undefined, column: live.column }))
     const next = [...source]
     let continuation: Block | undefined
     if (parts && unchanged) {
@@ -800,13 +882,13 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       if (after || keepTyping) {
         const colors = after === selection.value.slice(selection.end) ? live.colors?.flatMap(range => range.to > selection.end
           ? [{ ...range, from: Math.max(0, range.from - selection.end), to: range.to - selection.end }] : []) : undefined
-        continuation = { ...block('text', after), column: live.column, color: live.color, colors }
+        continuation = { ...block('text', after), indent: live.indent, column: live.column, color: live.color, colors }
       }
       if (continuation) replacement.push(continuation)
       next.splice(index < 0 ? next.length : index, index < 0 ? 0 : 1, ...replacement)
     } else {
       if (keepTyping) {
-        continuation = { ...block(), column: live.column }
+        continuation = { ...block(), indent: live.indent, column: live.column }
         replacement.push(continuation)
       }
       // A changed or structured block stays intact while its attachments are saved.
@@ -839,7 +921,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   function handleAttachmentPaste(event: ClipboardEvent<HTMLDivElement>) {
-    if (isPlainPaste()) return
+    if (isPlainPaste() || event.target instanceof Element && event.target.closest('[data-kind="formula"]')) return
     const field = event.target instanceof Element ? event.target.closest<BlockField>('.inline-block-input, .block-edit textarea') : null
     if (!field) return
     const { files, items } = event.clipboardData
@@ -871,6 +953,12 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
 
   function choose(item: Block, kind: BlockChoice, append = false) {
     const command = !append && menu?.id === item.id ? menu.command : undefined
+    if (kind === 'reference') {
+      setReference({ item, command, append })
+      setMenu(undefined)
+      setEditing(undefined)
+      return
+    }
     if (kind === 'image') {
       setImageInsert({ item, command, append })
       setEditing(undefined)
@@ -973,7 +1061,9 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }
 
   function move(from: string, target: string, side: BlockSide) {
-    const next = moveDocumentBlock(current.current, sections, folded, from, target, side)
+    const next = groupIds.has(from)
+      ? moveGroup(current.current, selection.group, target, side, folded.has(target) ? sectionBlocks(current.current, sections, target).at(-1)?.id : undefined)
+      : moveDocumentBlock(current.current, sections, folded, from, target, side)
     if (next !== current.current) update(next)
   }
 
@@ -981,9 +1071,9 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     return moveNeighbours(current.current, sections, folded, item)
   }
 
-  async function copySection(id: string) {
+  async function copyBlocks(items: Block[]) {
     try {
-      await writeSectionClipboard(sectionBlocks(current.current, sections, id), { pages, assets })
+      await writeSectionClipboard(items, { pages, assets })
       report(t('已复制'))
     } catch { report(t('无法复制内容')) }
     setMenu(undefined)
@@ -1019,11 +1109,28 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     setMenu({ id: item.id, mode: 'color', query: '', range, anchor })
   }
 
-  function setColor(item: Block, color?: TextColor) {
+  function setColor(item: Block, color?: TextColor, background = false) {
     const range = menu?.range
-    if (range) change(item.id, { colors: paintText(item.colors, ...range, color) })
-    else change(item.id, { color })
+    if (range) change(item.id, { colors: paintText(item.colors, ...range, color, background) })
+    else change(item.id, background ? { background: color } : { color })
     setMenu(undefined)
+  }
+
+  function editLink(item: Block) {
+    if (!input.current) return
+    const { start, end, value } = readBlockField(input.current)
+    setLinkEdit(linkAt(item.id, value, start, end))
+  }
+
+  async function copyBlockLink(item: Block) {
+    setMenu(undefined)
+    if (!pageId) return
+    const label = (item.text.trim().split('\n')[0].slice(0, 64) || titleOf(pages.find(page => page.id === pageId)))
+      .replace(/[\\[\]_*~\x60<>]/g, '\\$&')
+    try {
+      await navigator.clipboard.writeText('[' + label + '](motion-page:' + pageId + '#' + item.id + ')')
+      report(t('已复制'))
+    } catch { report(t('无法复制内容')) }
   }
 
   function format(item: Block, marker: string) {
@@ -1031,6 +1138,29 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const field = input.current
     if (!field) return
     const { start, end, value } = readBlockField(field)
+    if (marker === 'clear' || marker === '<u>' || marker === '~~' ||
+      !(field instanceof HTMLTextAreaElement) && start !== end && (marker === '**' || marker === '*')) {
+      if (field instanceof HTMLTextAreaElement) return
+      const selection = document.getSelection()
+      if (!selection?.rangeCount) return
+      if (selection.isCollapsed && marker !== 'clear') {
+        document.execCommand(marker === '<u>' ? 'underline' : 'strikeThrough')
+        return
+      }
+      const range = selection.getRangeAt(0)
+      const from = range.collapsed ? 0 : visibleOffset(field, range.startContainer, range.startOffset)
+      const to = range.collapsed ? Infinity : visibleOffset(field, range.endContainer, range.endOffset)
+      const next = formatDocumentRange([{ ...item, text: value }], {
+        anchor: { id: item.id, offset: from }, focus: { id: item.id, offset: to },
+      }, marker)[0]
+      change(item.id, { text: next.text, colors: next.colors, color: next.color, background: next.background })
+      requestAnimationFrame(() => {
+        if (document.activeElement !== field || range.collapsed && to === Infinity) return
+        selection.removeAllRanges()
+        selection.addRange(visibleRange(field, from, to))
+      })
+      return
+    }
     if (start === end && !(field instanceof HTMLTextAreaElement) && (marker === '**' || marker === '*')) {
       document.execCommand(marker === '**' ? 'bold' : 'italic')
       return
@@ -1070,12 +1200,12 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     }
 
     const offset = previous.text.length
-    const sameColumn = previous.column?.group === item.column?.group && previous.column?.index === item.column?.index
-    const merge = value && previous.kind === 'text' && item.kind !== 'markdown' && sameColumn
+    const merge = value && previousIndex === index - 1 && sameColumn(previous, item) &&
+      (previous.kind === 'text' && item.kind !== 'markdown' || isListKind(previous.kind) && isListKind(item.kind))
     if (merge) {
       let colors = previous.colors
       if (item.color && item.color !== previous.color) colors = paintText(colors, offset, offset + value.length, item.color)
-      for (const range of item.colors ?? []) colors = paintText(colors, offset + range.from, offset + range.to, range.color)
+      for (const range of item.colors ?? []) colors = paintText(colors, offset + range.from, offset + range.to, range.color, range.background)
       const next = [...source]
       next[previousIndex] = { ...previous, text: previous.text + value, colors }
       next.splice(index, 1)
@@ -1139,6 +1269,15 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     }
   }
 
+  function adjustList(item: Block, delta: 1 | -1, offset: number) {
+    const index = current.current.findIndex(block => block.id === item.id)
+    const next = shiftList(current.current, index, index, delta)
+    if (next === current.current) return
+    pendingCaret.current = { id: item.id, offset }
+    update(next)
+    setMenu(undefined)
+  }
+
   function handleKey(event: KeyboardEvent<BlockField>, item: Block, index: number) {
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
     if (!menu && event.key.startsWith('Arrow')) return
@@ -1147,6 +1286,24 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey
     const plainKey = unmodified && !event.shiftKey
     const atEnd = start === value.length && end === value.length
+    if (item.kind === 'formula') {
+      if (plainKey && event.key === 'Enter') {
+        event.preventDefault()
+        replaceAndInsert(item, { text: value }, block())
+      } else if (plainKey && event.key === 'Backspace' && !value) {
+        event.preventDefault()
+        turnInto(item, { kind: 'text', text: '' })
+      } else if (event.key === 'Escape') field.blur()
+      return
+    }
+    if ((isListKind(item.kind) || item.indent && item.kind === 'text') && unmodified && !menu) {
+      if (event.key === 'Tab' || item.indent && !event.shiftKey &&
+          (event.key === 'Backspace' && start === 0 && end === 0 || event.key === 'Enter' && !value.trim())) {
+        event.preventDefault()
+        adjustList(item, event.key === 'Tab' && !event.shiftKey ? 1 : -1, start)
+        return
+      }
+    }
     const matching = menu?.id === item.id && menu.mode === 'type' && !event.shiftKey &&
       ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key) ? matchChoices(menu.query) : []
     const mentioned = plainKey && menu?.mode === 'mention' && menu.id === item.id && start === end && start === menu.range?.[1] &&
@@ -1167,9 +1324,15 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       event.preventDefault()
       return
     }
-    if ((event.metaKey || event.ctrlKey) && ['b', 'i'].includes(event.key.toLowerCase())) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' &&
+      (start !== end || linkAt(item.id, value, start, end).href)) {
       event.preventDefault()
-      format(item, event.key.toLowerCase() === 'b' ? '**' : '*')
+      editLink(item)
+      return
+    }
+    if ((event.metaKey || event.ctrlKey) && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
+      event.preventDefault()
+      format(item, event.key.toLowerCase() === 'b' ? '**' : event.key.toLowerCase() === 'u' ? '<u>' : '*')
     } else if (event.key === 'Escape') {
       if (menu) setMenu(undefined)
       else event.currentTarget.blur()
@@ -1200,17 +1363,31 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       }
       const next = block(isListKind(item.kind) || (item.kind === 'markdown' && after) ? item.kind : 'text', after)
       const listNumber = sections.numbers.get(item.id)
+      if (isListKind(next.kind)) next.indent = item.indent
       if (listNumber !== undefined) next.extra = String(listNumber + 1)
       if (next.kind === item.kind) next.color = item.color
       if (after === value.slice(end)) next.colors = item.colors?.flatMap(range => range.to > end
         ? [{ ...range, from: Math.max(0, range.from - end), to: range.to - end }] : [])
       replaceAndInsert(item, { text: before, colors: shiftTextColors(item.colors, item.text, before) }, next)
+    } else if (plainKey && event.key === 'Delete' && atEnd && !folded.has(item.id)) {
+      const next = current.current[index + 1]
+      if (next && !isHidden(next) && sameColumn(item, next) &&
+          (item.kind === 'text' && next.kind === 'text' || isListKind(item.kind) && isListKind(next.kind))) {
+        event.preventDefault()
+        backspaceAtStart(next, index + 1, next.text)
+      }
     } else if (plainKey && event.key === 'Backspace' && blockFieldAtEdge(field, false) && backspaceAtStart(item, index, value)) {
       event.preventDefault()
     }
   }
 
   function render(item: Block, content: ReactNode, selected: boolean, focusEnd: boolean, rowPages: Page[] | undefined, rowAssets: Record<string, Asset>, listNumber?: number) {
+    if (item.disclosure && item.kind === 'markdown') {
+      return <Disclosure title={item.text.split('\n')[0]} editing={selected} finish={() => setEditing(undefined)}>{content}</Disclosure>
+    }
+    if (item.bookmark && !selected && bookmarkLink(item.text)) {
+      return <BookmarkCard text={item.text} description={item.bookmark.description} edit={() => setEditing(item.id)} />
+    }
     switch (item.kind) {
       case 'h1':
       case 'h2':
@@ -1227,9 +1404,11 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
         onClick={() => { setMenu(undefined); setEditing(undefined); setIconTarget(item) }}>
         {isPageIcon(item.calloutIcon) ? <PageGlyph icon={item.calloutIcon} size={18} /> : <Info size={18} />}
       </button>{content}</div>
-      case 'code': return <Suspense fallback={<pre className="code-block code-loading">{item.text || t('输入代码')}</pre>}>
+      case 'code': return <Suspense fallback={<pre className="code-block code-loading">
+        {item.codeCollapsed ? item.codeTitle || t('代码块') : item.text || t('输入代码')}
+      </pre>}>
         <CodeBlock source={item.text} language={item.extra} focus={selected} focusEnd={focusEnd} report={report}
-          display={{ codeHeight: item.codeHeight, codeWrap: item.codeWrap }} changeDisplay={patch => change(item.id, patch)}
+          display={item} changeDisplay={patch => change(item.id, patch, 'codeTitle' in patch && item.id + ':codeTitle')}
           changeLanguage={extra => change(item.id, { extra })} changeSource={text => change(item.id, { text }, true)}
           finishFence={value => {
             if (!item.fence) return false
@@ -1246,9 +1425,10 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       case 'page': {
         const target = rowPages?.find(other => other.id === item.target)
         return <button className="page-link-block" onClick={event => item.target ? openPage(item.target, event) : setMenu({ id: item.id, mode: 'link', query: '', anchor: event.currentTarget })}>
-          <span className="page-link-icon"><FileText size={16} /></span><span>{target ? titleOf(target) : item.target ? t('打开页面') : t('选择页面')}</span><ArrowUpRight size={15} />
+          <span className="page-link-icon"><PageGlyph icon={target?.icon ?? 'file'} size={16} /></span><span>{target ? titleOf(target) : item.target ? t('打开页面') : t('选择页面')}</span><ArrowUpRight size={15} />
         </button>
       }
+      case 'reference': return <BlockReference item={item} pages={rowPages ?? []} open={openPage} />
       case 'database': return renderDatabase?.(item, value => change(item.id, value))
       case 'image':
       case 'file': {
@@ -1266,16 +1446,16 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     }
   }
 
-  function renderRow({ item, index, selected, retained, foldable, folded, hidden, listNumber, entry, focusEnd, visibleMenu, dropSide, dragging, definitions, assets, pages, t }: RowPresentation) {
+  function renderRow({ item, index, grouped, selected, retained, foldable, folded, hidden, listNumber, entry, focusEnd, visibleMenu, dropSide, dragging, definitions, assets, pages, t }: RowPresentation) {
       const table = readSheetTable(item)
       const kind = table ? 'table' : item.kind === 'toggle' ? 'h3' : item.kind
       const choice = choiceByKind.get(kind)
       const KindIcon = choice?.icon ?? AlignLeft
     const divider = kind === 'divider'
     const emptyLine = kind === 'text' && item.text === ''
-      const editable = !['divider', 'page', 'image', 'file', 'code', 'board', 'database'].includes(item.kind)
+      const editable = !['reference', 'divider', 'page', 'image', 'file', 'code', 'board', 'database'].includes(item.kind)
       const active = !table && selected && editable
-      const keepInput = editable && !table && (entry || active || (retained && item.kind !== 'markdown'))
+      const keepInput = editable && !table && (entry || active || (retained && item.kind !== 'markdown' && item.kind !== 'formula'))
       const hint = t('开始输入，或用 / 插入内容、@ 提及页面')
       const listId = `block-types-${item.id}`
       const dropClass = dropSide ? `drop-${dropSide}` : ''
@@ -1342,8 +1522,8 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       const activeDescendant = controls && suggestions.length ? `${listId}-${visibleMenu?.selected ?? 0}` : undefined
       const foldLabel = t(folded ? '展开标题内容' : '收起标题内容')
       const adjacent = visibleMenu?.mode === 'options' ? neighbours(item) : undefined
-      return <div id={`block-${item.id}`} data-editor-block={item.id} data-kind={kind} data-block-color={item.color}
-        data-caret-target={editable && !table && item.kind !== 'markdown' ? '' : undefined}
+      return <div id={`block-${item.id}`} data-editor-block={item.id} data-kind={kind} data-block-color={item.color} data-block-background={item.background}
+        data-caret-target={editable && !table && item.kind !== 'markdown' && item.kind !== 'formula' ? '' : undefined}
         data-editor-entry={entry || undefined} data-editor-draft={item.id === draft.id || undefined}
         tabIndex={divider ? 0 : editable ? undefined : -1}
         role={divider ? 'group' : undefined} aria-label={divider ? t('分割线') : undefined}
@@ -1359,6 +1539,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
           event.preventDefault()
           removeBlock(item.id)
         } : undefined}
+        data-group-selected={grouped || undefined} data-list-depth={item.indent} style={item.indent ? { marginInlineStart: 'min(' + item.indent * 1.8 + 'em, ' + item.indent * 6 + '%)' } : undefined}
         hidden={hidden} data-folded={folded || undefined} data-menu-open={visibleMenu ? '' : undefined}
         className={`editor-row ${active ? 'is-editing' : ''} ${dropClass} ${dragging ? 'block-dragging' : ''}`}>
         {!sheet && (emptyLine ? <div className="block-handles">
@@ -1371,9 +1552,16 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
         </div> : !entry && <div className="block-handles">
           <button type="button" className="block-type-handle grab" title={t(choice?.label ?? '正文')}
             aria-label={t('{0}，块菜单', t(choice?.label ?? '正文'))} aria-expanded={!!visibleMenu}
-            {...drag.handlers(item.id, event => setMenu(visibleMenu ? undefined : {
-              id: item.id, query: '', mode: 'options', animated: event.detail > 0, anchor: event.currentTarget,
-            }))} onMouseDown={event => event.preventDefault()}>
+            {...drag.handlers(item.id, event => {
+              if (event.shiftKey || event.metaKey || event.ctrlKey) {
+                selection.pick(item.id, event.shiftKey, event.metaKey || event.ctrlKey)
+                return
+              }
+              selection.clear()
+              setMenu(visibleMenu ? undefined : {
+                id: item.id, query: '', mode: 'options', animated: event.detail > 0, anchor: event.currentTarget,
+              })
+            })} onMouseDown={event => event.preventDefault()}>
             <KindIcon className="block-kind-icon" size={16} aria-hidden="true"/><GripVertical className="block-grip" size={12} aria-hidden="true" />
           </button>
           {foldable && <button type="button" className="section-fold" title={foldLabel} aria-label={foldLabel} aria-expanded={!folded}
@@ -1388,14 +1576,29 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
             : { text: writeMarkdownTable(grid) }, cell ? `${item.id}:${cell}` : false)} />
           : render(item, editable ? <>
           {keepInput && <div className="block-edit" hidden={!active && !entry}>
-          {!entry && <div className="format-bar">
+          {!entry && item.kind !== 'formula' && <div className="format-bar">
+            {isListKind(item.kind) && ([-1, 1] as const).map(delta => {
+              const Icon = delta === 1 ? IndentIncrease : IndentDecrease
+              return <button key={delta} className="icon-button" title={delta === 1 ? t('增加缩进') : t('减少缩进')}
+                onMouseDown={event => event.preventDefault()} onClick={() => adjustList(item, delta, input.current ? readBlockField(input.current).start : 0)}><Icon size={14} /></button>
+            })}
+            <button className="icon-button" title={t('行内公式')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '$')}><Sigma size={14} /></button>
             <button className="icon-button" title={t('粗体')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '**')}><Bold size={13} /></button>
             <button className="icon-button" title={t('斜体')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '*')}><Italic size={13} /></button>
             <button className="icon-button" title={t('行内代码')} onMouseDown={event => event.preventDefault()} onClick={() => format(item, '`')}><Code2 size={13} /></button>
+            {item.kind !== 'markdown' && extraFormats.map(({ Icon, marker, label }) =>
+              <button key={marker} className="icon-button" title={t(label)} onMouseDown={event => event.preventDefault()}
+                onClick={() => format(item, marker)}><Icon size={14} /></button>)}
+            <button className="icon-button" title={t('编辑链接')} onMouseDown={event => event.preventDefault()} onClick={() => editLink(item)}><Link size={14} /></button>
             <button className="icon-button" title={t('文字颜色')} aria-expanded={visibleMenu?.mode === 'color'} onMouseDown={event => event.preventDefault()}
               onClick={event => showColors(item, true, event.currentTarget)}><Palette size={14} /></button>
           </div>}
-          {item.kind === 'markdown' ? <>
+          {item.kind === 'formula' ? <>
+            <textarea ref={field => { input.current = field }} rows={1} spellCheck={false} aria-label={t('公式')}
+              placeholder={t('输入 LaTeX 公式')} value={item.text} {...textEvents}
+              onChange={event => change(item.id, { text: event.target.value }, true)} />
+            {item.text && <Formula tex={item.text} display />}
+          </> : item.kind === 'markdown' ? <>
             <textarea ref={field => { input.current = field }} value={item.text} aria-label={t('编辑块')} placeholder={t('输入 / 选择块类型')} rows={1}
               aria-controls={controls} aria-activedescendant={activeDescendant} {...textEvents}
               onChange={event => changeText(event.target.value, event.currentTarget)} />
@@ -1403,16 +1606,18 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
           </> : <InlineBlockInput field={active ? input : undefined} source={item.text} colors={item.colors} label={t('编辑块')}
             placeholder={item.kind === 'text' ? hint : t('输入正文')} onFocus={() => { if (entry) setEditing(item.id) }}
             controls={controls} activeDescendant={activeDescendant} {...textEvents} change={text => changeText(text, input.current)} />}
+          {active && item.kind !== 'formula' && item.kind !== 'markdown' && item.text.includes('$') && <InlinePreview text={item.text} />}
         </div>}
         <div className={item.kind === 'markdown' ? 'block-content' : 'block-content block-content-lines'} tabIndex={0} hidden={active || entry}
           aria-label={editable ? t('编辑内容块') : undefined}
           onClick={event => {
             if ((event.target as Element).closest('a,button,input,.embedded-code,.markdown-paragraph-edit,.table-block') || !window.getSelection()?.isCollapsed) return
-            if (event.detail) pendingCaret.current = { id: item.id, offset: sourceCaret(event.currentTarget, item.text, event.clientX, event.clientY) }
+            if (item.kind === 'formula') pendingCaret.current = { id: item.id, offset: item.text.length }
+            else if (event.detail) pendingCaret.current = { id: item.id, offset: sourceCaret(event.currentTarget, item.text, event.clientX, event.clientY) }
             setEditing(item.id)
           }}
           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setEditing(item.id) } }}>
-          {item.text ? <RenderedMarkdownBlock item={item} definitions={definitions} assets={assets} actions={markdownActions} />
+          {item.kind === 'formula' ? <Formula tex={item.text} display /> : item.text ? <RenderedMarkdownBlock item={item} definitions={definitions} assets={assets} actions={markdownActions} />
             : item.kind !== 'text' && <span className="block-placeholder">{t('输入正文')}</span>}
         </div></> : null, selected, focusEnd, pages, assets, listNumber)}
         {visibleMenu?.anchor && <BlockPopover anchor={visibleMenu.anchor} atCaret={!!visibleMenu.command || visibleMenu.mode === 'mention'} animated={visibleMenu.animated}
@@ -1434,8 +1639,26 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
             <button onClick={() => add(item.id)}><Plus size={15} />{t('在下方添加块')}</button>
             {foldable && <button onClick={() => { toggleFold(item.id); setMenu(undefined) }}>
               {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}{foldLabel}</button>}
-            {headingLevel(item.kind) && <button onClick={() => void copySection(item.id)}><Copy size={15} />{t('复制整节')}</button>}
+            {isListKind(item.kind) && childDepth(item) <= maxListDepth && <button onClick={() => add(item.id, true)}><IndentIncrease size={15} />{t('添加子块')}</button>}
+            {canNest(item) && index > 0 && sameColumn(item, current.current[index - 1]) && childDepth(current.current[index - 1]) > (item.indent ?? 0) && (item.indent ?? 0) < maxListDepth &&
+              <button onClick={() => adjustList(item, 1, 0)}><IndentIncrease size={15} />{t('增加缩进')}</button>}
+            {!!item.indent && <button onClick={() => adjustList(item, -1, 0)}><IndentDecrease size={15} />{t('减少缩进')}</button>}
+            <button onClick={() => selection.pick(item.id)}><CheckSquare size={15} />{t('选择多个块')}</button>
+            {pageId && <button onClick={() => void copyBlockLink(item)}><Link2 size={15} />{t('复制段落链接')}</button>}
+            {headingLevel(item.kind) && <button onClick={() => void copyBlocks(sectionBlocks(current.current, sections, item.id))}><Copy size={15} />{t('复制整节')}</button>}
             {editable && <button onClick={() => showColors(item)}><Palette size={15} />{t('文字颜色')}</button>}
+            {editable && !table && (kind === 'markdown' || kind === 'text') && <>
+              {item.text.includes('\n') && <button onClick={() => {
+                change(item.id, { kind: 'markdown', disclosure: !item.disclosure, bookmark: undefined })
+                setMenu(undefined)
+              }}><ChevronRight size={15} />{item.disclosure ? t('取消折叠组') : t('首行作为折叠标题')}</button>}
+              {(item.bookmark || bookmarkLink(item.text)) && <button onClick={() => {
+                change(item.id, { bookmark: item.bookmark ? undefined : { description: '' } })
+                setMenu(undefined)
+              }}><Link size={15} />{item.bookmark ? t('显示为链接') : t('显示为书签')}</button>}
+            </>}
+            {item.column && !current.current.some(other => other.column?.group === item.column?.group && lane(other.column) === 3) &&
+              <button onClick={() => splitColumn(item)}><Columns2 size={15} />{t('向右增加分栏')}</button>}
             {item.column ? <button onClick={() => { update(removeFromColumns(current.current, item.id)); setMenu(undefined) }}><Columns2 size={15} />{t('移出分栏')}</button>
               : <button onClick={() => splitColumn(item)}><Columns2 size={15} />{t('并排分栏')}</button>}
             <button disabled={!adjacent?.up} onClick={() => { if (adjacent?.up) move(item.id, adjacent.up.id, 'before'); setMenu(undefined) }}><ArrowUp size={15} />{t(folded ? '上移整节' : '上移')}</button>
@@ -1448,6 +1671,11 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
             {textColors.map(([color, name]) => <button key={color} onMouseDown={event => event.preventDefault()}
               aria-pressed={visibleMenu.range ? item.colors?.some(range => range.color === color && range.from <= visibleMenu.range![0] && range.to >= visibleMenu.range![1]) ?? false : item.color === color}
               onClick={() => setColor(item, color)}><span className="color-chip" data-text-color={color}>A</span>{t(name)}</button>)}
+            <div className="highlight-swatches" role="group" aria-label={t('背景高亮')}>
+              <button title={t('清除高亮')} onMouseDown={event => event.preventDefault()} onClick={() => setColor(item, undefined, true)}><Eraser size={14} /></button>
+              {textColors.map(([color, name]) => <button key={color} title={t('背景高亮') + ' · ' + t(name)} data-text-color={color}
+                onMouseDown={event => event.preventDefault()} onClick={() => setColor(item, color, true)}><Highlighter size={14} /></button>)}
+            </div>
           </div>}
           {visibleMenu.mode === 'link' && <>
             <input autoFocus aria-label={t('搜索链接目标')} value={visibleMenu.query} placeholder={t('搜索页面')} onChange={event => setMenu({ ...visibleMenu, query: event.target.value })} />
@@ -1473,11 +1701,11 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     const index = positions.get(item.id) ?? blocks.length
     const visibleMenu = menu?.id === item.id ? menu : undefined
     return <EditorRow key={item.id} item={item} index={index}
-      selected={editing === item.id} retained={retainedBlock.current === item.id} visibleMenu={visibleMenu}
+      grouped={groupIds.has(item.id)} selected={editing === item.id} retained={retainedBlock.current === item.id} visibleMenu={visibleMenu}
       entry={entryId === item.id} focusEnd={pendingCaret.current?.id === item.id && pendingCaret.current.atEnd === true}
       foldable={sections.foldable.has(item.id)} folded={folded.has(item.id)} hidden={isHidden(item)} listNumber={sections.numbers.get(item.id)}
-      dropSide={(drag.target?.indicator ?? drag.target?.id) === item.id ? drag.target?.side : undefined} dragging={drag.dragging === item.id}
-      assets={assets} definitions={definitions} pages={item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
+      dropSide={(drag.target?.indicator ?? drag.target?.id) === item.id ? drag.target?.side : undefined} dragging={drag.dragging === item.id || !!drag.dragging && groupIds.has(drag.dragging) && groupIds.has(item.id)}
+      assets={assets} definitions={definitions} pages={item.kind === 'reference' || item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
       render={latestRow} t={t} />
   }
   return <div ref={editor} className="editor" data-single-grid={sheet && blocks.length === 1 || undefined}
@@ -1494,13 +1722,42 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   }} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !popover.current?.contains(event.relatedTarget)) setMenu(undefined)
   }}>
+    {selection.group.length > 0 && createPortal(<div className="group-actions" role="toolbar" aria-label={t('选择多个块')}>
+      <span>{t('已选 {0} 个块', selection.group.length)}</span>
+      <button onClick={() => void copyBlocks(selection.group)}><Copy size={14} />{t('复制')}</button>
+      <button className="danger" onClick={selection.remove}><Trash2 size={14} />{t('删除')}</button>
+      <button onClick={selection.clear}>{t('取消')}</button>
+    </div>, document.body)}
     {!sheet && <textarea ref={documentRange.proxy} className="document-range-input" tabIndex={-1} aria-label={t('编辑块')} />}
+    {!sheet && <div ref={documentRange.toolbar} role="toolbar" aria-label={t('文字格式')} hidden
+      className="document-range-toolbar" onPointerDown={event => event.preventDefault()}>
+      {formatActions.map(({ Icon, marker, label }) => <button key={label} className="icon-button" title={t(label)}
+        onClick={() => documentRange.format(marker)}><Icon size={15} /></button>)}
+      {(['bullet', 'numbered', 'todo'] as const).map(kind => {
+        const { icon: Icon, label } = choiceByKind.get(kind)!
+        return <button className="icon-button" key={kind} title={t(label)} onClick={() => documentRange.list(kind)}><Icon size={15} /></button>
+      })}
+      {extraFormats.map(({ Icon, marker, label }) => <button key={marker} className="icon-button" title={t(label)}
+        onClick={() => documentRange.format(marker)}><Icon size={15} /></button>)}
+      <button className="icon-button" title={t('背景高亮')} onClick={() => documentRange.color('orange', true)}><Highlighter size={15} /></button>
+      <button className="icon-button range-indent" title={t('减少缩进')} onClick={() => documentRange.indent(-1)}><IndentDecrease size={15} /></button>
+      <button className="icon-button range-indent" title={t('增加缩进')} onClick={() => documentRange.indent(1)}><IndentIncrease size={15} /></button>
+      <button className="icon-button" title={t('默认颜色')} onClick={() => documentRange.color()}>A</button>
+      {textColors.map(([color, name]) => <button key={color} className="icon-button range-color" title={t(name)}
+        data-text-color={color} onClick={() => documentRange.color(color)}><span /></button>)}
+    </div>}
     {!sheet && (compact || isMobile) && <div className="editor-touch-toolbar" role="toolbar" aria-label={t('编辑工具')}>
       <button type="button" disabled={!history.past.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(false)}><Undo2 size={17} />{t('撤销')}</button>
       <button type="button" disabled={!history.future.length} onPointerDown={event => event.preventDefault()} onClick={() => undoOrRedo(true)}><Redo2 size={17} />{t('重做')}</button>
       <button type="button" onClick={() => setInserting(true)}><Plus size={17} />{t('插入')}</button>
-      {editing && !['board', 'image', 'file', 'page', 'divider', 'code'].includes(editingKind ?? '') && <div className="editor-touch-formats" role="group" aria-label={t('文字格式')}>
-        {formatActions.map(({ Icon, marker, label }) => <button type="button" key={label} aria-label={t(label)} title={t(label)}
+      {editing && !['board', 'image', 'file', 'page', 'reference', 'divider', 'code', 'formula'].includes(editingKind ?? '') && <div className="editor-touch-formats" role="group" aria-label={t('文字格式')}>
+        {editingKind && isListKind(editingKind) && ([-1, 1] as const).map(delta => {
+          const Icon = delta === 1 ? IndentIncrease : IndentDecrease
+          return <button key={delta} aria-label={delta === 1 ? t('增加缩进') : t('减少缩进')} onPointerDown={event => event.preventDefault()}
+            onClick={() => { const item = current.current.find(item => item.id === editing)
+              if (item) adjustList(item, delta, input.current ? readBlockField(input.current).start : 0) }}><Icon size={17} /></button>
+        })}
+        {[...formatActions, ...extraFormats].map(({ Icon, marker, label }) => <button type="button" key={label} aria-label={t(label)} title={t(label)}
           onPointerDown={event => event.preventDefault()} onClick={() => { const item = current.current.find(item => item.id === editing); if (item) format(item, marker) }}><Icon size={17} /></button>)}
         <button type="button" aria-label={t('文字颜色')} onPointerDown={event => event.preventDefault()} onClick={event => {
           const item = current.current.find(item => item.id === editing)
@@ -1509,6 +1766,26 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       </div>}
     </div>}
     {inserting && <InsertBlockMenu items={choices} close={() => setInserting(false)} pick={kind => { setInserting(false); choose(block(), kind, true) }} />}
+    {linkEdit && <LinkDialog edit={linkEdit} close={() => setLinkEdit(undefined)} save={label => {
+      const { id, start, end, source } = linkEdit
+      setLinkEdit(undefined)
+      const live = current.current.find(item => item.id === id)
+      if (live && live.text !== source || !live && id !== draft.id) return
+      pendingCaret.current = { id, offset: start + label.length }
+      change(id, { text: source.slice(0, start) + label + source.slice(end) })
+      setEditing(id)
+    }} />}
+    {reference && <ReferencePicker pages={pages} close={() => setReference(undefined)} choose={(page, target) => {
+      const { item, command, append } = reference
+      setReference(undefined)
+      const ref = { ...block('reference'), target: page.id, targetBlock: target.id }
+      if (append) update([...current.current, ref])
+      else if (command) insertBlocks(item, command[0], command[1], [ref], 0)
+      else if (!item.text && !item.asset && !item.board && !item.sheetData) change(item.id, { ...ref, id: item.id })
+      else replaceAndInsert(item, {}, ref)
+      setEditing(undefined)
+      pendingCaret.current = undefined
+    }} />}
     {imageInsert && <ImageInsertDialog close={closeImageInsert}
       insertFile={async file => {
         const asset = await addAttachment(file)
@@ -1527,7 +1804,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       } catch (error) { report(error instanceof Error ? error.message : t('无法保存附件')) }
     }} />
     {rows.map(row => row.group && row.columns.every(column => column.length)
-      ? <div className="editor-columns" hidden={row.columns.every(items => items.every(isHidden))} role="group" aria-label={t('两栏布局')} key={row.key}>
+      ? <div className="editor-columns" data-columns={row.columns.length} hidden={row.columns.every(items => items.every(isHidden))} role="group" aria-label={t('{0} 栏布局', row.columns.length)} key={row.key}>
         {row.columns.map((items, index) => <div className="editor-column" key={index}>
           {items.map(rowElement)}
         </div>)}

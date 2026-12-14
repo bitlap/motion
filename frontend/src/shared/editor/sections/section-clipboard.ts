@@ -22,6 +22,11 @@ export function prepareSectionCopy(items: Block[], context: Context): SectionCop
   const portable = blocks.map(item => {
     if (item.target) pageIds.add(item.target)
     if (item.kind === 'code') return item
+    if (item.kind === 'reference' && item.target) {
+      const source = context.pages.find(page => page.id === item.target)
+      const original = source?.blocks.find(block => block.id === item.targetBlock)
+      return block('quote', externalText(original?.text || titleOf(source)))
+    }
     if (item.kind === 'page' || item.kind === 'database') return block('text', titleOf(context.pages.find(page => page.id === item.target)))
     if (item.asset) return block('text', [item.text || context.assets[item.asset]?.name, item.imageCaption].filter(Boolean).join('\n'))
     if (item.kind === 'board') return block('text', boardText(item.board) || translate('画板'))

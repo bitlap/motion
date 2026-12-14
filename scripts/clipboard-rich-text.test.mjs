@@ -26,7 +26,7 @@ test('正文剪贴板区分富文本、Markdown、纯文本及不可执行的 HT
       kinds: mixed.map(b => b.kind), text: mixed[1].text, firstNumber: mixed[2].extra, checked: mixed[4].checked,
       language: mixed[5].extra, table: sheetValues(mixed[6]),
       word: read('<p class="MsoHeading2">标题</p><p style="mso-list:l0 level1"><span style="mso-list:Ignore">2.</span>内容</p>').map(b => [b.kind, b.text]),
-      nested: read('<ul><li>A<ul><li>B</li></ul></li></ul>')[0].text,
+      nested: read('<ul><li>A<ul><li>B</li></ul></li></ul>').map(item => [item.kind, item.text, item.indent ?? 0]),
       fallback: read('<span>## title</span>', '## title')[0].kind,
       unstyled: read('<b>bold</b>', 'bold', true),
       sanitized: read('<p><strong>ok</strong><a href="javascript:bad()">label</a><script>bad()</script></p>')[0].text,
@@ -44,7 +44,7 @@ test('正文剪贴板区分富文本、Markdown、纯文本及不可执行的 HT
   assert.equal(result.language, 'sql')
   assert.deepEqual(result.table, [['名称'], ['A|B']])
   assert.deepEqual(result.word, [['h2','标题'], ['numbered','内容']])
-  assert.match(result.nested, /- A\n\s+- B/)
+  assert.deepEqual(result.nested, [['bullet', 'A', 0], ['bullet', 'B', 1]])
   assert.equal(result.fallback, 'h2')
   assert.deepEqual(result.unstyled, [])
   assert.equal(result.sanitized, '**ok**label')

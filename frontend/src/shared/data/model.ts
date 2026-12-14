@@ -5,8 +5,8 @@ import type { SheetStructure } from '../sheet/sheet-structure'
 import { boardAssetIds, type Board } from './board'
 
 export type { PageIcon } from '../ui/icons'
-export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'divider' | 'toggle' | 'image' | 'file' | 'page' | 'markdown' | 'board' | 'database'
-export type FieldKind = 'text' | 'select' | 'number' | 'date' | 'checkbox' | 'url'
+export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'formula' | 'divider' | 'toggle' | 'image' | 'file' | 'page' | 'reference' | 'markdown' | 'board' | 'database'
+export type FieldKind = 'text' | 'select' | 'number' | 'date' | 'multi_select' | 'person' | 'checkbox' | 'url'
 export type View = 'table' | 'board' | 'calendar'
 export type DatabaseViewSettings = {
   view: View; groupField?: string; dateField?: string
@@ -20,8 +20,8 @@ export const isTextColor = (value: unknown): value is TextColor => textColorIds.
 export type PageFont = 'sans' | 'serif' | 'mono'
 export type PageTextSize = 'small' | 'default' | 'large'
 export type OutlineSide = 'left' | 'right'
-export type ColorRange = { from: number; to: number; color: TextColor }
-export type BlockColumn = { group: string; index: 0 | 1 }
+export type ColorRange = { from: number; to: number; color: TextColor; background?: boolean }
+export type BlockColumn = { group: string; index: 0 | 1; lane?: 2 | 3 }
 export type ImageAlignment = 'left' | 'center' | 'right'
 export type ImageCrop = { left: number; top: number; right: number; bottom: number }
 export function isImageCrop(value: unknown): value is ImageCrop {
@@ -39,9 +39,10 @@ export type SheetCell = string | RichSheetCell
 export type SheetDimensions = SheetStructure & { columnWidths?: (number | null)[]; rowHeights?: (number | null)[] }
 export type SheetData = SheetFilters & SheetDimensions & { version: 1; rows: SheetCell[][]; align: ('left' | 'center' | 'right' | null)[] }
 export const codeBlockHeight = { min: 72, max: 1200 } as const
-export type CodeDisplay = { codeHeight?: number; codeWrap?: boolean }
+export type CodeDisplay = { codeHeight?: number; codeWrap?: boolean; codeTitle?: string; codeCollapsed?: boolean }
 export type Block = {
-  id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; asset?: string; extra?: string; fence?: string
+  id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; targetBlock?: string; asset?: string; extra?: string; indent?: number; fence?: string
+  disclosure?: boolean; bookmark?: { description: string }; background?: TextColor
   color?: TextColor; colors?: ColorRange[]; column?: BlockColumn; board?: Board; calloutIcon?: PageIcon
   imageWidth?: number; imageCaption?: string; imageAlign?: ImageAlignment; imageOriginal?: string; imageCrop?: ImageCrop
   databaseView?: DatabaseViewSettings; sheetData?: SheetData
@@ -52,7 +53,7 @@ export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[]; ti
 export type PageVersion = { id: string; capturedAt: string; title: string; blocks: Block[] }
 export type Page = {
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
-  favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; fullWidth?: boolean
+  favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; coverUrl?: string; coverAsset?: string; fullWidth?: boolean
   font?: PageFont; textSize?: PageTextSize; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
   database?: Database; sheet?: boolean; row?: boolean; versions?: PageVersion[]
   syncConflict?: { pageId: string; version: string }

@@ -1,3 +1,7 @@
+import { remarkUnderline } from '../../editor/text/underline'
+import { readCodeMeta } from '../../editor/code/code-meta'
+import { remarkMath } from '../../editor/text/remark-math'
+import { MathSpan, remarkFormula } from '../../editor/text/Formula'
 import { isIOS } from '../../../platform/runtime'
 import { printDocument } from '../../../platform/ios/bridge'
 import { useEffect, useRef, useState } from 'react'
@@ -75,6 +79,7 @@ export function PagePrint({ document: print, failed, finish }: {
         image.src = node.getAttribute('href') ?? ''
         return image.decode()
       }))
+      if (target.current?.querySelector('.katex')) await window.document.fonts.ready
       if (!live) return
       try {
         if (isIOS) {
@@ -101,10 +106,17 @@ export function PagePrint({ document: print, failed, finish }: {
   }, [images, print])
 
   return createPortal(<article className="page-print" ref={target} aria-hidden="true">
-    {images && <Markdown remarkPlugins={[remarkGfm]} skipHtml
+    {images && <Markdown remarkPlugins={[remarkGfm, remarkMath, remarkFormula, remarkUnderline]} skipHtml
       urlTransform={url => url.startsWith('motion-asset:') ? images.get(url.slice(13)) ?? '' : defaultUrlTransform(url)}
       components={{
-        pre: ({ children }) => <MarkdownBoard print images={images}>{children}</MarkdownBoard>,
+        span: MathSpan,
+        pre: ({ node, children }) => {
+          const data = node?.children[0]?.data
+          const meta = data && 'meta' in data ? data.meta : undefined
+          const { codeTitle } = readCodeMeta(typeof meta === 'string' ? meta : undefined)
+          const code = <MarkdownBoard print images={images}>{children}</MarkdownBoard>
+          return codeTitle ? <div><strong>{codeTitle}</strong>{code}</div> : code
+        },
         img: ({ src, alt }) => src?.startsWith('blob:') ? <img src={src} alt={alt} /> : <span>{alt || src}</span>,
         a: ({ href, children }) => href ? <a href={href}>{children}</a> : <span>{children}</span>,
       }}>{pageMarkdown(print.page, print.workspace)}</Markdown>}

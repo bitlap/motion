@@ -25,6 +25,7 @@ const views = [
 
 const fieldKinds: { value: FieldKind; label: string }[] = [
   { value: 'text', label: '文本' }, { value: 'select', label: '单选' },
+  { value: 'multi_select', label: '多选' }, { value: 'person', label: '人员' },
   { value: 'number', label: '数字' }, { value: 'date', label: '日期' },
   { value: 'checkbox', label: '复选框' }, { value: 'url', label: '网址' },
 ]
@@ -33,6 +34,13 @@ export function CellEditor({ field, value, change }: { field: Field; value?: Cel
   const t = useTranslation()
   if (field.kind === 'checkbox') {
     return <input aria-label={field.name} type="checkbox" checked={value === true} onChange={event => change(event.target.checked)} />
+  }
+  if (field.kind === 'multi_select') {
+    const values = String(value ?? '').split(',').map(part => part.trim()).filter(Boolean)
+    return <select multiple className="cell-select" aria-label={field.name} value={values}
+      onChange={event => change(Array.from(event.target.selectedOptions, option => option.value).join(', '))}>
+      {[...new Set([...(field.options ?? []), ...values])].map(option => <option key={option}>{option}</option>)}
+    </select>
   }
   if (field.kind === 'select') {
     const options = Array.from(new Set([...(field.options ?? []), ...(value ? [String(value)] : [])]))
@@ -54,7 +62,7 @@ function FieldForm({ field, close, commit }: { field?: Field; close: () => void;
   function save(event: FormEvent) {
     event.preventDefault()
     if (!name.trim()) return
-    commit({ id: field?.id ?? key(), name: name.trim(), kind, ...(kind === 'select' ? {
+    commit({ id: field?.id ?? key(), name: name.trim(), kind, ...(kind === 'select' || kind === 'multi_select' ? {
       options: Array.from(new Set(options.split('\n').map(value => value.trim()).filter(Boolean))),
     } : {}) })
   }
@@ -64,7 +72,7 @@ function FieldForm({ field, close, commit }: { field?: Field; close: () => void;
       <label>{t('字段类型')}<select value={kind} onChange={event => setKind(event.target.value as FieldKind)} disabled={!!field}>
         {fieldKinds.map(item => <option key={item.value} value={item.value}>{t(item.label)}</option>)}
       </select></label>
-      {kind === 'select' && <label>{t('选项，每行一个')}<textarea value={options} onChange={event => setOptions(event.target.value)} rows={4} /></label>}
+      {(kind === 'select' || kind === 'multi_select') && <label>{t('选项，每行一个')}<textarea value={options} onChange={event => setOptions(event.target.value)} rows={4} /></label>}
       <div className="modal-actions"><button type="button" className="soft-button" onClick={dismiss}>{t('取消')}</button><button className="primary" type="submit">{t('保存字段')}</button></div>
     </form>
   </>}</Modal>

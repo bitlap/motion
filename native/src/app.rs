@@ -74,6 +74,7 @@ pub(crate) fn run() {
             local::write_asset,
             #[cfg(all(desktop, not(feature = "macos-app-store")))]
             local::download_image,
+            crate::shared::storage::remote_image::fetch_document_image,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             icloud::icloud_status,
             #[cfg(any(target_os = "macos", target_os = "ios"))]

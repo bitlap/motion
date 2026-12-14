@@ -1,3 +1,4 @@
+import { isImageIcon } from '../../ui/icons'
 import { deletedWorkspacePages, mergeDeletionPages } from '../../sync/deletions'
 import { accessiblePages, ancestry, blockAssetIds, revisePage, type Page, type Workspace } from '../../data/model'
 
@@ -31,6 +32,8 @@ export function placePage(workspace: Workspace, pageId: string, placement: Place
 function attachmentIds(pages: Page[]) {
   const ids = new Set<string>()
   for (const page of pages) {
+    if (page.coverAsset) ids.add(page.coverAsset)
+    if (isImageIcon(page.icon)) ids.add(page.icon.slice(-64))
     for (const blocks of [page.blocks, ...(page.versions ?? []).map(version => version.blocks)]) {
       for (const id of blockAssetIds(blocks)) ids.add(id)
     }

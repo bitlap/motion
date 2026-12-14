@@ -1,3 +1,6 @@
+import { remarkUnderline } from '../../editor/text/underline'
+import { remarkMath } from '../../editor/text/remark-math'
+import { MathSpan, remarkFormula } from '../../editor/text/Formula'
 import { useState } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -75,9 +78,10 @@ export function PageHistory({ page, workspace, close, save, restore }: {
             <button type="button" className="tool-button" aria-pressed={view === 'changes'} onClick={() => setView('changes')}>{t('与当前版本比较')}</button>
           </div>
           {view === 'preview' ? <article className="page-history-preview">
-            <Markdown remarkPlugins={[remarkGfm]} skipHtml
+            <Markdown remarkPlugins={[remarkGfm, remarkMath, remarkFormula, remarkUnderline]} skipHtml
               urlTransform={url => /^motion-asset:[\w-]+$/.test(url) ? url : defaultUrlTransform(url)}
               components={{
+                span: MathSpan,
                 pre: ({ children }) => <MarkdownBoard assets={workspace.assets}>{children}</MarkdownBoard>,
                 img: ({ src, alt }) => src?.startsWith('motion-asset:')
                   ? <Attachment id={src.slice(13)} text={alt} image assets={workspace.assets} /> : <span>{alt}</span>,

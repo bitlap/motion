@@ -2,10 +2,14 @@ import { useTranslation } from '../../i18n'
 import { useRef, useState } from 'react'
 import { ArrowUpFromLine, Download } from 'lucide-react'
 import { importArchive, type CsvTarget, type ImportResult, type ImportSource } from '../../data/archive/archive'
+import type { Workspace } from '../../data/model'
+import type { repairNotion } from '../../data/archive/notion-repair'
 import { Modal } from '../../ui/primitives'
 import { SettingRow } from '../../ui/SettingRow'
 
-export function ArchivePanel({ close, apply, exportBackup }: {
+export function ArchivePanel({ close, apply, exportBackup, workspace, repair }: {
+  workspace: Workspace
+  repair: (expected: Workspace, preview: ReturnType<typeof repairNotion>, files: ImportResult['assetFiles']) => Promise<void>
   close: () => void; apply: (result: ImportResult) => Promise<number>; exportBackup: () => Promise<boolean>
 }) {
   const t = useTranslation()
@@ -21,15 +25,20 @@ export function ArchivePanel({ close, apply, exportBackup }: {
   const [exported, setExported] = useState(false)
   const [added, setAdded] = useState<number>()
   const input = useRef<HTMLInputElement>(null)
-  async function parse(file: File, target: CsvTarget = 'sheet') {
+  const htmlInput = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<{ base: Workspace; result: ReturnType<typeof repairNotion> }>()
+  const [repaired, setRepaired] = useState(false)
+  async function parse(file: File, target: CsvTarget = 'sheet', html?: File) {
     if (busy || exporting) return
     setBusy(true)
+    setPreview(undefined)
+    setRepaired(false)
     setFile(file)
     setCsvTarget(target)
     setError('')
-    setResult(undefined)
+    if (!html) setResult(undefined)
     setAdded(undefined)
-    try { setResult(await importArchive(file, source, target)) }
+    try { setResult(await importArchive(file, source, target, html)) }
     catch (failure) { setError(failure instanceof Error ? failure.message : t('无法读取导入文件')) }
     finally { setBusy(false) }
   }
@@ -47,6 +56,7 @@ export function ArchivePanel({ close, apply, exportBackup }: {
       <select className="archive-source" id="archive-source" value={source} disabled={busy || exporting}
         onChange={event => {
           setSource(event.target.value as ImportSource)
+          setPreview(undefined)
           setFile(undefined)
           setResult(undefined)
           setAdded(undefined)
@@ -94,14 +104,43 @@ export function ArchivePanel({ close, apply, exportBackup }: {
           {link.target ? t('{0} → {1}', link.url, link.target) : link.url} <span>（{link.from}）</span>
         </li>)}</ul>
       </details>}
+      {result.notion && added === undefined && <>
+        <input ref={htmlInput} type="file" accept=".zip" className="visually-hidden" aria-label={t('选择 Notion HTML 压缩包')}
+          onChange={event => { const html = event.target.files?.[0]; event.target.value = ''; if (html) void parse(file, csvTarget, html) }} />
+        <SettingRow label={t('Notion 原始布局')} description={result.notion.layouts
+          ? t('已匹配 {0} 页', result.notion.layouts.size) : t('可选，使用同一批页面的 HTML 导出包还原分栏、折叠和书签')}>
+          <button className="soft-button" disabled={busy || exporting} onClick={() => htmlInput.current?.click()}>{t('选择 HTML 包')}</button>
+        </SettingRow>
+        {preview && <details>
+          <summary>{t('可修复 {0} 页，保留本地编辑，不新增页面。', preview.result.changed.length)}</summary>
+          <ul>{preview.result.workspace.pages.filter(p => preview.result.changed.includes(p.id)).map(p => <li key={p.id}>{p.title || t('无标题页')}</li>)}</ul>
+        </details>}
+      </>}
       {result.snapshot && added === undefined && <p>{t('恢复备份会替换当前空间的内容。')}</p>}
-      {added !== undefined && <p>{result.snapshot ? t('备份已恢复。') : t('已新增 {0} 个页面。已有页面保留当前内容。', added)}</p>}
+      {added !== undefined && <p>{repaired ? t('已修复 {0} 页。', added) : result.snapshot ? t('备份已恢复。') : t('已新增 {0} 个页面。已有页面保留当前内容。', added)}</p>}
       {result.warnings.length > 0 && <details><summary>{t('{0} 项需要检查', result.warnings.length)}</summary>
         <ul>{result.warnings.map(warning => <li key={warning}>{t(warning)}</li>)}</ul>
       </details>}
     </div>}
     <div className="modal-actions">
       <button className="soft-button" onClick={dismiss} disabled={busy || exporting}>{added === undefined ? t('取消') : t('完成')}</button>
+      {result?.notion && added === undefined && <button className="soft-button"
+        disabled={busy || exporting || (preview?.base === workspace && !preview.result.changed.length)}
+        onClick={async () => {
+          setBusy(true)
+          setError('')
+          try {
+            if (preview?.base === workspace) {
+              await repair(workspace, preview.result, result.assetFiles)
+              setRepaired(true)
+              setAdded(preview.result.changed.length)
+            } else {
+              const { repairNotion } = await import('../../data/archive/notion-repair')
+              setPreview({ base: workspace, result: repairNotion(workspace, result.notion!) })
+            }
+          } catch (failure) { setError(failure instanceof Error ? failure.message : t('无法应用导入')) }
+          finally { setBusy(false) }
+        }}>{preview?.base === workspace ? t('应用修复') : t('预览增量修复')}</button>}
       {result && added === undefined && <button disabled={busy || exporting} className="primary" onClick={async () => {
         setBusy(true)
         setError('')

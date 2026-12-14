@@ -3,6 +3,7 @@ pub(crate) mod files;
 mod library_copy;
 mod library_migration;
 pub(crate) mod local;
+pub(crate) mod remote_image;
 pub(crate) mod workspace;
 mod workspace_store;
 

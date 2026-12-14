@@ -1,5 +1,6 @@
-import { headingLevel, type Block } from '../../data/model'
-import { normalizeColumns, placeBlock, type BlockSide } from '../blocks/block-layout'
+import { listEnd, maxListDepth } from '../blocks/list-layout'
+import { headingLevel, isListKind, type Block } from '../../data/model'
+import { lane, normalizeColumns, placeBlock, type BlockSide } from '../blocks/block-layout'
 import type { documentLayout } from './section-layout'
 
 type Layout = ReturnType<typeof documentLayout>
@@ -13,9 +14,10 @@ export function moveNeighbours(blocks: Block[], layout: Layout, folded: Readonly
   const parent = layout.owners.get(item.id)?.at(-1)
   const visible = blocks.filter(other => {
     if (layout.owners.get(other.id)?.some(id => folded.has(id))) return false
+    if (isListKind(item.kind) && isListKind(other.kind) && (other.indent ?? 0) > (item.indent ?? 0)) return false
     if (!section) return true
     return headingLevel(other.kind) === headingLevel(item.kind) && layout.owners.get(other.id)?.at(-1) === parent &&
-      other.column?.group === item.column?.group && other.column?.index === item.column?.index
+      other.column?.group === item.column?.group && lane(other.column) === lane(item.column)
   })
   const index = visible.findIndex(other => other.id === item.id)
   return { up: visible[index - 1], down: visible[index + 1] }
@@ -27,6 +29,20 @@ export function moveDocumentBlock(blocks: Block[], layout: Layout, folded: Reado
   if (!source || !target || id === targetId) return blocks
   const section = folded.has(id) && layout.foldable.has(id)
   const vertical = side === 'before' || side === 'after'
+  const start = blocks.indexOf(source)
+  const end = listEnd(blocks, start)
+  if (end > start || vertical && isListKind(source.kind) && isListKind(target.kind)) {
+    if (!vertical) return blocks
+    const children = blocks.slice(start, end + 1)
+    if (children.includes(target)) return blocks
+    const rest = [...blocks.slice(0, start), ...blocks.slice(end + 1)]
+    const position = rest.indexOf(target)
+    const insert = side === 'after' ? listEnd(rest, position) + 1 : position
+    const delta = (target.indent ?? 0) - (source.indent ?? 0)
+    if (children.some(child => (child.indent ?? 0) + delta > maxListDepth)) return blocks
+    rest.splice(insert, 0, ...children.map(child => ({ ...child, column: target.column, indent: (child.indent ?? 0) + delta || undefined })))
+    return normalizeColumns(rest)
+  }
   if (!section && (!vertical || side === 'before' || !folded.has(targetId))) return placeBlock(blocks, id, targetId, side)
 
   const moving = section ? sectionBlocks(blocks, layout, id) : [source]

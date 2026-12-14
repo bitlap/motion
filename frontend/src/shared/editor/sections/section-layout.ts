@@ -1,4 +1,5 @@
-import { headingLevel, listStart, type Block } from '../../data/model'
+import { listLayout } from '../blocks/list-layout'
+import { headingLevel, type Block } from '../../data/model'
 import { blockRows } from '../blocks/block-layout'
 
 type Heading = { id: string; level: number }
@@ -7,9 +8,8 @@ export function documentLayout(blocks: Block[]) {
   const rows = blockRows(blocks)
   const owners = new Map<string, string[]>()
   const foldable = new Set<string>()
-  const numbers = new Map<string, number>()
+  const { numbers } = listLayout(blocks)
   const main: Heading[] = []
-  let mainNumber: number | undefined
 
   function visit(item: Block, headings: Heading[], outer: Heading[] = []) {
     const level = headingLevel(item.kind)
@@ -20,27 +20,16 @@ export function documentLayout(blocks: Block[]) {
     if (level) headings.push({ id: item.id, level })
   }
 
-  function number(item: Block, previous: number | undefined) {
-    if (item.kind !== 'numbered') return undefined
-    const value = previous === undefined ? listStart(item) : previous + 1
-    numbers.set(item.id, value)
-    return value
-  }
-
   for (const row of rows) {
     if (!row.group) {
       const item = row.columns[0][0]
       visit(item, main)
-      mainNumber = number(item, mainNumber)
       continue
     }
-    mainNumber = undefined
     for (const column of row.columns) {
       const headings: Heading[] = []
-      let columnNumber: number | undefined
       for (const item of column) {
         visit(item, headings, main)
-        columnNumber = number(item, columnNumber)
       }
     }
   }

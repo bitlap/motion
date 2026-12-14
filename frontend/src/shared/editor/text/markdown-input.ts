@@ -1,3 +1,8 @@
+import { joinUnderlines } from './underline'
+import { readCodeMeta, updateCodeInfo, type CodeMeta } from '../code/code-meta'
+import { remarkMath } from './remark-math'
+import { maxListDepth, normalizeListDepths } from '../blocks/list-layout'
+import { expandLegacyToggles } from '../../data/model'
 import type { AlignType, Code, Paragraph, PhrasingContent, Root, RootContent } from 'mdast'
 import { unified } from 'unified'
 import type { Plugin } from 'unified'
@@ -9,6 +14,7 @@ import { boardFence, parseBoard } from '../../data/board'
 type Shortcut = Partial<Block> & { kind: Block['kind']; text: string }
 type MarkdownNode = { type: string; children?: readonly MarkdownNode[] }
 const parser = unified().use(remarkParse).use(remarkGfm)
+const mathParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath)
 const inlineKinds = new Set(['strong', 'emphasis', 'delete', 'inlineCode', 'link', 'linkReference'])
 const fenceOpening = /^ {0,3}(\x60{3,}|~{3,})[ \t]*([\w.+#-]*)[ \t]*$/
 
@@ -27,8 +33,10 @@ function containsInlineMarkup(node: MarkdownNode): boolean {
 }
 
 export function inlineMarkdown(source: string): Paragraph[] | undefined {
-  if (!/[*_~\x60[<&\\\n]|https?:\/\//i.test(source)) return
-  const nodes = parser.parse(source).children
+  if (!/[$*_~\x60[<&\\\n]|https?:\/\//i.test(source)) return
+  const tree = mathParser.parse(source)
+  if (source.includes('<u>')) joinUnderlines(tree)
+  const nodes = tree.children
   if (nodes.length && nodes.every(node => node.type === 'paragraph')) return nodes
 }
 
@@ -177,7 +185,7 @@ export function readMarkdownFence(source: string, start: number, end: number) {
 
 export type MarkdownFence = NonNullable<ReturnType<typeof readMarkdownFence>>
 
-export function updateMarkdownFence(source: string, fence: MarkdownFence, patch: { text?: string; language?: string }) {
+export function updateMarkdownFence(source: string, fence: MarkdownFence, patch: CodeMeta & { text?: string; language?: string }) {
   const raw = source.slice(fence.start, fence.end)
   if (raw !== fence.marker + fence.info + fence.newline + fence.body + fence.prefix + fence.closing + fence.trailing) {
     const code = findCode(parser.parse(source), node => node.position?.start.offset === fence.start)
@@ -193,7 +201,7 @@ export function updateMarkdownFence(source: string, fence: MarkdownFence, patch:
     const trimmed = line.trim()
     return trimmed.startsWith(marker) && [...trimmed].every(char => char === marker) ? Math.max(minimum, trimmed.length + 1) : minimum
   }, fence.marker.length)
-  const nextInfo = patch.language === undefined ? info : info.replace(/^([ \t]*)\S*/, (_, padding) => padding + patch.language)
+  const nextInfo = patch.language === undefined && !('codeTitle' in patch || 'codeCollapsed' in patch) ? info : updateCodeInfo(info, patch)
   const nextBody = patch.text === undefined ? fence.body : patch.text ? lines.map(line => fence.bodyPrefix + line + newline).join('') : ''
   const replacement = marker.repeat(length) + nextInfo + newline + nextBody + prefix + marker.repeat(Math.max(length, closing.length)) + trailing
   return source.slice(0, start) + replacement + source.slice(end)
@@ -207,28 +215,107 @@ export function pastedCodeFences(source: string) {
     if (node.type !== 'code' || start === undefined || end === undefined) return []
     const fence = readMarkdownFence(source, start, end)
     if (!fence || !/^ {0,3}$/.test(fence.prefix)) return []
-    return [{ start, end, text: node.value, language: node.lang ?? '' }]
+    return [{ start, end, text: node.value, language: node.lang ?? '', meta: readCodeMeta(node.meta) }]
   })
 }
 
+function listChild(node: RootContent, source: string, indent: number): Shortcut | undefined {
+  if (indent > maxListDepth) return
+  const raw = source.slice(node.position?.start.offset, node.position?.end.offset)
+  const margin = ' '.repeat((node.position?.start.column ?? 1) - 1)
+  const text = raw.split(/\r?\n/).map((line, i) => i && line.startsWith(margin) ? line.slice(margin.length) : line).join('\n')
+  if (node.type === 'code') {
+    const meta = readCodeMeta(node.meta)
+    if (!node.meta || meta.codeTitle || meta.codeCollapsed) return { indent, kind: 'code', text: node.value, extra: node.lang ?? '', ...meta }
+  }
+  if (node.type === 'math') return { indent, kind: 'formula', text: node.value }
+  if (node.type === 'blockquote' && node.children.length === 1 && node.children[0].type === 'paragraph') {
+    return { indent, kind: 'quote', text: text.replace(/^> ?/gm, '') }
+  }
+  if (node.type === 'table') return { indent, kind: 'markdown', text }
+  if (node.type !== 'paragraph') return
+  const image = node.children[0]
+  if (node.children.length === 1 && image?.type === 'image' && image.url.startsWith('motion-asset:')) {
+    return { indent, kind: 'image', text: image.alt ?? '', asset: image.url.slice(13) }
+  }
+  return { indent, kind: 'text', text: text.replace(/ {2,}\n/g, '\n') }
+}
+
+function listItems(node: Extract<RootContent, { type: 'list' }>, source: string, depth = 0): Shortcut[] | undefined {
+  if (depth > maxListDepth) return
+  const result: Shortcut[] = []
+  for (const [index, item] of node.children.entries()) {
+    const [first, ...rest] = item.children
+    if (first?.type !== 'paragraph' || first.children.some(child => child.type === 'html' && !['<u>', '</u>'].includes(child.value))) return
+    const raw = source.slice(first.position?.start.offset, first.position?.end.offset)
+    const text = raw.replace(/ {2,}\r?\n[ \t]*/g, '\n').replace(/\r?\n[ \t]+/g, '\n')
+    const base = depth ? { text, indent: depth } : { text }
+    if (typeof item.checked === 'boolean') result.push({ ...base, kind: 'todo', checked: item.checked })
+    else if (node.ordered) result.push({ ...base, kind: 'numbered', extra: String((node.start ?? 1) + index) })
+    else result.push({ ...base, kind: 'bullet' })
+    for (const child of rest) {
+      if (child.type === 'list') {
+        const nested = listItems(child, source, depth + 1)
+        if (!nested) return
+        result.push(...nested)
+      } else {
+        const part = listChild(child, source, depth + 1)
+        if (!part) return
+        result.push(part)
+      }
+    }
+  }
+  return result
+}
+
+function displayFormula(source: string) {
+  const tex = /^\s*\$\$(?!\$)([\s\S]*?)\$\$\s*$/.exec(source)?.[1]
+  if (tex !== undefined && !tex.includes('$$')) return tex
+}
+
+// Upgrade simple legacy Markdown on read. Never split a rich block or rewrite a page just for viewing it.
+export function editableBlocks(original: Block[]) {
+  const blocks = expandLegacyToggles(original)
+  let ids: Set<string> | undefined
+  const result = blocks.flatMap((item): Block[] => {
+    if (item.disclosure || item.bookmark || item.colors?.length || item.sheetData ||
+      (item.kind !== 'markdown' && item.kind !== 'text')) return [item]
+    const formula = displayFormula(item.text)
+    if (formula !== undefined) return [{ ...item, kind: 'formula', text: formula.trim() }]
+    if (item.kind !== 'markdown' || !/^\s*(?:[-+*]|\d+[.)])\s/.test(item.text)) return [item]
+    const parts = pastedMarkdownBlocks(item.text)
+    if (!parts.length || parts.some(part => !part.indent && !['bullet', 'numbered', 'todo'].includes(part.kind))) return [item]
+    ids ??= new Set(blocks.map(block => block.id))
+    return parts.map((part, index) => {
+      if (!index) return { ...item, ...part }
+      let id = item.id + '-li-' + index
+      while (ids!.has(id)) id += '-'
+      ids!.add(id)
+      return { ...item, ...part, id }
+    })
+  })
+  // The undo stack uses the saved array's identity to detect external edits.
+  return normalizeListDepths(result.every((item, i) => item === blocks[i]) ? blocks : result)
+}
+
 export function pastedMarkdownBlocks(source: string): Shortcut[] {
-  if (!/[#>*+~\x60|\-]|\d+[.)]/.test(source)) return []
-  const nodes = parser.parse(source).children
+  const formula = displayFormula(source)
+  if (formula !== undefined) return [{ kind: 'formula', text: formula.trim() }]
+  if (!/[$#>*+~\x60|\-]|\d+[.)]/.test(source)) return []
+  const nodes = mathParser.parse(source).children
   const fences = new Map(pastedCodeFences(source).map(fence => [fence.start, fence]))
   if (!nodes.some(node => node.type === 'heading' || node.type === 'blockquote' || node.type === 'list' ||
-    node.type === 'thematicBreak' || node.type === 'table' || (node.type === 'code' && fences.has(node.position?.start.offset ?? -1)))) return []
+    node.type === 'math' || node.type === 'thematicBreak' || node.type === 'table' || (node.type === 'code' && fences.has(node.position?.start.offset ?? -1)))) return []
   const raw = (node: RootContent) => source.slice(node.position?.start.offset, node.position?.end.offset)
   return nodes.flatMap((node): Shortcut[] => {
     if (node.type === 'heading' && node.depth <= 3 && node.position?.start.offset !== undefined && node.position.end.offset !== undefined) {
       const paragraph = markdownParagraph(source, node.position.start.offset, node.position.end.offset, true)
       if (paragraph) return [{ kind: (['h1', 'h2', 'h3'] as const)[node.depth - 1], text: paragraph.text }]
     }
-    if (node.type === 'list' && node.children.every(item => item.children.length === 1 && item.children[0].type === 'paragraph' && !raw(item.children[0]).includes('\n'))) {
-      return node.children.map((item, index) => {
-        const text = raw(item.children[0])
-        if (typeof item.checked === 'boolean') return { kind: 'todo', text, checked: item.checked }
-        return node.ordered ? { kind: 'numbered', text, extra: String((node.start ?? 1) + index) } : { kind: 'bullet', text }
-      })
+    if (node.type === 'list') return listItems(node, source) ?? [{ kind: 'markdown', text: raw(node) }]
+    if (node.type === 'math' || node.type === 'paragraph') {
+      const tex = displayFormula(raw(node))
+      if (tex !== undefined) return [{ kind: 'formula', text: tex.trim() }]
     }
     if (node.type === 'blockquote' && node.children.length === 1 && node.children[0].type === 'paragraph' && !raw(node.children[0]).includes('\n')) {
       return [{ kind: 'quote', text: raw(node.children[0]) }]
@@ -237,13 +324,17 @@ export function pastedMarkdownBlocks(source: string): Shortcut[] {
     const fence = fences.get(node.position?.start.offset ?? -1)
     if (fence) {
       const board = fence.language === boardFence ? parseBoard(fence.text) : undefined
-      return board ? [{ kind: 'board', text: '', board }] : [{ kind: 'code', text: fence.text, extra: fence.language }]
+      return board ? [{ kind: 'board', text: '', board }] : [{ kind: 'code', text: fence.text, extra: fence.language, ...fence.meta }]
     }
     return [{ kind: node.type === 'paragraph' ? 'text' : 'markdown', text: raw(node) }]
   })
 }
 
 export function markdownShortcut(kind: Block['kind'], prefix: string, trigger: 'space' | 'enter', suffix = ''): Shortcut | undefined {
+  if (kind === 'text' && !suffix && prefix.startsWith('$$')) {
+    const formula = displayFormula(prefix)
+    if (prefix === '$$' || formula !== undefined) return { kind: 'formula', text: formula?.trim() ?? '' }
+  }
   // A list marker also works before existing text. Keep the rest of the line intact.
   if (kind === 'text' && trigger === 'space' && /^[ \u00a0]{0,3}[-*+]$/.test(prefix)) return { kind: 'bullet', text: suffix }
   if (suffix) return

@@ -1,3 +1,5 @@
+import { recordBlocks } from '../editor/blocks/block-history'
+import { editableBlocks } from '../editor/text/markdown-input'
 import { isMacAppStore } from '../../platform/runtime'
 import { reauthorizeStoreDirectory } from '../data/storage'
 import { exportFile } from '../data/archive/export'
@@ -12,12 +14,14 @@ import { CellEditor, DatabaseView } from '../database/Database'
 import { DatabaseBlock } from '../database/DatabaseBlock'
 import { documentFont, DocumentMenu } from '../editor/document/DocumentMenu'
 import { DocumentOutline } from '../editor/document/DocumentOutline'
+import { RemoteImage } from '../editor/media/RemoteImage'
+import { useAssetUrl } from '../editor/media/asset-url'
 import { Editor } from '../editor/Editor'
 import { createSheetBlock } from '../sheet/sheet'
 import { remapBlockPageLinks } from '../data/page-links'
 import { documentLayout, revealSection, toggleHeading } from '../editor/sections/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './pages/PageMovePanel'
 import { restoreTrashedPage } from './pages/restore-pages'
 import { placePage, purgeTrashedPages, type Placement } from './navigation/page-tree'
@@ -53,7 +57,14 @@ const isMacDesktop = isDesktop && /mac/i.test(navigator.platform)
 const noHeadingsFolded: ReadonlySet<string> = new Set()
 const noBlocks: Block[] = []
 
-function coverArtwork() {
+function DocumentCover({ page, workspace, save }: { page: Page; workspace: Workspace; save: (file: File) => Promise<void> }) {
+  const url = useAssetUrl(page.coverAsset, page.coverAsset && workspace.assets[page.coverAsset]?.type)
+  if (url) return <div className="cover-art"><img className="cover-photo" src={url} alt="" /></div>
+  if (!page.coverAsset && page.coverUrl && /^https:\/\/app\.notion\.com\/images\/page-cover\/[\w.-]+$/i.test(page.coverUrl)) {
+    return <div className="cover-art">
+      <RemoteImage key={page.coverUrl} src={page.coverUrl} alt="" save={save} />
+    </div>
+  }
   return <div className="cover-art" aria-hidden="true">
     <div className="cover-glow" />
     {Array.from({ length: 12 }, (_, index) => <span key={index} style={{ '--ring': index } as React.CSSProperties} />)}
@@ -176,11 +187,12 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   }
   const navigate = (id: string, gesture?: Parameters<OpenPage>[1], jump?: SearchJump) => {
     const latest = session.snapshot().workspace
+    if (gesture?.blockId) jump = { pageId: id, blockId: gesture.blockId }
     // 菜单显式指定打开方式，不模拟平台相关的键盘组合键。
     const newTab = !!(gesture?.newTab || gesture?.metaKey || (gesture?.ctrlKey && !/mac/i.test(navigator.platform)))
     const foreground = gesture?.foreground ?? (!newTab || !!gesture?.shiftKey)
     if (!accessiblePages(latest.pages).some(page => page.id === id)) {
-      void followPage(id, newTab, foreground).then(spaceName => {
+      void followPage(id, newTab, foreground, undefined, jump).then(spaceName => {
         if (!spaceName) inform(t('页面不存在或已移入回收站'), true)
         else if (!foreground) inform(t('已在「{0}」打开新标签', spaceName))
       }, () => inform(t('无法打开页面'), true))
@@ -206,7 +218,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       pageTransition()
     }
     const shortcut = (event: KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229) return
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       if ((event.metaKey || event.ctrlKey) && event.code === 'Comma') {
         event.preventDefault()
         setOverlay(previous => previous?.kind === 'settings' ? undefined : { kind: 'settings', section: 'general' })
@@ -280,7 +292,9 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       element.scrollTo(position?.left ?? 0, position?.top ?? 0)
     }
   }, [active, selectedTab.id, view])
-  const blocks = useMemo(() => expandLegacyToggles(page?.blocks ?? noBlocks), [page?.blocks])
+  const currentEdit = page && session.editHistory.get(page.id)?.current
+  const blocks = useMemo(() => page?.blocks && page.blocks === currentEdit ? page.blocks :
+    editableBlocks(page?.blocks ?? noBlocks), [page?.blocks, currentEdit])
   const sections = useMemo(() => documentLayout(blocks), [blocks])
   const headings = useMemo(() => sections.rows.flatMap(row => row.columns.flat()).filter(item => headingLevel(item.kind)), [sections])
   const pageFoldKey = `${selectedTab.id}:${page?.id ?? ''}`
@@ -306,6 +320,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     const { blockId } = jump
     const target = blockId && scroll.current?.querySelector(`#${CSS.escape(`block-${blockId}`)}`)
     if (!target) {
+      if (blockId) inform(t('未找到原段落'), true)
       scroll.current?.scrollTo(0, 0)
       return
     }
@@ -479,10 +494,11 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     const original = session.snapshot().workspace
     const subtree = original.pages.filter(candidate => ancestry(candidate.id, original.pages).some(ancestor => ancestor.id === item.id) && !candidate.deleted)
     const map = new Map(subtree.map(candidate => [candidate.id, key()]))
+    const anchors = new Map(subtree.map(page => [page.id, new Map(page.blocks.map(item => [item.id, key()]))]))
     const duplicates = subtree.map(candidate => ({
       ...candidate, id: map.get(candidate.id)!, parentId: candidate.parentId ? map.get(candidate.parentId) ?? candidate.parentId : null,
       title: candidate.id === item.id ? t('{0} 副本', titleOf(candidate)) : candidate.title,
-      blocks: candidate.blocks.map(entry => ({ ...remapBlockPageLinks(entry, map), id: key() })),
+      blocks: candidate.blocks.map(entry => ({ ...remapBlockPageLinks(entry, map, anchors), id: anchors.get(candidate.id)!.get(entry.id)! })),
       favorite: false, updatedAt: now(), revision: 1, versions: undefined, syncConflict: undefined,
       database: candidate.database ? { ...candidate.database, rows: candidate.database.rows.flatMap(record => map.has(record.pageId) ? [{ ...record, pageId: map.get(record.pageId)! }] : []) } : undefined,
     }))
@@ -579,7 +595,13 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           <article className="document" data-page-font={documentFont(page.font)} data-page-text-size={dataPage ? undefined : pageTextSize(page)}
             key={`${selectedTab.id}:${page.id}:${editorReset}`}>
             {!dataPage && <header className={`document-header ${page.cover ? 'covered' : ''}`}>
-              {page.cover && coverArtwork()}
+              {page.cover && <DocumentCover page={page} workspace={workspace} save={async file => {
+                const coverAsset = await addAttachment(file)
+                await patchPage(page.id, current => {
+                  if (current.coverUrl !== page.coverUrl || current.coverAsset || !current.cover) throw new Error()
+                  return { ...current, coverAsset }
+                })
+              }} />}
               <div className="document-heading">
                 <button type="button" className={`document-icon ${page.cover ? 'cover-icon' : ''}`} title={t('更改页面图标')}
                   onClick={() => setOverlay({ kind: 'page-icon', pageId: page.id })}><PageGlyph icon={page.icon} size={26} /></button>
@@ -592,7 +614,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
             {page.database ? <DatabaseView standalone database={page.database} pages={available} {...databaseActions(page.id)} />
-              : <Editor blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
+              : <Editor pageId={page.id} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
                 pages={available} assets={workspace.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
                 session.editHistory.set(page.id, blockHistory)
                 void patchPage(page.id, value => ({ ...value, blocks }))
@@ -612,7 +634,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
                 }}
                 readPageBlocks={() => {
                   const latest = session.snapshot().workspace.pages.find(item => item.id === page.id && !item.deleted)
-                  return latest && expandLegacyToggles(latest.blocks)
+                  return latest && (latest.blocks === session.editHistory.get(page.id)?.current ? latest.blocks : editableBlocks(latest.blocks))
                 }}
                 report={message => inform(message, true)} />}
             {childLinks.length > 0 && (dataPage
@@ -631,6 +653,12 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     </main>
     {overlay?.kind === 'search' && <WorkspaceSearch key={overlay.scope} initialScope={overlay.scope} page={page}
       workspace={workspace} space={space} spaces={catalog.spaces} loadSpace={loadSpace} close={close}
+      replace={page && !dataPage ? { blocks, commit(next) {
+        if (session.snapshot().workspace.pages.find(item => item.id === page.id)?.blocks !== page.blocks) return
+        recordBlocks(blockHistory, { blocks }, next)
+        session.editHistory.set(page.id, blockHistory)
+        void patchPage(page.id, value => ({ ...value, blocks: next }))
+      } } : undefined}
       open={async (targetSpace, jump, gesture) => {
         if (targetSpace === spaceId) {
           if (!pageById.has(jump.pageId)) throw new Error(t('无法打开页面'))
@@ -650,7 +678,21 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       remove={() => deleteSpace(overlay.space.id, overlay.space.name)} />}
     {overlay?.kind === 'page-icon' && <IconPicker title={t('更改页面图标')} close={close} selected={pageById.get(overlay.pageId)?.icon}
       choose={icon => patchPage(overlay.pageId, value => ({ ...value, icon }))} />}
-    {overlay?.kind === 'archive' && <ArchivePanel close={close} apply={applyImport} exportBackup={makeBackup} />}
+    {overlay?.kind === 'archive' && <ArchivePanel close={close} apply={applyImport} exportBackup={makeBackup}
+      workspace={workspace} repair={async (expected, preview, files) => {
+        for (const id of Object.keys(preview.workspace.assets)) {
+          if (expected.assets[id]) continue
+          const bytes = files.get(id)
+          if (!bytes) throw new Error(t('无法应用导入'))
+          await writeAsset(id, bytes)
+        }
+        await commit(latest => {
+          if (latest !== expected) throw new Error(t('资料库已变化，请重新预览'))
+          return preview.workspace
+        })
+        for (const id of preview.changed) session.editHistory.delete(id)
+        resetEditor()
+      }} />}
     {overlay?.kind === 'history' && (() => {
       const item = pageById.get(overlay.pageId)
       return item && <PageHistory page={item} workspace={workspace} close={close}

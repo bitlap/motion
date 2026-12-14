@@ -14,12 +14,14 @@ test('跨段选区按可见字符截取，可替换、换行和切换格式', { 
     const rich = [{ id: 'a', kind: 'text', text: '[abcdef](https://example.org)' }, { id: 'b', kind: 'bullet', text: '**uvwxyz**' }]
     const copied = copyDocumentRange(rich, selection)
     window.finishFixture({
+      multiline: texts(replaceDocumentRange(blocks, selection, '甲\\n乙\\n丙').blocks),
       marked: texts(marked), unmarked: texts(formatDocumentRange(marked, selection, '**')),
       merged: texts(merged.blocks), caret: merged.caret, broken: texts(broken.blocks), nextOffset: broken.caret.offset,
       soft: texts(replaceDocumentRange(blocks, selection, '\\n').blocks), copied,
       keptFormatting: texts(replaceDocumentRange(rich, selection, 'X').blocks),
     })
   `)
+  assert.deepEqual(result.multiline, ['ab甲','乙','丙xyz'])
   assert.deepEqual(result.marked, ['ab**cdef**', '**uvw**xyz'])
   assert.deepEqual(result.unmarked, ['abcdef', 'uvwxyz'])
   assert.deepEqual(result.merged, ['ab译xyz'])
@@ -110,4 +112,208 @@ test('左右键按可见块首尾跳转，保留富文本边界和块内换行',
     [true, false], [false, true], [false, false], [false, false],
     [false, true], 4, [true, false], 0, [true, true],
   ])
+})
+
+test('编辑器在真实 DOM 中缩进续写、跨段选择、批量改列表与撤销，公式按源码定位', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(String.raw`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { Editor } from './frontend/src/shared/editor/Editor'
+    import { documentLayout } from './frontend/src/shared/editor/sections/section-layout'
+    import { editableBlocks } from './frontend/src/shared/editor/text/markdown-input'
+    import { visibleText, copyDocumentRange } from './frontend/src/shared/editor/text/document-range'
+    import { selectBlockField } from './frontend/src/shared/editor/text/InlineBlockInput'
+    import { clipboardBlocks } from './frontend/src/shared/editor/text/rich-paste'
+    const root = createRoot(document.body.appendChild(document.createElement('main')))
+    let blocks = [
+      { id: 'a', kind: 'numbered', text: 'one' },
+      { id: 'b', kind: 'numbered', text: 'two' },
+      { id: 'm', kind: 'formula', text: '\\frac{a}{b}' },
+      { id: 'c', kind: 'text', text: '值为 $x_i^2$ 元' },
+      { id: 'd', kind: 'formula', text: '\\invalid{' },
+      { id: 'e', kind: 'text', text: '从 $5 到 $10' },
+      { id: 'f', kind: 'text', text: 'edit' },
+    ]
+    blocks = editableBlocks(blocks)
+    const history = { past: [], future: [] }
+    const render = () => root.render(React.createElement(Editor, {
+      blocks, assets: {}, pages: [], sections: documentLayout(blocks), folded: new Set(), history,
+      readPageBlocks: () => blocks, update: next => { blocks = next === history.current ? next : editableBlocks(next); render() },
+    }))
+    const find = selector => document.querySelector(selector)
+    const key = (key, options = {}) => flushSync(() => document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options })))
+    const click = selector => flushSync(() => find(selector).click())
+    const out = {}
+    try {
+      flushSync(render)
+      out.math = [!!find('#block-m .katex'), !!find('#block-c .katex'), !!find('#block-d .formula-error'),
+        !find('#block-e .katex'), visibleText(find('#block-c .block-content'))]
+      click('#block-b .block-content')
+      selectBlockField(document.activeElement, 3)
+      key('Tab')
+      out.depth = blocks[1].indent
+      const copy = copyDocumentRange(blocks, { anchor: { id: 'a', offset: 0 }, focus: { id: 'b', offset: 3 } })
+      const pasted = clipboardBlocks({ getData: type => type === 'text/html' ? copy.html : copy.plain })
+      out.roundtrip = pasted.map(item => [item.kind, item.indent ?? 0, item.text])
+      key('Enter')
+      out.continued = [blocks[2].kind, blocks[2].indent, blocks[2].text]
+      key('Backspace')
+      out.outdent = blocks[2].indent ?? 0
+      key('a', { metaKey: true })
+      out.selected = document.activeElement.matches('.document-range-input')
+      out.toolbar = !find('.document-range-toolbar').hidden
+      click('.document-range-toolbar button:nth-child(4)')
+      out.kinds = blocks.slice(0, 4).map(item => item.kind)
+      key('z', { metaKey: true })
+      out.undo = blocks.slice(0, 3).map(item => item.kind)
+      click('#block-f .block-content')
+      flushSync(() => {
+        document.activeElement.textContent = '$$x^2$$'
+        selectBlockField(document.activeElement, 7)
+        document.activeElement.dispatchEvent(new InputEvent('input', { bubbles: true }))
+      })
+      key('Enter')
+      out.formula = [blocks.at(-1).kind, blocks.at(-1).text, document.activeElement.tagName]
+    } catch (e) { out.error = String(e) }
+    window.finishFixture(out)
+  `, { virtualTimeBudget: 1500 })
+  assert.deepEqual(result, {
+    math: [true, true, true, true, '值为 $x_i^2$ 元'], depth: 1, roundtrip: [['numbered', 0, 'one'], ['numbered', 1, 'two']],
+    continued: ['numbered', 1, ''], outdent: 0, selected: true, toolbar: true, kinds: ['bullet','bullet','bullet','formula'],
+    undo: ['numbered','numbered','numbered'], formula: ['formula', 'x^2', 'TEXTAREA'],
+  })
+})
+
+test('格式、引用跳转、混合框选和整组删除撤销', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { Editor } from './frontend/src/shared/editor/Editor'
+    import { linkAt, safeLink } from './frontend/src/shared/editor/text/LinkDialog'
+    import { documentLayout } from './frontend/src/shared/editor/sections/section-layout'
+    import { formatDocumentRange, colorDocumentRange } from './frontend/src/shared/editor/text/document-range'
+    import { selectBlockField } from './frontend/src/shared/editor/text/InlineBlockInput'
+    const root = createRoot(document.body.appendChild(document.createElement('main')))
+    const history = { past: [], future: [] }
+    const folded = new Set()
+    const out = {}
+    const pages = [{ id: 'other', title: 'Other', blocks: [{ id: 'para', kind: 'text', text: 'original' }] }]
+    let blocks = [
+      { id:'a', kind:'text', text:'hello' },
+      { id:'b', kind:'divider', text:'' },
+      { id:'c', kind:'reference', target:'other', targetBlock:'para', text:'' },
+      { id:'d', kind:'text', text:'[go](motion-page:other#para)' },
+    ]
+    const render = () => root.render(React.createElement(Editor, {
+      blocks, pageId:'doc', assets:{}, pages, sections:documentLayout(blocks), folded, history,
+      readPageBlocks: () => blocks, update: next => { blocks = next; render() },
+      openPage: (id, event) => { out.targets.push([id,event.blockId]) },
+    }))
+    const find = selector => document.querySelector(selector)
+    const key = (key, options = {}) => flushSync(() => document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles:true, cancelable:true, ...options })))
+    const click = selector => flushSync(() => find(selector).click())
+    try {
+      flushSync(render)
+      out.targets = []
+      click('.block-reference')
+      click('.inline-page')
+      out.label = linkAt('d', blocks[3].text, 2, 2).label
+      out.unsafe = safeLink('javascript:alert(1)')
+      click('#block-a .block-content')
+      selectBlockField(document.activeElement, 1, 4)
+      key('u', {metaKey:true})
+      out.underline = blocks[0].text
+      out.shown = find('#block-a .inline-block-input u')?.textContent
+      const sel = { anchor:{id:'a',offset:1},focus:{id:'a',offset:4} }
+      const struck = formatDocumentRange(blocks, sel, '~~')
+      const highlighted = colorDocumentRange(struck, sel, 'red', true)
+      out.background = highlighted[0].colors?.[0]?.background
+      out.cleared = formatDocumentRange(highlighted, sel, 'clear')[0].text
+      const editor = find('.editor')
+      editor.style.marginLeft = '50px'
+      const start = find('#block-a').getBoundingClientRect()
+      const end = find('#block-c').getBoundingClientRect()
+      const pointer = (type, x, y) => flushSync(() => editor.dispatchEvent(new PointerEvent(type, {
+        pointerId: 1, pointerType:'mouse', clientX:x, clientY:y, button:0, bubbles:true, cancelable:true,
+      })))
+      pointer('pointerdown',start.left-10,start.top+1)
+      pointer('pointermove',end.left+20,end.bottom-2)
+      pointer('pointerup',end.left+20,end.bottom-2)
+      out.group = document.querySelectorAll('[data-group-selected]').length
+      key('Delete')
+      out.after = blocks.map(item => item.id)
+      key('z',{ metaKey:true })
+      out.undo = blocks.map(item => item.id)
+    } catch (e) { out.error = String(e) }
+    window.finishFixture(out)
+  `, { virtualTimeBudget: 2000 })
+  assert.deepEqual(result, {
+    targets: [['other','para'],['other','para']], label:'go', unsafe:'', underline:'h<u>ell</u>o', shown:'ell',
+    background:true, cleared:'hello', group:3, after:['d'], undo:['a','b','c','d'],
+  })
+})
+
+test('代码块原位命名、折叠复制、撤销及嵌套 Markdown 编辑', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { Editor } from './frontend/src/shared/editor/Editor'
+    import { documentLayout } from './frontend/src/shared/editor/sections/section-layout'
+    const root = createRoot(document.body.appendChild(document.createElement('main')))
+    const history = { past: [], future: [] }
+    const out = {}
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { out.copied = text } } })
+    let blocks = [
+      { id:'a', kind:'code', text:'hello()', codeWrap:true, codeHeight:180 },
+      { id:'b', kind:'markdown', text:'~~~js linenos\\nrun()\\n~~~' },
+    ]
+    const render = () => root.render(React.createElement(Editor, {
+      blocks, pageId:'doc', assets:{}, pages:[], sections:documentLayout(blocks), folded:new Set(), history,
+      readPageBlocks: () => blocks, update: next => { blocks = next; render() },
+    }))
+    const find = selector => document.querySelector(selector)
+    const click = selector => flushSync(() => find(selector).click())
+    const rename = (id, title) => flushSync(() => {
+      const field = find('#block-' + id + ' .code-title')
+      field.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, title)
+      field.dispatchEvent(new Event('input', { bubbles:true }))
+    })
+    // Wait for React.lazy and CodeMirror mounts before exercising the toolbar.
+    const observer = new MutationObserver(() => {
+      if (!find('#block-a .cm-content') || !find('#block-b .cm-content')) return
+      observer.disconnect()
+      try {
+        const content = find('#block-a .cm-content')
+        rename('a', '示例')
+        click('#block-a .code-fold')
+        out.folded = !!content.closest('[hidden]') && blocks[0].codeCollapsed
+        out.title = blocks[0].codeTitle
+        click('#block-a .code-copy')
+        flushSync(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'z', metaKey:true, bubbles:true})))
+        out.restored = content === find('#block-a .cm-content') && !content.closest('[hidden]') &&
+          find('#block-a .code-wrap').ariaPressed === 'true' && blocks[0].codeHeight === 180
+        rename('a', '')
+        out.cleared = blocks[0].codeTitle === undefined
+        rename('b', '入口')
+        click('#block-b .code-fold')
+        out.markdown = blocks[1].text
+        out.embedded = !!find('#block-b .cm-content').closest('[hidden]')
+      } catch (e) { out.error = String(e) }
+      window.finishFixture(out)
+    })
+    observer.observe(document.querySelector('main'), { childList:true, subtree:true })
+    React.act(async () => render()).then(() => {
+      if (!find('#block-a .cm-content') || !find('#block-b .cm-content')) {
+        window.finishFixture({error: document.querySelector('main').innerHTML.slice(0,1800)})
+      }
+    })
+  `, { virtualTimeBudget: 5000 })
+  assert.deepEqual(result, { folded:true, title:'示例', copied:'hello()', restored:true, cleared:true,
+    markdown:'~~~js linenos title="入口" motion-collapsed\nrun()\n~~~', embedded:true })
 })

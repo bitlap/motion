@@ -15,6 +15,7 @@ function coloredText(value: string, start: number, colors: ColorRange[]) {
     if (from > previous) fragment.append(value.slice(previous, from))
     const span = document.createElement('span')
     span.dataset.textColor = range.color
+    if (range.background) span.dataset.textHighlight = "true"
     span.textContent = value.slice(from, to)
     fragment.append(span)
     previous = to
@@ -27,6 +28,7 @@ function inlineNode(node: PhrasingContent, source: string, colors: ColorRange[])
   const start = node.position?.start.offset
   const end = node.position?.end.offset
   const raw = start === undefined || end === undefined ? '' : source.slice(start, end)
+  if (node.type === 'inlineMath') return document.createTextNode(raw)
   if (node.type === 'text') {
     if (raw === node.value || !raw) return start !== undefined && colors.length
       ? coloredText(node.value, start, colors) : document.createTextNode(node.value)
@@ -43,7 +45,7 @@ function inlineNode(node: PhrasingContent, source: string, colors: ColorRange[])
     return code
   }
   if (node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete' || node.type === 'link') {
-    const element = document.createElement(node.type === 'emphasis' ? 'em' : node.type === 'delete' ? 'del' : node.type === 'link' ? 'a' : 'strong')
+    const element = document.createElement(node.data?.hName === 'u' ? 'u' : node.type === 'emphasis' ? 'em' : node.type === 'delete' ? 'del' : node.type === 'link' ? 'a' : 'strong')
     if (node.type === 'link') {
       const [label] = node.children
       const bareLink = node.children.length === 1 && label.type === 'text' && raw === label.value
@@ -95,7 +97,7 @@ function inlineSource(root: HTMLElement) {
     const ticks = code ? Math.max(1, ...Array.from(code.matchAll(/`+/g), match => match[0].length + 1)) : 0
     const fence = ticks ? '`'.repeat(ticks) : ''
     const padding = code && (/^`|`$/.test(code) || (/^ .* $/.test(code) && code.trim())) ? ' ' : ''
-    const marker = tag === 'STRONG' || tag === 'B' ? '**' : tag === 'EM' || tag === 'I' ? '*'
+    const marker = tag === 'U' ? '<u>' : tag === 'STRONG' || tag === 'B' ? '**' : tag === 'EM' || tag === 'I' ? '*'
       : tag === 'DEL' || tag === 'S' || tag === 'STRIKE' ? '~~' : code ? fence + padding : ''
     const link = node.dataset.link
     const multiline = node !== root && (tag === 'DIV' || tag === 'P')
@@ -112,7 +114,7 @@ function inlineSource(root: HTMLElement) {
         const target = /[\s()]/.test(link) ? `<${link.replaceAll('>', '%3E')}>` : link
         const title = node.dataset.linkTitle?.replaceAll('"', '\\"')
         value += `](${target}${title ? ` "${title}"` : ''})`
-      } else value += code ? padding + fence : marker
+      } else value += tag === 'U' ? '</u>' : code ? padding + fence : marker
     }
   }
   scan(root)
@@ -222,7 +224,7 @@ export function styledInlineSource(root: HTMLElement) {
     const color = span.dataset.textColor
     const offsets = boundaries.get(span)
     const from = offsets?.[0], to = offsets?.at(-1)
-    if (isTextColor(color) && from !== undefined && to !== undefined && from < to) colors.push({ from, to, color })
+    if (isTextColor(color) && from !== undefined && to !== undefined && from < to) colors.push({ from, to, color, ...(span.dataset.textHighlight && { background: true }) })
   })
   return { text: value, colors: colors.length ? colors : undefined }
 }

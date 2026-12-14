@@ -6,6 +6,12 @@ import { build } from 'esbuild'
 
 const { outputFiles } = await build({
   stdin: { contents: `
+    export * from './frontend/src/shared/editor/text/markdown-input'
+    export * from './frontend/src/shared/editor/blocks/list-layout'
+    export * from './frontend/src/shared/editor/blocks/block-selection'
+    export * from './frontend/src/shared/editor/text/find-replace'
+    export * from './frontend/src/shared/data/page-links'
+    export { blocksMarkdown } from './frontend/src/shared/data/archive/archive'
     export * from './frontend/src/shared/editor/sections/section-layout'
     export * from './frontend/src/shared/editor/sections/section-operations'
     export * from './frontend/src/shared/editor/sections/section-clipboard'
@@ -73,4 +79,95 @@ test('同一节多次粘贴使用独立块与分栏 ID，保留照片引用与�
   assert(portable.some(item => item.text.includes('Chart description')))
   const column = [row('in','h2',{column:col(0)}), row('child','text',{column:col(0)})]
   assert(pasteSectionCopy(prepareSectionCopy(column,context),context).every(item=>!item.column))
+})
+
+test('混合列表保留编号、嵌套任务和硬换行，公式与代码可以往返', () => {
+  const { editableBlocks, pastedMarkdownBlocks, blocksMarkdown, markdownShortcut } = bundled.exports
+  const source = '10. A\n    - [x] B\n\n      3. C  \n         D\n    - E\n11. F'
+  const original = { id: 'a', kind: 'markdown', text: source }
+  const items = editableBlocks([original])
+  assert.deepEqual(items.map(item => [item.kind, item.indent ?? 0, item.text]), [
+    ['numbered', 0, 'A'], ['todo', 1, 'B'], ['numbered', 2, 'C\nD'], ['bullet', 1, 'E'], ['numbered', 0, 'F'],
+  ])
+  assert.equal(items[1].checked, true)
+  assert.deepEqual([...documentLayout(items).numbers.values()], [10, 3, 11])
+  assert.equal(blocksMarkdown(items, { pages: [], assets: {} }), source)
+  assert.deepEqual(editableBlocks([original]), items)
+  assert.equal(editableBlocks(items), items)
+  assert.equal(original.text, source)
+  assert.equal(editableBlocks([{...original, text: '- A\n\n  > 引用'}])[1].kind, 'quote')
+  const tex = '\\frac{a}{b}'
+  const display = '$$\n' + tex + '\n$$'
+  assert.deepEqual(markdownShortcut('text', '$$', 'enter'), { kind: 'formula', text: '' })
+  assert.equal(markdownShortcut('text', '$$' + tex + '$$', 'enter').text, tex)
+  const math = pastedMarkdownBlocks('文字 $x$。\n\n' + display + '\n\n~~~js\nconst a = "$x$"\n~~~')
+  assert.deepEqual(math.map(item => item.kind), ['text', 'formula', 'code'])
+  assert.equal(blocksMarkdown([{ id: 'm', ...math[1] }], { pages: [], assets: {} }), display)
+})
+
+test('移动和缩进携带子树，不可跨栏缩进或移入自己的后代', () => {
+  const { shiftList, normalizeListDepths } = bundled.exports
+  const items = ['a','b','c','d'].map(id => ({ id, text: id, kind: 'numbered', indent: id === 'c' ? 1 : undefined }))
+  const nested = shiftList(items, 1, 1, 1)
+  assert.deepEqual(nested.map(i => i.indent ?? 0), [0,1,2,0])
+  assert.deepEqual([...documentLayout(nested).numbers.values()], [1,1,1,2])
+  assert.deepEqual(shiftList(nested, 1, 1, -1).map(i => i.indent ?? 0), [0,0,1,0])
+  assert.equal(shiftList(items, 0, 0, 1), items)
+  const columns = items.map((item, i) => ({ ...item, column: { group: 'g', index: i ? 1 : 0 } }))
+  assert.equal(shiftList(columns, 1, 1, 1), columns)
+  assert.equal(normalizeListDepths(nested.slice(1))[0].indent, undefined)
+  const move = target => moveDocumentBlock(items, documentLayout(items), new Set(), 'b', target, 'after')
+  assert.equal(move('c'), items)
+  assert.deepEqual(move('d').map(item => item.id), ['a','d','b','c'])
+})
+
+test('列表中图片、代码、引用和表格保持层级，移动整组后编号连续', () => {
+  const { blocksMarkdown, editableBlocks, selectedGroup, moveGroup } = bundled.exports
+  const items = [
+    { kind: 'numbered', text: 'A' },
+    { kind: 'image', text: 'note', asset: 'photo', indent: 1 },
+    { kind: 'code', text: 'let a = 2\n  return a', indent: 1, extra: 'js' },
+    { kind: 'quote', text: 'first\nsecond', indent: 1 },
+    { kind: 'markdown', text: '| A | B |\n| --- | --- |\n| 1 | 2 |', indent: 1 },
+    { kind: 'numbered', text: 'B' },
+  ].map((item, index) => ({ ...item, id: String(index) }))
+  const markdown = blocksMarkdown(items, { pages: [], assets: {} })
+  const restored = editableBlocks([{ kind: 'markdown', id: 'old', text: markdown }])
+  const shape = blocks => blocks.map(b => [b.kind, b.text, b.asset, b.indent])
+  assert.deepEqual(shape(restored), shape(items))
+  assert.equal(documentLayout(restored).numbers.get(restored.at(-1).id), 2)
+  const picked = selectedGroup(items, new Set(['0']), new Map(), new Set())
+  assert.equal(picked.length, 5)
+  assert.equal(moveGroup(items, picked, '1', 'after'), items)
+  assert.deepEqual(moveGroup(items, picked, '5', 'after').map(item => item.id), ['5','0','1','2','3','4'])
+})
+
+test('查找替换按字面量匹配，保留格式、链接目标、公式与未改动的块', () => {
+  const { replacementIndex, findHits, replaceHits } = bundled.exports
+  const blocks = [
+    { kind: 'text', id:'1', text:'Ab. **ab.** [Ab.](https://example.com/ab.) $ab.$', colors: [{from:0,to:3,color:'red'}] },
+    { kind: 'quote', id:'2', text:'ab. abc' },
+    { kind: 'formula', id:'3', text:'ab.' },
+  ]
+  const spans = replacementIndex(blocks)
+  assert.equal(findHits(spans, 'Ab.', true).length, 2)
+  const hits = findHits(spans, 'Ab.', false)
+  assert.equal(hits.length, 4)
+  const next = replaceHits(blocks, hits, '新')
+  assert.deepEqual(next.map(item => item.text), ['新 **新** [新](https://example.com/ab.) $ab.$','新 abc','ab.'])
+  assert.deepEqual(next[0].colors, [{from:0,to:1,color:'red'}])
+  assert.equal(next[2], blocks[2])
+})
+
+test('副本中的引用和段落链接使用新块 ID，外部目标保持不变', () => {
+  const { remapBlockPageLinks } = bundled.exports
+  const pages = new Map([['p', 'new-page']])
+  const anchors = new Map([['p', new Map([['a','new-block']])]])
+  const item = { id: 'ref', kind: 'reference', target: 'p', targetBlock: 'a', text: '' }
+  const next = remapBlockPageLinks(item, pages, anchors)
+  assert.equal(next.target, 'new-page')
+  assert.equal(next.targetBlock, 'new-block')
+  const text = '[inside](motion-page:p#a) [outside](motion-page:other#a)'
+  assert.equal(remapBlockPageLinks({kind:'text',id:'link',text}, pages, anchors).text,
+    '[inside](motion-page:new-page#new-block) [outside](motion-page:other#a)')
 })

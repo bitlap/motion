@@ -208,10 +208,10 @@ function markdownText(node: MarkdownNode): string {
 
 function documentWordCount(title: string, blocks: Block[]) {
   const text = [title, ...blocks.flatMap(block => {
-    if (block.sheetData) return [blockPlainText(block)]
+    if (block.sheetData || block.kind === 'code') return [blockPlainText(block)]
     if (block.kind === 'page' || block.kind === 'divider') return []
     if (block.kind === 'board') return [boardText(block.board)]
-    if (block.kind === 'code' || block.kind === 'file' || block.kind === 'image') return [block.text]
+    if (block.kind === 'file' || block.kind === 'image') return [block.text]
     return [markdownText(parser.parse(block.text)), block.kind === 'toggle' ? block.extra ?? '' : '']
   })].join(' ')
   // 每个汉字按一个字统计，其他文字按连续字母和数字分组。

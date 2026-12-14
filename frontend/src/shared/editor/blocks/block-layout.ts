@@ -1,6 +1,12 @@
-import { key, type Block } from '../../data/model'
+import { key, type Block, type BlockColumn } from '../../data/model'
 
 export type BlockSide = 'before' | 'after' | 'left' | 'right'
+
+// Keep the two-column index readable by older clients and snapshot validators.
+export const lane = (column?: BlockColumn) => column?.lane ?? column?.index
+export function columnAt(group: string, position: number): BlockColumn {
+  return position === 2 || position === 3 ? { group, index: 1, lane: position } : { group, index: position === 0 ? 0 : 1 }
+}
 
 export function blockRows(blocks: Block[]) {
   const rows: { key: string; group?: string; columns: Block[][] }[] = []
@@ -15,15 +21,22 @@ export function blockRows(blocks: Block[]) {
       row = { key: item.id, group: column.group, columns: [[], []] }
       rows.push(row)
     }
-    row.columns[column.index].push(item)
+    const position = column.lane === 2 || column.lane === 3 ? column.lane : column.index
+    while (row.columns.length <= position) row.columns.push([])
+    row.columns[position].push(item)
   }
   return rows
 }
 
 export function normalizeColumns(blocks: Block[]) {
-  return blockRows(blocks).flatMap(row => row.columns.every(column => column.length)
-    ? row.columns.flat()
-    : row.columns.flat().map(item => ({ ...item, column: undefined })))
+  return blockRows(blocks).flatMap(row => {
+    if (!row.group || row.columns.every(column => column.length)) return row.columns.flat()
+    const group = row.group
+    const occupied = row.columns.filter(column => column.length)
+    return occupied.flatMap((items, index) => items.map(item => ({
+      ...item, column: occupied.length > 1 ? columnAt(group, index) : undefined,
+    })))
+  })
 }
 
 export function placeBlock(blocks: Block[], id: string, targetId: string, side: BlockSide) {
@@ -36,10 +49,18 @@ export function placeBlock(blocks: Block[], id: string, targetId: string, side: 
   if (side === 'before' || side === 'after') {
     rest.splice(targetIndex + Number(side === 'after'), 0, { ...source, column: target.column })
   } else {
-    const index = side === 'left' ? 0 : 1
     const group = target.column?.group ?? key()
-    if (!target.column) rest[targetIndex] = { ...target, column: { group, index: index === 0 ? 1 : 0 } }
-    rest.splice(targetIndex + Number(side === 'right'), 0, { ...source, column: { group, index } })
+    const index = (lane(target.column) ?? 0) + Number(side === 'right')
+    if (!target.column) rest[targetIndex] = { ...target, column: columnAt(group, 1 - index) }
+    else {
+      if (rest.some(item => item.column?.group === group && lane(item.column) === 3)) return blocks
+      for (const [i, item] of rest.entries()) {
+        if (item.column?.group !== group) continue
+        const position = lane(item.column)!
+        if (position >= index) rest[i] = { ...item, column: columnAt(group, position + 1) }
+      }
+    }
+    rest.splice(targetIndex + Number(side === 'right'), 0, { ...source, column: columnAt(group, index) })
   }
   return normalizeColumns(rest)
 }

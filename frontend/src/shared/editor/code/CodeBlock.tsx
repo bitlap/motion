@@ -169,7 +169,7 @@ export function CodeBlock({ source, language, focus, focusEnd, changeSource, cha
   source: string; language?: string; focus: boolean; focusEnd?: boolean
   changeSource: (value: string) => void; changeLanguage: (value: string) => void
   finishFence?: (value: string) => boolean; report: (message: string) => void
-  display?: CodeDisplay; changeDisplay?: (value: CodeDisplay) => void
+  display: CodeDisplay; changeDisplay: (value: CodeDisplay) => void
 }) {
   const t = useTranslation()
   const mount = useRef<HTMLDivElement>(null)
@@ -181,16 +181,13 @@ export function CodeBlock({ source, language, focus, focusEnd, changeSource, cha
   current.current = { source, changeSource, finishFence }
   const [copied, setCopied] = useState(false)
   const [fallback, setFallback] = useState<string>()
-  const [localDisplay, setLocalDisplay] = useState<CodeDisplay>({})
   const [dragHeight, setDragHeight] = useState<number>()
   const copyTimer = useRef(0)
-  const { codeHeight, codeWrap } = display ?? localDisplay
+  const { codeHeight, codeWrap, codeTitle, codeCollapsed } = display
+  const bodyId = useId()
+  const foldButton = useRef<HTMLButtonElement>(null)
+  const foldLabel = codeCollapsed ? t('展开代码') : t('收起代码')
   const height = dragHeight ?? codeHeight
-
-  function updateDisplay(patch: CodeDisplay) {
-    if (changeDisplay) changeDisplay(patch)
-    else setLocalDisplay(previous => ({ ...previous, ...patch }))
-  }
 
   useLayoutEffect(() => {
     if (!mount.current) return
@@ -237,10 +234,16 @@ export function CodeBlock({ source, language, focus, focusEnd, changeSource, cha
 
   useLayoutEffect(() => {
     const editor = view.current
-    if (!focus || !editor) return
+    if (!editor) return
+    if (!codeCollapsed) editor.requestMeasure()
+    if (!focus) return
+    if (codeCollapsed) {
+      foldButton.current?.focus({ preventScroll: true })
+      return
+    }
     if (focusEnd) editor.dispatch({ selection: { anchor: editor.state.doc.length }, scrollIntoView: true })
     if (!editor.hasFocus) editor.focus()
-  }, [focus, focusEnd])
+  }, [focus, focusEnd, codeCollapsed])
 
   useEffect(() => {
     let active = true
@@ -270,23 +273,40 @@ export function CodeBlock({ source, language, focus, focusEnd, changeSource, cha
   }, [source, fallback])
 
   return <div className="code-block" style={height === undefined ? undefined : { '--code-display-height': `${height}px` } as CSSProperties}>
-    <div className="code-toolbar">
+    <div className="code-toolbar" data-collapsed={codeCollapsed || undefined}>
+      <button ref={foldButton} type="button" className="code-fold" title={foldLabel} aria-label={foldLabel}
+        aria-expanded={!codeCollapsed} aria-controls={bodyId} onClick={() => changeDisplay({ codeCollapsed: codeCollapsed ? undefined : true })}>
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      <input className="code-title" aria-label={t('代码块标题')} placeholder={t('添加标题')} value={codeTitle ?? ''}
+        title={codeTitle} spellCheck={false}
+        onChange={event => changeDisplay({ codeTitle: event.target.value || undefined })}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          if (event.key !== 'Enter' && event.key !== 'Escape') return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.key === 'Enter' && !codeCollapsed) view.current?.focus()
+          else foldButton.current?.focus()
+        }} />
       <LanguagePicker language={language} change={changeLanguage} />
       <div className="code-toolbar-actions">
-        <button type="button" className="code-wrap" aria-label={t('自动换行')} title={t('自动换行')} aria-pressed={!!codeWrap}
-          onClick={() => updateDisplay({ codeWrap: codeWrap ? undefined : true })}><WrapText size={15} aria-hidden="true" /></button>
+        {!codeCollapsed && <button type="button" className="code-wrap" aria-label={t('自动换行')} title={t('自动换行')} aria-pressed={!!codeWrap}
+          onClick={() => changeDisplay({ codeWrap: codeWrap ? undefined : true })}><WrapText size={15} aria-hidden="true" /></button>}
         <button type="button" className="code-copy" aria-label={copied ? t('代码已复制') : t('复制代码')} disabled={!source}
           onClick={() => void writeClipboardText(view.current?.state.doc.toString() ?? source).then(() => {
             setCopied(true)
             window.clearTimeout(copyTimer.current)
             copyTimer.current = window.setTimeout(() => setCopied(false), 1700)
           }, () => report(t('无法复制代码')))}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? t('已复制') : t('复制')}
+          {copied ? <Check size={14} /> : <Copy size={14} />}<span>{copied ? t('已复制') : t('复制')}</span>
         </button>
       </div>
     </div>
-    <div ref={mount} className="code-editor" />
-    <CodeHeightHandle height={height} measure={() => view.current?.scrollDOM.clientHeight ?? 0} preview={setDragHeight}
-      commit={value => { if (value !== codeHeight) updateDisplay({ codeHeight: value }) }} />
+    <div id={bodyId} hidden={codeCollapsed}>
+      <div ref={mount} className="code-editor" />
+      <CodeHeightHandle height={height} measure={() => view.current?.scrollDOM.clientHeight ?? 0} preview={setDragHeight}
+        commit={value => { if (value !== codeHeight) changeDisplay({ codeHeight: value }) }} />
+    </div>
   </div>
 }

@@ -1,13 +1,24 @@
+import { useAssetUrl } from '../editor/media/asset-url'
 import { useTranslation } from '../i18n'
 import { useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react'
 import { useDialogMotion } from './useDialogMotion'
 import { isCompactLayout, useCompactLayout } from './useCompactLayout'
 import { isMobile } from '../../platform/runtime'
 import { X } from 'lucide-react'
-import { icons, isPageIcon, type PageIcon } from './icons'
+import { icons, isEmojiIcon, isImageIcon, isPageIcon, type PageIcon } from './icons'
+
+function ImageGlyph({ icon, size }: { icon: string; size: number }) {
+  const [, type, id] = icon.split(':')
+  const src = useAssetUrl(id, 'image/' + type)
+  return src ? <img src={src} width={size} height={size} style={{ objectFit: 'contain', borderRadius: '20%' }} alt="" />
+    : <PageGlyph icon="file" size={size} />
+}
 
 export function PageGlyph({ icon, size = 16 }: { icon: PageIcon; size?: number }) {
-  const [Icon] = icons[isPageIcon(icon) ? icon : 'file']
+  if (!isPageIcon(icon)) icon = 'file'
+  if (isImageIcon(icon)) return <ImageGlyph icon={icon} size={size} />
+  if (isEmojiIcon(icon)) return <span aria-hidden="true" style={{ fontSize: size, lineHeight: 1 }}>{icon.slice(6)}</span>
+  const [Icon] = icons[icon]
   return <Icon size={size} aria-hidden="true" />
 }
 

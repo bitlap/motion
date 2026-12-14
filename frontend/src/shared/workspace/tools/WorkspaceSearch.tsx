@@ -1,3 +1,5 @@
+import { ReplacePanel } from './ReplacePanel'
+import type { Block } from '../../data/model'
 import { ArrowUpRight, Search } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { accessiblePages, titleOf, type Page, type ProjectSpace, type Workspace } from '../../data/model'
@@ -80,13 +82,15 @@ function SearchText({ text, terms }: { text: string; terms: string[] }) {
   return parts
 }
 
-export function WorkspaceSearch({ initialScope, page, workspace, space, spaces, loadSpace, close, open }: {
+export function WorkspaceSearch({ replace, initialScope, page, workspace, space, spaces, loadSpace, close, open }: {
+  replace?: { blocks: Block[]; commit: (next: Block[]) => void }
   initialScope: SearchScope; page?: Page; workspace: Workspace; space: ProjectSpace; spaces: ProjectSpace[]
   loadSpace: (id: string) => Promise<Workspace>; close: () => void
   open: (spaceId: string, jump: SearchJump, gesture: Parameters<OpenPage>[1]) => Promise<void>
 }) {
   const t = useTranslation()
   const [scope, setScope] = useState(initialScope)
+  const [replacing, setReplacing] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [other, setOther] = useState<{ space: ProjectSpace; entries: SearchEntry[] }[]>()
@@ -142,7 +146,7 @@ export function WorkspaceSearch({ initialScope, page, workspace, space, spaces, 
         placeholder={t('搜标题、正文或多维表格内容')}
         onChange={event => { keyboard.current = true; setQuery(event.target.value); setActive(0); setError(false) }}
         onKeyDown={event => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229 || !results.length) return
+          if (event.nativeEvent.isComposing || event.keyCode === 229 || !results.length || scope === 'page' && replacing) return
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
             keyboard.current = true
@@ -152,6 +156,8 @@ export function WorkspaceSearch({ initialScope, page, workspace, space, spaces, 
             void choose(results[index], event)
           }
         }} />
+      {scope === 'page' && replace && <button className="soft-button" aria-expanded={replacing}
+        onClick={() => setReplacing(value => !value)}>{replacing ? t('收起替换') : t('替换')}</button>}
       <select className="search-scope" aria-label={t('搜索范围')} value={scope} onChange={event => {
         setScope(event.target.value as SearchScope)
         setActive(0)
@@ -162,7 +168,9 @@ export function WorkspaceSearch({ initialScope, page, workspace, space, spaces, 
         {page && <option value="page">{t('当前页面')}</option>}
       </select>
     </div>
-    <div className="search-results" aria-busy={searchingAll && !other}>
+    {scope === 'page' && replacing && replace && page && <ReplacePanel key={query} {...replace} query={query}
+      jump={blockId => { void open(space.id, { pageId: page.id, blockId }, undefined).then(close, () => setError(true)) }} />}
+    <div className="search-results" hidden={scope === 'page' && replacing && !!replace} aria-busy={searchingAll && !other}>
       <div className="search-label" role="status">{searchingAll && !other ? t('正在搜索其他空间…') : terms.length
         ? t('{0} 条结果', matches.length) : scope !== 'page' ? t('近期修改') : ''}</div>
       {searchingAll && unavailable > 0 && <p className="quiet-empty">{t('{0} 个空间暂时无法搜索', unavailable)}</p>}

@@ -1,8 +1,9 @@
+import { sameColumn, shiftList } from '../blocks/list-layout'
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { block, type Block } from '../../data/model'
+import { block, isListKind, type Block, type TextColor } from '../../data/model'
 import { inlineContent, inlineSourceOffset } from './InlineBlockInput'
 import { pastedFilesWithHtml } from './rich-paste'
-import { copyDocumentRange, formatDocumentRange, orderedRange, replaceDocumentRange, visibleOffset, visibleRange, visibleText, type DocumentRange, type TextPoint } from './document-range'
+import { colorDocumentRange, copyDocumentRange, formatDocumentRange, orderedRange, replaceDocumentRange, visibleOffset, visibleRange, visibleText, type DocumentRange, type TextPoint } from './document-range'
 import './document-range.css'
 
 type RangeActions = {
@@ -32,6 +33,7 @@ function hitPoint(root: HTMLElement, x: number, y: number): number {
 }
 
 export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actions: RangeActions) {
+  const toolbar = useRef<HTMLDivElement>(null)
   const proxy = useRef<HTMLTextAreaElement>(null)
   const selection = useRef<DocumentRange>(undefined)
   const latest = useRef(actions)
@@ -44,6 +46,7 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
 
   function clear() {
     selection.current = undefined
+    if (toolbar.current) toolbar.current.hidden = true
     if (typeof Highlight === 'function') CSS.highlights.delete(highlightName)
     if (proxy.current) proxy.current.value = ''
   }
@@ -59,6 +62,15 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
       ranges.push(visibleRange(root, i === bounds.first ? bounds.start : 0, i === bounds.last ? bounds.end : Infinity))
     }
     if (!ranges.length) return
+    const bar = toolbar.current
+    if (bar) {
+      const first = ranges[0].getBoundingClientRect()
+      const rect = first.height ? first : rowFor(latest.current.blocks[bounds.first].id)?.getBoundingClientRect() ?? first
+      bar.hidden = bounds.first === bounds.last || !rect.height || rect.bottom < 0 || rect.top > window.innerHeight
+      bar.dataset.lists = String(latest.current.blocks.slice(bounds.first, bounds.last + 1).every(item => isListKind(item.kind)))
+      bar.style.left = Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, rect.left)) + 'px'
+      bar.style.top = Math.max(8, Math.min(window.innerHeight - 44, rect.top - bar.offsetHeight - 6)) + 'px'
+    }
     if (typeof Highlight === 'function') CSS.highlights.set(highlightName, new Highlight(...ranges))
     else {
       const combined = ranges[0].cloneRange()
@@ -76,7 +88,8 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
     const bounds = orderedRange(latest.current.blocks, { anchor, focus })
     if (!bounds) return false
     for (let i = bounds.first; i <= bounds.last; i++) {
-      if (!content(rowFor(latest.current.blocks[i].id))) return false
+      if (!sameColumn(latest.current.blocks[bounds.first], latest.current.blocks[i]) ||
+        !content(rowFor(latest.current.blocks[i].id))) return false
     }
     selection.current = { anchor, focus }
     if (document.activeElement !== input) {
@@ -103,6 +116,29 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
     if (!selection.current) return false
     latest.current.commit(formatDocumentRange(latest.current.blocks, selection.current, marker))
     return true
+  }
+
+  function color(value?: TextColor, background = false) {
+    if (selection.current) latest.current.commit(colorDocumentRange(latest.current.blocks, selection.current, value, background))
+  }
+
+  function indent(delta: 1 | -1) {
+    const blocks = latest.current.blocks
+    const bounds = selection.current && orderedRange(blocks, selection.current)
+    if (!bounds) return
+    const next = shiftList(blocks, bounds.first, bounds.last, delta)
+    if (next !== blocks) latest.current.commit(next)
+  }
+
+  function list(kind: 'bullet' | 'numbered' | 'todo') {
+    const blocks = latest.current.blocks
+    const bounds = selection.current && orderedRange(blocks, selection.current)
+    if (!bounds) return
+    const reset = blocks.slice(bounds.first, bounds.last + 1).every(item => item.kind === kind)
+    latest.current.commit(blocks.map((item, i) => i < bounds.first || i > bounds.last ? item : {
+      ...item, kind: reset ? 'text' : kind, checked: !reset && kind === 'todo' && !!item.checked || undefined,
+      extra: undefined, calloutIcon: undefined,
+    }))
   }
 
   function sourcePoint(point = selection.current?.anchor) {
@@ -142,6 +178,7 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
     function down(event: PointerEvent) {
       if (event.button !== 0 || event.pointerType === 'touch' || !(event.target instanceof Element)) return
       const element = event.target
+      if (toolbar.current?.contains(element)) return
       const eligible = root!.contains(element) && element.closest('.block-content,.inline-block-input') &&
         !element.closest('button,input,textarea,select,.cm-editor,.table-block')
       const focus = eligible ? pointAt(event.clientX, event.clientY) : undefined
@@ -222,7 +259,18 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
     function keydown(event: KeyboardEvent) {
       if (composing || event.isComposing || event.keyCode === 229) return
       const selected = selection.current
-      if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        const point = selected?.focus ?? selectedInField('focus')
+        const blocks = latest.current.blocks
+        let first = blocks.findIndex(item => item.id === point?.id)
+        if (first < 0) return
+        let last = first
+        const eligible = (item?: Block) => item && sameColumn(blocks[first], item) && content(rowFor(item.id))
+        while (eligible(blocks[first - 1])) first--
+        while (eligible(blocks[last + 1])) last++
+        if (first === last || !activate({ id: blocks[first].id, offset: 0 },
+          { id: blocks[last].id, offset: visibleText(content(rowFor(blocks[last].id))!).length })) return
+      } else if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)) {
         const anchor = selected?.anchor ?? selectedInField('anchor')
         const from = selected?.focus ?? selectedInField('focus')
         const to = from && step(from, event.key)
@@ -230,8 +278,9 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
         if (!activate(anchor, to)) return
         rowFor(to.id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } else if (!selected || event.target !== input) return
+      else if (event.key === 'Tab' && toolbar.current?.dataset.lists === 'true') indent(event.shiftKey ? -1 : 1)
       else if (event.key === 'Escape') editAt(selected.focus)
-      else if ((event.metaKey || event.ctrlKey) && ['b','i'].includes(event.key.toLowerCase())) format(event.key.toLowerCase() === 'b' ? '**' : '*')
+      else if ((event.metaKey || event.ctrlKey) && ['b','i','u'].includes(event.key.toLowerCase())) format(event.key.toLowerCase() === 'b' ? '**' : event.key.toLowerCase() === 'u' ? '<u>' : '*')
       else if (event.key === 'Backspace' || event.key === 'Delete') replace('')
       else if (event.key === 'Enter') replace(event.shiftKey ? '\n' : { paragraphBreak: true })
       else if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) {
@@ -287,6 +336,13 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
     }
     const blur = () => { if (document.activeElement !== input) clear() }
     const endDrag = () => { drag = undefined }
+    let frame = 0
+    const reposition = () => {
+      if (!selection.current || frame) return
+      frame = requestAnimationFrame(() => { frame = 0; paint() })
+    }
+    window.addEventListener('resize', reposition)
+    window.addEventListener('scroll', reposition, true)
     window.addEventListener('blur', endDrag)
     document.addEventListener('pointerdown', down, true)
     document.addEventListener('pointermove', move, true)
@@ -304,6 +360,9 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
     input.addEventListener('blur', blur)
     return () => {
       clear()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', reposition)
+      window.removeEventListener('scroll', reposition, true)
       window.removeEventListener('blur', endDrag)
       document.removeEventListener('pointerdown', down, true)
       document.removeEventListener('pointermove', move, true)
@@ -322,5 +381,5 @@ export function useDocumentRange(editor: RefObject<HTMLDivElement | null>, actio
     }
   }, [editor])
 
-  return { proxy, format, clear, sourcePoint }
+  return { proxy, toolbar, format, color, list, indent, clear, sourcePoint }
 }
