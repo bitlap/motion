@@ -243,8 +243,10 @@ export function pastedMarkdownBlocks(source: string): Shortcut[] {
   })
 }
 
-// 仅将块末尾完整的快捷输入前缀交给这些规则处理。
-export function markdownShortcut(kind: Block['kind'], prefix: string, trigger: 'space' | 'enter'): Shortcut | undefined {
+export function markdownShortcut(kind: Block['kind'], prefix: string, trigger: 'space' | 'enter', suffix = ''): Shortcut | undefined {
+  // A list marker also works before existing text. Keep the rest of the line intact.
+  if (kind === 'text' && trigger === 'space' && /^[ \u00a0]{0,3}[-*+]$/.test(prefix)) return { kind: 'bullet', text: suffix }
+  if (suffix) return
   if (kind === 'text' || kind === 'bullet') {
     const task = /^(?:[-*+] )?\[([ xX]?)\]$/.exec(prefix)
     if (task && trigger === 'space') return { kind: 'todo', text: '', checked: task[1].toLowerCase() === 'x' }
@@ -258,7 +260,6 @@ export function markdownShortcut(kind: Block['kind'], prefix: string, trigger: '
 
   const heading = /^#{1,3}$/.exec(prefix)
   if (heading) return { kind: (['h1', 'h2', 'h3'] as const)[prefix.length - 1], text: '' }
-  if (/^[-*+]$/.test(prefix)) return { kind: 'bullet', text: '' }
   const order = /^(\d{1,9})[.)]$/.exec(prefix)
   if (order) return { kind: 'numbered', text: '', extra: String(Number(order[1])) }
   if (prefix === '>') return { kind: 'quote', text: '' }

@@ -18,6 +18,7 @@ const textColorIds = ['gray', 'red', 'orange', 'green', 'blue', 'purple'] as con
 export type TextColor = typeof textColorIds[number]
 export const isTextColor = (value: unknown): value is TextColor => textColorIds.some(color => color === value)
 export type PageFont = 'sans' | 'serif' | 'mono'
+export type PageTextSize = 'small' | 'default' | 'large'
 export type OutlineSide = 'left' | 'right'
 export type ColorRange = { from: number; to: number; color: TextColor }
 export type BlockColumn = { group: string; index: 0 | 1 }
@@ -37,12 +38,14 @@ export type SheetCell = string | RichSheetCell
 // A null entry or an omitted tail uses the grid's automatic size.
 export type SheetDimensions = SheetStructure & { columnWidths?: (number | null)[]; rowHeights?: (number | null)[] }
 export type SheetData = SheetFilters & SheetDimensions & { version: 1; rows: SheetCell[][]; align: ('left' | 'center' | 'right' | null)[] }
+export const codeBlockHeight = { min: 72, max: 1200 } as const
+export type CodeDisplay = { codeHeight?: number; codeWrap?: boolean }
 export type Block = {
   id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; asset?: string; extra?: string; fence?: string
   color?: TextColor; colors?: ColorRange[]; column?: BlockColumn; board?: Board; calloutIcon?: PageIcon
   imageWidth?: number; imageCaption?: string; imageAlign?: ImageAlignment; imageOriginal?: string; imageCrop?: ImageCrop
   databaseView?: DatabaseViewSettings; sheetData?: SheetData
-}
+} & CodeDisplay
 export type Field = { id: string; name: string; kind: FieldKind; options?: string[]; format?: CellFormat }
 export type Row = { pageId: string; values: Record<string, Cell> }
 export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[]; titleFormat?: CellFormat }
@@ -50,11 +53,12 @@ export type PageVersion = { id: string; capturedAt: string; title: string; block
 export type Page = {
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
   favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; fullWidth?: boolean
-  font?: PageFont; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
+  font?: PageFont; textSize?: PageTextSize; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
   database?: Database; sheet?: boolean; row?: boolean; versions?: PageVersion[]
   syncConflict?: { pageId: string; version: string }
 }
-export type PageAppearance = Pick<Page, 'font' | 'fullWidth' | 'showOutline' | 'outlineSide'>
+export type PageAppearance = Pick<Page, 'font' | 'textSize' | 'fullWidth' | 'showOutline' | 'outlineSide'>
+export const pageTextSize = (page: Page): PageTextSize => page.textSize === 'small' || page.textSize === 'large' ? page.textSize : 'default'
 export const pageOutlineSide = (page: Page): OutlineSide => page.outlineSide === 'right' ? 'right' : 'left'
 export type Asset = { name: string; type: string; size: number }
 export type Workspace = { version: 1; pages: Page[]; assets: Record<string, Asset>; homeId: string; starter?: boolean; purgedPages?: Record<string, string[]> }

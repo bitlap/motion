@@ -4,7 +4,7 @@ import { strFromU8, strToU8, unzip, zip } from 'fflate'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import { block, blockAssetIds, expandLegacyToggles, isImageCrop, isListKind, isTextColor, listStart, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from '../model'
+import { block, blockAssetIds, codeBlockHeight, expandLegacyToggles, isImageCrop, isListKind, isTextColor, listStart, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from '../model'
 import { boardFence, emptyBoard, isBoard, parseBoard } from '../board'
 import { blobBuffer, hashAsset, readAsset, safeAssetId } from '../storage'
 import { blockMarkdownSource, createSheetBlock, maxImportedSheetCells, sheetValues } from '../../sheet/sheet'
@@ -354,7 +354,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 function validBlock(value: unknown) {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.text !== 'string') return false
   const length = value.text.length
-  const { color, colors, column, board, imageWidth, imageCaption, imageAlign, imageOriginal, imageCrop, databaseView } = value
+  const { color, colors, column, board, codeHeight, codeWrap, imageWidth, imageCaption, imageAlign, imageOriginal, imageCrop, databaseView } = value
   return (color === undefined || isTextColor(color)) && (colors === undefined || Array.isArray(colors) && colors.every(range =>
     isRecord(range) && typeof range.from === 'number' && typeof range.to === 'number' && Number.isInteger(range.from) &&
     Number.isInteger(range.to) && range.from >= 0 && range.from < range.to && range.to <= length && isTextColor(range.color)))
@@ -362,6 +362,9 @@ function validBlock(value: unknown) {
       (column.index === 0 || column.index === 1))
     && (board === undefined || value.kind === 'board' && isBoard(board))
     && (value.sheetData === undefined || value.kind === 'markdown' && isSheetData(value.sheetData))
+    && (codeHeight === undefined || typeof codeHeight === 'number' && Number.isSafeInteger(codeHeight)
+      && codeHeight >= codeBlockHeight.min && codeHeight <= codeBlockHeight.max)
+    && (codeWrap === undefined || typeof codeWrap === 'boolean')
     && (imageWidth === undefined || typeof imageWidth === 'number' && Number.isSafeInteger(imageWidth) && imageWidth > 0)
     && (imageCaption === undefined || typeof imageCaption === 'string')
     && (imageAlign === undefined || imageAlign === 'left' || imageAlign === 'center' || imageAlign === 'right')

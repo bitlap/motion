@@ -17,7 +17,7 @@ import { createSheetBlock } from '../sheet/sheet'
 import { remapBlockPageLinks } from '../data/page-links'
 import { documentLayout, revealSection, toggleHeading } from '../editor/sections/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, expandLegacyToggles, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './pages/PageMovePanel'
 import { restoreTrashedPage } from './pages/restore-pages'
 import { placePage, purgeTrashedPages, type Placement } from './navigation/page-tree'
@@ -576,7 +576,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           scrollPositions.current.set(selectedTab.id, positions)
         }}>
         {page ? <div className={`work-area ${dataPage ? 'data-workspace' : page.fullWidth ? 'wide-doc' : ''}`}>
-          <article className="document" data-page-font={documentFont(page.font)} key={`${selectedTab.id}:${page.id}:${editorReset}`}>
+          <article className="document" data-page-font={documentFont(page.font)} data-page-text-size={dataPage ? undefined : pageTextSize(page)}
+            key={`${selectedTab.id}:${page.id}:${editorReset}`}>
             {!dataPage && <header className={`document-header ${page.cover ? 'covered' : ''}`}>
               {page.cover && coverArtwork()}
               <div className="document-heading">

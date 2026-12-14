@@ -134,14 +134,27 @@ export function readBlockField(field: BlockField) {
   }
 }
 
-export function blockFieldAtStart(field: BlockField) {
-  if (field instanceof HTMLTextAreaElement) return field.selectionStart === 0 && field.selectionEnd === 0
+// The final placeholder break makes a trailing empty line editable but has no character of its own.
+export function fieldEndOffset(field: HTMLElement) {
+  const tail = field.lastChild
+  return field.childNodes.length - Number(tail instanceof HTMLBRElement &&
+    (tail.hasAttribute('data-empty-line') || tail === field.firstChild))
+}
+
+export function blockFieldAtEdge(field: BlockField, end: boolean) {
+  if (field instanceof HTMLTextAreaElement) {
+    return field.selectionStart === field.selectionEnd && field.selectionStart === (end ? field.value.length : 0)
+  }
   const selection = document.getSelection()
   const anchor = selection?.anchorNode
-  if (!selection?.isCollapsed || selection.anchorOffset !== 0 || !anchor || !field.contains(anchor)) return false
-  // A formatted first character can still be at the start of the editable block.
+  if (!selection?.isCollapsed || !anchor || !field.contains(anchor)) return false
+  // A rendered edge can be inside a link, emphasis, or a colored span. Markdown offsets include invisible delimiters.
+  const offset = selection.anchorOffset
+  if (anchor === field) return end ? offset >= fieldEndOffset(field) : offset === 0
+  if (offset !== (end ? anchor instanceof Text ? anchor.length : anchor.childNodes.length : 0)) return false
   for (let node: Node | null = anchor; node && node !== field; node = node.parentNode) {
-    if (node.previousSibling) return false
+    const sibling = end ? node.nextSibling : node.previousSibling
+    if (sibling && !(end && sibling === field.lastChild && sibling instanceof HTMLBRElement && sibling.hasAttribute('data-empty-line'))) return false
   }
   return true
 }
@@ -150,10 +163,7 @@ export function selectBlockField(field: BlockField, start: number, end = start) 
   if (field instanceof HTMLTextAreaElement) { field.setSelectionRange(start, end); return }
   const { value, textNodes } = inlineSource(field)
   const point = (offset: number): [Node, number] => {
-    if (offset >= value.length) {
-      const trailing = field.lastElementChild
-      return [field, field.childNodes.length - (trailing === field.lastChild && trailing?.hasAttribute('data-empty-line') ? 1 : 0)]
-    }
+    if (offset >= value.length) return [field, fieldEndOffset(field)]
     const segment = textNodes.find(candidate => candidate.end >= offset)
     return segment ? [segment.node, Math.min(segment.node.length, Math.max(0, offset - segment.start))] : [field, 0]
   }

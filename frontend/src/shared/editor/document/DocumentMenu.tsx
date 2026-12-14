@@ -7,7 +7,7 @@ import { ArrowRightToLine, ChevronLeft, ChevronRight, Copy, Ellipsis, FileDown, 
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import { pageOutlineSide, pageRevision, titleOf, type Block, type OutlineSide, type Page, type PageAppearance, type PageFont } from '../../data/model'
+import { pageOutlineSide, pageRevision, pageTextSize, titleOf, type Block, type OutlineSide, type Page, type PageAppearance, type PageFont, type PageTextSize } from '../../data/model'
 import { blockPlainText, blockMarkdownSource } from '../../sheet/sheet'
 import { boardText } from '../../data/board'
 import { Modal, PageGlyph } from '../../ui/primitives'
@@ -19,6 +19,12 @@ const fonts: { id: PageFont; label: string }[] = [
   { id: 'mono', label: '等宽' },
 ]
 export const documentFont = (font?: PageFont) => font === 'serif' || font === 'mono' ? font : 'sans'
+
+const textSizes: { id: PageTextSize; label: string }[] = [
+  { id: 'small', label: '小' },
+  { id: 'default', label: '默认' },
+  { id: 'large', label: '大' },
+]
 
 const outlineOptions: { id: OutlineSide | 'none'; label: string }[] = [
   { id: 'left', label: '左侧' },
@@ -82,11 +88,13 @@ function DocumentActionsPanel({
   const filter = query.trim().toLocaleLowerCase()
   const matches = (label: string) => (label + ' ' + t(label)).toLocaleLowerCase().includes(filter)
   const fontMatch = matches(t('外观与布局 字体 默认 无衬线 衬线 等宽'))
-  const widthMatch = !page.database && !page.sheet && matches(t('外观与布局 全宽 宽度'))
-  const outlineMatch = !page.database && !page.sheet && matches(t('外观与布局 显示目录 目录位置 左侧 右侧 无 大纲'))
+  const isDocument = !page.database && !page.sheet
+  const textSizeMatch = isDocument && matches('外观与布局 字体大小 字号')
+  const widthMatch = isDocument && matches(t('外观与布局 全宽 宽度'))
+  const outlineMatch = isDocument && matches(t('外观与布局 显示目录 目录位置 左侧 右侧 无 大纲'))
   const outlineChoice = outline ? pageOutlineSide(page) : 'none'
-  const coverMatch = !page.database && !page.sheet && matches(t('外观与布局 添加封面 移除封面'))
-  const appearanceMatch = fontMatch || widthMatch || outlineMatch || coverMatch
+  const coverMatch = isDocument && matches(t('外观与布局 添加封面 移除封面'))
+  const appearanceMatch = fontMatch || textSizeMatch || widthMatch || outlineMatch || coverMatch
   const actions = [
     { label: t('页内查找'), keywords: t('搜索'), icon: Search, action: find },
     { label: t('在新标签打开'), keywords: t('页面'), icon: FilePlus2, action: () => navigate(page.id, { newTab: true, foreground: true }) },
@@ -111,10 +119,20 @@ function DocumentActionsPanel({
       {fonts.map(font => <button key={font.id} type="button" data-page-font={font.id} aria-pressed={documentFont(page.font) === font.id}
         onClick={() => setAppearance({ font: font.id })}><span aria-hidden="true">Aa</span>{t(font.label)}</button>)}
     </div>}
+    {textSizeMatch && <div className="page-menu-option-row">
+      <span id={`${id}-text-size`}><Type size={15} aria-hidden="true" />{t('字体大小')}</span>
+      <div role="radiogroup" aria-labelledby={`${id}-text-size`}>
+        {textSizes.map(({ id: size, label }) => <label key={size}>
+          <input type="radio" name={`${id}-size`} checked={pageTextSize(page) === size}
+            onChange={() => setAppearance({ textSize: size === 'default' ? undefined : size })} />
+          <span>{t(label)}</span>
+        </label>)}
+      </div>
+    </div>}
     {widthMatch && <button type="button" role="switch" aria-checked={!!page.fullWidth} onClick={() => setAppearance({ fullWidth: !page.fullWidth })}>
       <Maximize2 size={15} />{t('全宽')}<span className="page-menu-switch" aria-hidden="true" />
     </button>}
-    {outlineMatch && <div className="page-menu-outline-position">
+    {outlineMatch && <div className="page-menu-option-row">
       <span id={`${id}-outline-position`}><ListTree size={15} aria-hidden="true" />{t('显示目录')}</span>
       <div role="radiogroup" aria-labelledby={`${id}-outline-position`}>
         {outlineOptions.map(({ id: option, label }) => <label key={option}>

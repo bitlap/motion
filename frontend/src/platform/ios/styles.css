@@ -11,7 +11,7 @@
 :root[data-platform="ios"] :is(input, textarea, select):not(.document-title) { font-size: 16px; }
 /* 富文本和 CodeMirror 同样会触发聚焦放大；保持至少 16px，标题字号继续继承。 */
 :root[data-platform="ios"] [contenteditable="true"] { font-size: max(16px, 1em); }
-:root[data-platform="ios"] .cm-editor { font-size: 16px; }
+:root[data-platform="ios"] .cm-editor { font-size: max(16px, calc(16px * var(--document-text-scale, 1))); }
 /* 横屏键盘留给表单的高度很少，标题需进一步收紧，关闭入口仍保持完整。 */
 :root[data-platform="ios"][data-keyboard="open"] .modal-heading h2 { -webkit-line-clamp: 2; }
 :root[data-platform="ios"] .icon-button { min-width: 44px; min-height: 44px; }

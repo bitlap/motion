@@ -8,6 +8,7 @@ import { emptyBoard } from '../data/board'
 import { readSheetTable, withSheetTable } from '../sheet/sheet'
 import { useBlockDrag } from './blocks/block-drag'
 import { useDocumentRange } from './text/use-document-range'
+import { adjacentBlock, enterBlock, leavingLine, type CaretEntry } from './text/block-navigation'
 import { recordBlocks, restoreBlocks, type BlockHistory } from './blocks/block-history'
 import { normalizeColumns, placeBlock, removeFromColumns, type BlockSide } from './blocks/block-layout'
 import type { documentLayout } from './sections/section-layout'
@@ -19,9 +20,11 @@ import { codeFenceAt, hasInlineMarkdown, lineRange, markdownParagraph, markdownS
   updateMarkdownFence, writeMarkdownTable, type MarkdownFence } from './text/markdown-input'
 import { TableBlock } from '../sheet/TableBlock'
 import { DocumentImage, type ImageLayout } from './media/DocumentImage'
+import { ImageInsertDialog } from './media/ImageInsertDialog'
 import { ImagePreview, type GalleryImage } from './media/ImagePreview'
+import { RemoteImage } from './media/RemoteImage'
 import { useAssetUrl } from './media/asset-url'
-import { InlineBlockInput, blockFieldAtStart, readBlockField, selectBlockField, splitBlockField, type BlockField } from './text/InlineBlockInput'
+import { InlineBlockInput, blockFieldAtEdge, readBlockField, selectBlockField, splitBlockField, type BlockField } from './text/InlineBlockInput'
 import { BlockPopover } from './blocks/BlockPopover'
 import { IconPicker } from '../ui/IconPicker'
 import { isPageIcon } from '../ui/icons'
@@ -55,10 +58,10 @@ const choices: { kind: BlockChoice; label: string; icon: LucideIcon; keywords: s
   { kind: 'todo', label: '待办事项', icon: CheckSquare, keywords: 'todo checkbox', group: 'basic' },
   { kind: 'quote', label: '引用', icon: Quote, keywords: 'quote', group: 'basic' },
   { kind: 'callout', label: '提示框', icon: Info, keywords: 'callout info', group: 'content' },
-  { kind: 'code', label: '代码', icon: Code2, keywords: 'code', group: 'content' },
+  { kind: 'code', label: '代码块', icon: Code2, keywords: 'code', group: 'content' },
   { kind: 'divider', label: '分割线', icon: Minus, keywords: 'divider', group: 'content' },
   { kind: 'page', label: '页面链接', icon: Link, keywords: 'link page', group: 'content' },
-  { kind: 'image', label: '图片', icon: Image, keywords: 'image photo', group: 'media' },
+  { kind: 'image', label: '图片', icon: Image, keywords: 'image link image from link photo url 本地图片 图片链接', group: 'media' },
   { kind: 'file', label: '附件', icon: Paperclip, keywords: 'file', group: 'media' },
   { kind: 'table', label: '表格', icon: Table2, keywords: 'table grid', group: 'media' },
   { kind: 'database', label: '多维表格', icon: TableProperties, keywords: 'database base bitable 多维表格 数据库', group: 'media' },
@@ -94,6 +97,7 @@ type FencedMarkdown = {
   update: (fence: MarkdownFence, patch: { text?: string; language?: string }) => void
   editText?: (start: number, end: number, text: string, typing?: boolean | string) => void
   listCaret?: RefObject<number | undefined>
+  paragraphEntry?: RefObject<CaretEntry | undefined>
   exitList?: (start: number, end: number) => void
   splitParagraph?: (start: number, end: number, before: string, after: string) => void
   report: (message: string) => void
@@ -110,7 +114,7 @@ function editableParagraph(Tag: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
     const context = useContext(FencedMarkdownContext)
     const list = useContext(MarkdownListContext)
     const field = useRef<BlockField>(null)
-    const initialCaret = useRef(0)
+    const initialCaret = useRef<number | CaretEntry>(0)
     const nextCaret = useRef<number>(undefined)
     const [editing, setEditing] = useState(false)
     const [draft, setDraft] = useState<{ text: string; end: number; source: string }>()
@@ -130,7 +134,8 @@ function editableParagraph(Tag: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
     useLayoutEffect(() => {
       if (!editing || !field.current) return
       field.current.focus({ preventScroll: true })
-      selectBlockField(field.current, initialCaret.current)
+      if (typeof initialCaret.current === 'number') selectBlockField(field.current, initialCaret.current)
+      else enterBlock(field.current, initialCaret.current)
     }, [editing])
 
     useLayoutEffect(() => {
@@ -152,7 +157,7 @@ function editableParagraph(Tag: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
           source: context.source.slice(0, paragraph.start) + formatted + context.source.slice(textEnd) })
       }
       const tasks = Children.toArray(children).filter(child => isValidElement(child) && child.type === MarkdownTask)
-      return <div className="markdown-paragraph-edit" data-tag={Tag}>
+      return <div className="markdown-paragraph-edit" data-caret-target="" data-tag={Tag}>
         {tasks}
         <InlineBlockInput field={field} source={text} label={t('编辑块')} placeholder={t('输入正文')}
           change={text => saveText(text, true)}
@@ -186,7 +191,11 @@ function editableParagraph(Tag: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') {
           }} />
       </div>
     }
-    return <Tag tabIndex={0} className="markdown-paragraph" onClick={event => {
+    return <Tag tabIndex={0} className="markdown-paragraph" data-caret-target="" onFocus={event => {
+      if (event.target !== event.currentTarget || !context.paragraphEntry?.current) return
+      initialCaret.current = context.paragraphEntry.current
+      setEditing(true)
+    }} onClick={event => {
       if ((event.target as Element).closest('a,button,input,.embedded-code') || !window.getSelection()?.isCollapsed) return
       event.stopPropagation()
       initialCaret.current = Math.max(0, sourceCaret(event.currentTarget, context.source, event.clientX, event.clientY) - paragraph.start)
@@ -302,7 +311,7 @@ function MarkdownText({ text, colors, assets, openPage, fenced, preserveLines }:
     img: ({ src, alt }) => {
       if (typeof src !== 'string') return null
       if (src.startsWith('motion-asset:')) return <Attachment id={src.slice(13)} text={alt} assets={assets} image />
-      return <img className="note-image" src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
+      return <RemoteImage key={src} src={src} alt={alt ?? ''} />
     },
     pre: MarkdownPre,
     ...markdownParagraphs,
@@ -313,6 +322,7 @@ function MarkdownText({ text, colors, assets, openPage, fenced, preserveLines }:
 }
 
 type MarkdownActions = {
+  paragraphEntry: RefObject<CaretEntry | undefined>
   blocks: RefObject<Block[]>
   change: (id: string, patch: Partial<Block>, typing?: boolean | string) => void
   openPage: OpenPage
@@ -329,7 +339,7 @@ const RenderedMarkdownBlock = memo(function RenderedMarkdownBlock({ item, defini
     preserveLines={item.kind !== 'markdown'} openPage={(id, gesture) => actions.current.openPage(id, gesture)}
     fenced={item.kind === 'text' || item.kind === 'markdown' ? {
       source: item.text,
-      listCaret,
+      listCaret, paragraphEntry: actions.current.paragraphEntry,
       exitList: (start, end) => actions.current.exitList(item, start, end),
       splitParagraph: (start, end, before, after) => actions.current.splitParagraph(item, start, end, before, after),
       report: message => actions.current.report(message),
@@ -510,14 +520,17 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   const [menu, setMenu] = useState<BlockMenuState>()
   const [iconTarget, setIconTarget] = useState<Block>()
   const [previewId, setPreviewId] = useState<string>()
+  const [imageInsert, setImageInsert] = useState<{ item: Block; command?: [number, number]; append: boolean }>()
   const popover = useRef<HTMLDivElement>(null)
   const input = useRef<BlockField>(null)
   const plainPasteUntil = useRef(0)
   const editor = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
-  const pendingCaret = useRef<{ id: string; offset: number; atEnd?: boolean }>(undefined)
+  const paragraphEntry = useRef<CaretEntry>(undefined)
+  const goalX = useRef<number>(undefined)
+  const pendingCaret = useRef<{ id: string; offset: number; atEnd?: boolean; entry?: CaretEntry }>(undefined)
   const attachment = useRef<HTMLInputElement>(null)
-  const pendingAsset = useRef<{ id: string; kind: 'image' | 'file' } | null>(null)
+  const pendingFileId = useRef<string>(undefined)
   const current = useRef(blocks)
   current.current = blocks
   const focusedBlock = useRef(editing)
@@ -526,8 +539,8 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   if (editing) retainedBlock.current = editing
   const latestRow = useRef(renderRow)
   latestRow.current = renderRow
-  const markdownActions = useRef<MarkdownActions>({ blocks: current, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph })
-  markdownActions.current = { blocks: current, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph }
+  const markdownActions = useRef<MarkdownActions>({ blocks: current, paragraphEntry, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph })
+  markdownActions.current = { blocks: current, paragraphEntry, change, openPage, report, exitList, splitParagraph: splitMarkdownParagraph }
   const editingKind = editing === draft.id ? draft.kind : blocks.find(item => item.id === editing)?.kind
   const documentRange = useDocumentRange(editor, {
     blocks, readPaste: readPastedBlocks, isPlainPaste, addAttachment, report,
@@ -646,7 +659,8 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     if (field && row?.contains(field)) {
       if (document.activeElement !== field) field.focus({ preventScroll: true })
       if (caret) {
-        selectBlockField(field, caret.offset)
+        if (caret.entry) enterBlock(field, caret.entry)
+        else selectBlockField(field, caret.offset)
         pendingCaret.current = undefined
       }
     } else if (caret?.atEnd && row) {
@@ -716,6 +730,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
   function turnInto(item: Block, patch: Partial<Block>) {
     pendingCaret.current = { id: item.id, offset: 0 }
     change(item.id, { extra: undefined, checked: undefined, fence: undefined, calloutIcon: undefined,
+      ...(patch.kind !== 'code' ? { codeHeight: undefined, codeWrap: undefined } : {}),
       ...(patch.kind === 'code' ? { color: undefined, colors: undefined } : {}), ...patch })
     setMenu(undefined)
   }
@@ -856,6 +871,12 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
 
   function choose(item: Block, kind: BlockChoice, append = false) {
     const command = !append && menu?.id === item.id ? menu.command : undefined
+    if (kind === 'image') {
+      setImageInsert({ item, command, append })
+      setEditing(undefined)
+      setMenu(undefined)
+      return
+    }
     const text = command ? '' : item.text
     const withinParagraph = command && (command[0] > 0 || command[1] < item.text.length)
     function applyChoice(patch: Partial<Block>) {
@@ -909,14 +930,9 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       }
       return
     }
-    if (kind === 'image' || kind === 'file') {
-      const id = withinParagraph || append ? applyChoice({ kind: 'text', text: '' }) : item.id
-      if (!id) return
-      pendingAsset.current = { id, kind }
-      if (attachment.current) {
-        attachment.current.accept = kind === 'image' ? 'image/*' : '*/*'
-        attachment.current.click()
-      }
+    if (kind === 'file') {
+      pendingFileId.current = withinParagraph || append ? applyChoice({ kind: 'text', text: '' }) : item.id
+      if (pendingFileId.current) attachment.current?.click()
     } else {
       applyChoice({
         kind, text,
@@ -924,7 +940,36 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       })
     }
     setMenu(undefined)
-    if (kind === 'divider' || kind === 'image' || kind === 'file') setEditing(undefined)
+    if (kind === 'divider' || kind === 'file') setEditing(undefined)
+  }
+
+  function closeImageInsert() {
+    setImageInsert(undefined)
+    if (!imageInsert || imageInsert.append) return
+    const { item, command } = imageInsert
+    if (command || item.kind === 'text' && !item.text) {
+      pendingCaret.current = { id: item.id, offset: command?.[1] ?? 0 }
+      setEditing(item.id)
+    }
+  }
+
+  function insertImage(image: Block) {
+    if (!imageInsert || !editor.current) return
+    const { item, command, append } = imageInsert
+    if (append) update([...current.current, image])
+    else {
+      const live = current.current.find(candidate => candidate.id === item.id) ?? (item.id === draft.id ? draft : undefined)
+      if (live && command && live.text === item.text) insertBlocks(live, ...command, [image], 0)
+      else if (live?.kind === 'image' && image.kind === 'image') {
+        change(live.id, { asset: image.asset, text: image.text, imageOriginal: undefined, imageCrop: undefined })
+      } else if (live && (live.kind === 'image' || live.kind === 'text' && !live.text)) {
+        insertBlocks(live, 0, live.text.length, [image], 0)
+      } else if (live) replaceAndInsert(live, {}, image)
+      else update([...current.current, image])
+    }
+    pendingCaret.current = undefined
+    setEditing(undefined)
+    setImageInsert(undefined)
   }
 
   function move(from: string, target: string, side: BlockSide) {
@@ -1044,8 +1089,59 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
     return true
   }
 
+  function applyShortcut(item: Block, value: string, start: number, trigger: 'space' | 'enter') {
+    const [from, to] = item.kind === 'text' ? lineRange(value, start) : [0, value.length]
+    const shortcut = markdownShortcut(item.kind, value.slice(from, start), trigger, value.slice(start, to))
+    if (!shortcut) return false
+    if (from > 0 || to < value.length) {
+      const converted = { ...block(), ...shortcut }
+      if (shortcut.kind === 'bullet') {
+        converted.color = item.color
+        converted.colors = item.colors?.flatMap(range => range.to > start && range.from < to
+          ? [{ ...range, from: Math.max(0, range.from - start), to: Math.min(to, range.to) - start }] : [])
+      }
+      const next = shortcut.kind === 'divider' ? [converted, block()] : [converted]
+      const id = insertBlocks({ ...item, text: value }, from, to, next, next.length - 1)
+      if (id && shortcut.kind === 'bullet') pendingCaret.current = { id, offset: 0 }
+    } else if (shortcut.kind === 'divider') replaceAndInsert(item, shortcut, block())
+    else turnInto(item, shortcut)
+    return true
+  }
+
+  function moveAcrossBlocks(event: KeyboardEvent<HTMLDivElement>) {
+    const field = event.target
+    if (event.defaultPrevented || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ||
+        event.nativeEvent.isComposing || event.keyCode === 229 || composing.current ||
+        !(field instanceof HTMLDivElement) || !field.matches('.inline-block-input')) return
+    const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight'
+    const entry: CaretEntry = { forward }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (!blockFieldAtEdge(field, forward)) return
+    } else {
+      const x = leavingLine(field, forward)
+      if (x === undefined) return
+      goalX.current ??= x
+      entry.x = goalX.current
+    }
+    const target = adjacentBlock(event.currentTarget, field, forward)
+    if (!target) return
+    event.preventDefault()
+    setMenu(undefined)
+    const id = target.dataset.editorBlock
+    if (id) {
+      pendingCaret.current = { id, offset: 0, entry }
+      setEditing(id)
+    } else {
+      // Imported Markdown paragraphs own their local editor and focus state.
+      paragraphEntry.current = entry
+      target.focus({ preventScroll: true })
+      paragraphEntry.current = undefined
+    }
+  }
+
   function handleKey(event: KeyboardEvent<BlockField>, item: Block, index: number) {
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (!menu && event.key.startsWith('Arrow')) return
     const field = event.currentTarget
     const { start, end, value } = readBlockField(field)
     const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey
@@ -1065,20 +1161,11 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
         return
       }
     }
-    if (plainKey && start === end && (event.key === ' ' || event.key === 'Enter')) {
-      const [from, to] = item.kind === 'text' ? lineRange(value, start) : [0, value.length]
-      const endsLine = start === to
-      const shortcut = endsLine ? markdownShortcut(item.kind, value.slice(from, start), event.key === ' ' ? 'space' : 'enter') : undefined
-      if (shortcut) {
-        event.preventDefault()
-        if (from > 0 || to < value.length) {
-          const converted = { ...block(), ...shortcut }
-          const next = shortcut.kind === 'divider' ? [converted, block()] : [converted]
-          insertBlocks({ ...item, text: value }, from, to, next, next.length - 1)
-        } else if (shortcut.kind === 'divider') replaceAndInsert(item, shortcut, block())
-        else turnInto(item, shortcut)
-        return
-      }
+    const space = event.key === ' ' || event.key === '\u3000'
+    if (plainKey && start === end && (space || event.key === 'Enter') &&
+        applyShortcut(item, value, start, space ? 'space' : 'enter')) {
+      event.preventDefault()
+      return
     }
     if ((event.metaKey || event.ctrlKey) && ['b', 'i'].includes(event.key.toLowerCase())) {
       event.preventDefault()
@@ -1118,7 +1205,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       if (after === value.slice(end)) next.colors = item.colors?.flatMap(range => range.to > end
         ? [{ ...range, from: Math.max(0, range.from - end), to: range.to - end }] : [])
       replaceAndInsert(item, { text: before, colors: shiftTextColors(item.colors, item.text, before) }, next)
-    } else if (plainKey && event.key === 'Backspace' && blockFieldAtStart(field) && backspaceAtStart(item, index, value)) {
+    } else if (plainKey && event.key === 'Backspace' && blockFieldAtEdge(field, false) && backspaceAtStart(item, index, value)) {
       event.preventDefault()
     }
   }
@@ -1142,6 +1229,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       </button>{content}</div>
       case 'code': return <Suspense fallback={<pre className="code-block code-loading">{item.text || t('输入代码')}</pre>}>
         <CodeBlock source={item.text} language={item.extra} focus={selected} focusEnd={focusEnd} report={report}
+          display={{ codeHeight: item.codeHeight, codeWrap: item.codeWrap }} changeDisplay={patch => change(item.id, patch)}
           changeLanguage={extra => change(item.id, { extra })} changeSource={text => change(item.id, { text }, true)}
           finishFence={value => {
             if (!item.fence) return false
@@ -1222,6 +1310,15 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       }
       const changeText = (text: string, anchor: BlockField | null) => {
         const selection = anchor ? readBlockField(anchor) : undefined
+        // IMEs may commit the marker and space together, without a space keydown.
+        if (item.kind === 'text' && selection && selection.start === selection.end && selection.start >= 2 &&
+            /[-*+][ \u00a0\u3000]/.test(text.slice(selection.start - 2, selection.start))) {
+          const caret = selection.start - 1
+          const inserted = text.length - item.text.length
+          const tail = text.slice(selection.start)
+          if ((inserted === 1 || inserted === 2) && text.slice(0, selection.start - inserted) + tail === item.text &&
+              applyShortcut(item, text.slice(0, caret) + tail, caret, 'space')) return
+        }
         change(item.id, { text }, true)
         const [from, to] = selection && item.kind === 'text' ? lineRange(text, selection.start) : [0, text.length]
         const line = text.slice(from, to)
@@ -1246,6 +1343,7 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       const foldLabel = t(folded ? '展开标题内容' : '收起标题内容')
       const adjacent = visibleMenu?.mode === 'options' ? neighbours(item) : undefined
       return <div id={`block-${item.id}`} data-editor-block={item.id} data-kind={kind} data-block-color={item.color}
+        data-caret-target={editable && !table && item.kind !== 'markdown' ? '' : undefined}
         data-editor-entry={entry || undefined} data-editor-draft={item.id === draft.id || undefined}
         tabIndex={divider ? 0 : editable ? undefined : -1}
         role={divider ? 'group' : undefined} aria-label={divider ? t('分割线') : undefined}
@@ -1383,7 +1481,12 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       render={latestRow} t={t} />
   }
   return <div ref={editor} className="editor" data-single-grid={sheet && blocks.length === 1 || undefined}
-    data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onKeyDownCapture={rememberPasteMode} onPasteCapture={handleAttachmentPaste} onKeyDown={event => {
+    data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onPointerDownCapture={() => { goalX.current = undefined }}
+    onKeyDownCapture={event => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') goalX.current = undefined
+      rememberPasteMode(event)
+    }} onPasteCapture={handleAttachmentPaste} onKeyDown={event => {
+    if (event.key.startsWith('Arrow')) moveAcrossBlocks(event)
     if (event.key === 'Escape' && menu) {
       if (popover.current?.contains(event.target as Node)) menu.anchor?.focus({ preventScroll: true })
       setMenu(undefined)
@@ -1406,14 +1509,21 @@ export function Editor({ blocks, sections, folded, toggleFold, reveal, pages, as
       </div>}
     </div>}
     {inserting && <InsertBlockMenu items={choices} close={() => setInserting(false)} pick={kind => { setInserting(false); choose(block(), kind, true) }} />}
+    {imageInsert && <ImageInsertDialog close={closeImageInsert}
+      insertFile={async file => {
+        const asset = await addAttachment(file)
+        insertImage({ ...block('image', file.name), asset })
+      }}
+      insertLink={markdown => insertImage(block('text', markdown))} />}
     <input type="file" ref={attachment} className="visually-hidden" tabIndex={-1} onChange={async event => {
       const file = event.target.files?.[0]
-      const pending = pendingAsset.current
+      const pending = pendingFileId.current
+      pendingFileId.current = undefined
       event.target.value = ''
       if (!file || !pending) return
       try {
         const id = await addAttachment(file)
-        change(pending.id, { kind: pending.kind, asset: id, text: file.name, imageOriginal: undefined, imageCrop: undefined })
+        change(pending, { kind: 'file', asset: id, text: file.name, imageOriginal: undefined, imageCrop: undefined })
       } catch (error) { report(error instanceof Error ? error.message : t('无法保存附件')) }
     }} />
     {rows.map(row => row.group && row.columns.every(column => column.length)

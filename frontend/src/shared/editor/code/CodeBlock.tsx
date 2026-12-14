@@ -1,7 +1,7 @@
 import { useTranslation } from '../../i18n'
 import { BlockPopover } from '../blocks/BlockPopover'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Copy, Search } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Check, ChevronDown, Copy, Search, WrapText } from 'lucide-react'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands'
 import { HighlightStyle, LanguageDescription, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
@@ -10,6 +10,8 @@ import { Compartment, EditorState, StateEffect, StateField, Transaction, type Ra
 import { Decoration, EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { writeClipboardText } from '../../ui/clipboard'
+import type { CodeDisplay } from '../../data/model'
+import { CodeHeightHandle } from './CodeHeightHandle'
 import { codeLanguages, findCodeLanguage, highlightCode, type CodeLanguage } from './code-languages'
 
 function LanguagePicker({ language, change }: { language?: string; change: (value: string) => void }) {
@@ -120,9 +122,10 @@ const codeHighlight = syntaxHighlighting(HighlightStyle.define([
 ]))
 
 const codeTheme = EditorView.theme({
-  '&': { font: 'inherit', fontSize: '13px', color: 'inherit' },
+  '&': { font: 'inherit', fontSize: 'calc(13px * var(--document-text-scale, 1))', color: 'inherit' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { font: 'inherit', lineHeight: '1.65', maxHeight: '420px', overflow: 'auto' },
+  '.cm-scroller': { font: 'inherit', lineHeight: '1.65', height: 'var(--code-display-height, auto)',
+    maxHeight: 'var(--code-display-height, 420px)', overflow: 'auto' },
   '.cm-content': { padding: '6px 0', minHeight: '48px', caretColor: 'var(--ink)' },
   '.cm-line': { padding: '0 12px 0 10px' },
   '.cm-gutters': { background: 'transparent', color: 'var(--muted)', border: 'none', borderRight: '1px solid var(--line)' },
@@ -162,26 +165,38 @@ function tokenRanges(html: string) {
   return ranges
 }
 
-export function CodeBlock({ source, language, focus, focusEnd, changeSource, changeLanguage, finishFence, report }: {
+export function CodeBlock({ source, language, focus, focusEnd, changeSource, changeLanguage, finishFence, report, display, changeDisplay }: {
   source: string; language?: string; focus: boolean; focusEnd?: boolean
   changeSource: (value: string) => void; changeLanguage: (value: string) => void
   finishFence?: (value: string) => boolean; report: (message: string) => void
+  display?: CodeDisplay; changeDisplay?: (value: CodeDisplay) => void
 }) {
   const t = useTranslation()
   const mount = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const languageConfig = useRef(new Compartment())
   const localeConfig = useRef(new Compartment())
+  const wrapConfig = useRef(new Compartment())
   const current = useRef({ source, changeSource, finishFence })
   current.current = { source, changeSource, finishFence }
   const [copied, setCopied] = useState(false)
   const [fallback, setFallback] = useState<string>()
+  const [localDisplay, setLocalDisplay] = useState<CodeDisplay>({})
+  const [dragHeight, setDragHeight] = useState<number>()
   const copyTimer = useRef(0)
+  const { codeHeight, codeWrap } = display ?? localDisplay
+  const height = dragHeight ?? codeHeight
+
+  function updateDisplay(patch: CodeDisplay) {
+    if (changeDisplay) changeDisplay(patch)
+    else setLocalDisplay(previous => ({ ...previous, ...patch }))
+  }
 
   useLayoutEffect(() => {
     if (!mount.current) return
     const editor = new EditorView({ parent: mount.current, state: EditorState.create({ doc: current.current.source, extensions: [
       languageConfig.current.of([]), codeTheme, lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
+      wrapConfig.current.of([]),
       drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), codeHighlight, fallbackColors,
       EditorState.tabSize.of(4), indentUnit.of('  '), localeConfig.current.of([]),
       keymap.of([
@@ -201,6 +216,10 @@ export function CodeBlock({ source, language, focus, focusEnd, changeSource, cha
     view.current = editor
     return () => { view.current = null; editor.destroy(); window.clearTimeout(copyTimer.current) }
   }, [])
+
+  useLayoutEffect(() => {
+    view.current?.dispatch({ effects: wrapConfig.current.reconfigure(codeWrap ? EditorView.lineWrapping : []) })
+  }, [codeWrap])
 
   useLayoutEffect(() => {
     view.current?.dispatch({ effects: localeConfig.current.reconfigure([
@@ -250,18 +269,24 @@ export function CodeBlock({ source, language, focus, focusEnd, changeSource, cha
     return () => { active = false; window.clearTimeout(timeout) }
   }, [source, fallback])
 
-  return <div className="code-block">
+  return <div className="code-block" style={height === undefined ? undefined : { '--code-display-height': `${height}px` } as CSSProperties}>
     <div className="code-toolbar">
       <LanguagePicker language={language} change={changeLanguage} />
-      <button type="button" className="code-copy" aria-label={copied ? t('代码已复制') : t('复制代码')} disabled={!source}
-        onClick={() => void writeClipboardText(view.current?.state.doc.toString() ?? source).then(() => {
-          setCopied(true)
-          window.clearTimeout(copyTimer.current)
-          copyTimer.current = window.setTimeout(() => setCopied(false), 1700)
-        }, () => report(t('无法复制代码')))}>
-        {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? t('已复制') : t('复制')}
-      </button>
+      <div className="code-toolbar-actions">
+        <button type="button" className="code-wrap" aria-label={t('自动换行')} title={t('自动换行')} aria-pressed={!!codeWrap}
+          onClick={() => updateDisplay({ codeWrap: codeWrap ? undefined : true })}><WrapText size={15} aria-hidden="true" /></button>
+        <button type="button" className="code-copy" aria-label={copied ? t('代码已复制') : t('复制代码')} disabled={!source}
+          onClick={() => void writeClipboardText(view.current?.state.doc.toString() ?? source).then(() => {
+            setCopied(true)
+            window.clearTimeout(copyTimer.current)
+            copyTimer.current = window.setTimeout(() => setCopied(false), 1700)
+          }, () => report(t('无法复制代码')))}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? t('已复制') : t('复制')}
+        </button>
+      </div>
     </div>
     <div ref={mount} className="code-editor" />
+    <CodeHeightHandle height={height} measure={() => view.current?.scrollDOM.clientHeight ?? 0} preview={setDragHeight}
+      commit={value => { if (value !== codeHeight) updateDisplay({ codeHeight: value }) }} />
   </div>
 }
