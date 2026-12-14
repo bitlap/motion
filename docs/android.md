@@ -11,7 +11,7 @@ Motion 的 Android 客户端使用 Tauri、系统 WebView 和 Kotlin 插件。�
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-sdkmanager "platform-tools" "platforms;android-37" "platforms;android-36" "build-tools;36.0.0" "ndk;27.3.13750724"
+sdkmanager "platform-tools" "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.3.13750724"
 export NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
 rustup target add aarch64-linux-android
 npm ci
