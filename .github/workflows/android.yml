@@ -1,7 +1,13 @@
-name: Android debug APK
+name: Android APK
 
 on:
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      source_tag:
+        description: '已有版本标签（例如 v1.0.6）。留空构建调试包，填写时仅构建未签名的 Release 包。'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -13,9 +19,19 @@ jobs:
     env:
       NDK_VERSION: '27.3.13750724'
       CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
+      BUILD_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.source_tag }}
     steps:
+      - name: Validate build source
+        run: |
+          if [[ -n "$BUILD_TAG" ]]; then
+            [[ "$BUILD_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          else
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source_tag && format('refs/tags/{0}', inputs.source_tag) || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -30,19 +46,43 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add aarch64-linux-android
+      - name: Verify version and record source commit
+        if: env.BUILD_TAG != ''
+        run: |
+          test "v$(node -p "require('./package.json').version")" = "$BUILD_TAG"
+          git rev-parse HEAD
       - run: npm ci
       - run: npm run test:mobile
       - run: npm run android:init
-      - run: npm run android:build -- --ci --apk --debug --target aarch64
-      - name: Verify signature and native library
+      - name: Build ARM64 APK
         run: |
-          apk=$(find native/gen/android/app/build/outputs/apk -name '*.apk' -print -quit)
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          flags=()
+          if [[ -z "$BUILD_TAG" ]]; then flags+=(--debug); fi
+          npm run android:build -- --ci --apk "${flags[@]}" --target aarch64
+      - name: Check build type and native library
+        id: apk
+        run: |
+          mapfile -t files < <(find native/gen/android/app/build/outputs/apk -name '*.apk')
+          test "${#files[@]}" -eq 1
+          apk=${files[0]}
+          tools="$ANDROID_HOME/build-tools/36.0.0"
           unzip -Z1 "$apk" | grep -Fx 'lib/arm64-v8a/libmotion_lib.so'
-          cp "$apk" Motion-android-arm64-debug.apk
+          if [[ -z "$BUILD_TAG" ]]; then
+            "$tools/apksigner" verify "$apk"
+            artifact=Motion-android-arm64-debug
+          else
+            [[ "$apk" == */release/*-unsigned.apk ]]
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest.txt"
+            grep -F "package: name='org.bitlap.motion'" "$RUNNER_TEMP/manifest.txt"
+            grep -F "versionName='${BUILD_TAG#v}'" "$RUNNER_TEMP/manifest.txt"
+            if grep -q 'application-debuggable' "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
+            artifact=motion-android-arm64-unsigned
+          fi
+          cp "$apk" "$artifact.apk"
+          echo "name=$artifact" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Motion-android-arm64-debug
-          path: Motion-android-arm64-debug.apk
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.name }}.apk
           if-no-files-found: error
           retention-days: 7
