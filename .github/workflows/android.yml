@@ -25,8 +25,10 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
-          sdkmanager "platforms;android-37" "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
           rustup target add aarch64-linux-android
       - run: npm ci
       - run: npm run test:mobile
