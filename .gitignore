@@ -24,6 +24,17 @@ native/plugins/motion-mobile/ios/.tauri/
 native/plugins/motion-mobile/ios/Package.resolved
 dist-ios/
 
+# Android 生成工程、构建产物与本机签名文件
+dist-android/
+native/gen/android/
+native/gen/android-icons/
+native/plugins/motion-mobile/android/.gradle/
+native/plugins/motion-mobile/android/build/
+native/plugins/motion-mobile/android/.tauri/
+*.jks
+*.keystore
+local.properties
+
 # Cargo 为 Swift 插件复制的 Tauri API，不作为应用源代码维护
 native/plugins/motion-mobile/.tauri/
 /Motion-ios-simulator.zip

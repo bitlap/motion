@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type AnimationEvent, type RefObject } from 'react'
+import { useAndroidBack } from '../../platform/mobile/back'
 
 export type DialogMotion = 'sheet' | 'drawer' | 'dialog' | 'page'
 const exitDuration: Record<DialogMotion, number> = { sheet: 220, drawer: 220, dialog: 140, page: 140 }
@@ -6,6 +7,7 @@ const exitDuration: Record<DialogMotion, number> = { sheet: 220, drawer: 220, di
 // 模态层在退场结束前保持打开，统一清理回调、焦点约束及快速取消入场。
 export function useDialogMotion(element: RefObject<HTMLDialogElement | null>, kind: DialogMotion,
   close: () => void, { blocked = false, enabled = true }: { blocked?: boolean; enabled?: boolean } = {}) {
+  useAndroidBack(element, enabled)
   const [closing, setClosing] = useState(false)
   const pending = useRef(false)
   const completed = useRef(false)

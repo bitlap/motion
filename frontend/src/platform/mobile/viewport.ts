@@ -1,12 +1,13 @@
-import { invoke } from '@tauri-apps/api/core'
-import { isIOS } from '../runtime'
+import { addPluginListener, invoke } from '@tauri-apps/api/core'
+import { isAndroid, isIOS, isMobile } from '../runtime'
 
 export function installMobileViewport() {
-  if (!isIOS || !window.visualViewport) return
+  if (!isMobile || !window.visualViewport) return
   const viewport = window.visualViewport
   let requestingInsets = false
   let frame = 0
   let safeBottom: number | undefined
+  let androidKeyboard = false
 
   // 键盘会同时缩小和移动可视视口，不能只更新高度而让应用留在旧位置。
   const update = () => {
@@ -14,7 +15,7 @@ export function installMobileViewport() {
     // 双指缩放不等同于键盘，避免缩放时重新布局或移动编辑光标。
     if (Math.abs(viewport.scale - 1) > 0.01) return
     const root = document.documentElement
-    const keyboard = window.innerHeight - viewport.height > 150
+    const keyboard = androidKeyboard || window.innerHeight - viewport.height > 150
     root.style.setProperty('--motion-viewport-height', `${viewport.height}px`)
     // 原生外层固定在原点后，顶层 dialog 也需显式锚定可视视口底部。
     root.style.setProperty('--motion-modal-bottom', `${Math.max(0, window.innerHeight - viewport.height)}px`)
@@ -44,8 +45,18 @@ export function installMobileViewport() {
   }
   viewport.addEventListener('resize', schedule)
   viewport.addEventListener('scroll', schedule)
-  window.addEventListener('resize', loadInsets)
-  loadInsets()
+  // Android 的系统栏和键盘由原生容器避让，不再向 WebView 重复添加安全边距。
+  if (isIOS) {
+    window.addEventListener('resize', loadInsets)
+    loadInsets()
+  }
+  if (isAndroid) {
+    // 原生容器会直接缩小 WebView，这时 innerHeight 和 visualViewport 同时改变。
+    void addPluginListener<{ visible: boolean }>('motion-mobile', 'keyboard', event => {
+      androidKeyboard = event.visible
+      schedule()
+    }).catch(error => console.warn('Motion keyboard state unavailable', error))
+  }
   update()
 }
 

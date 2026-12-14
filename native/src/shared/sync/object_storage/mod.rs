@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 use tauri::{
-    ipc::{InvokeBody, Request, Response as IpcResponse},
+    ipc::{Request, Response as IpcResponse},
     State,
 };
 use transport::{collect, send, StorageRequestError};
@@ -363,16 +363,14 @@ pub async fn storage_sync_put(
     let key = percent_decode_str(header)
         .decode_utf8()
         .map_err(|_| "云同步参数无效")?;
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("云同步数据无效".into());
-    };
+    let bytes = crate::shared::binary_body(request.body())?;
     let head = head_key(&key);
     let expected = blob_hash(&key);
     if (expected.is_none() && !head) || bytes.len() > if head { 128 * 1024 } else { LIMIT } {
         return Err("同步对象无效或超过大小限制".into());
     }
     // 上传前核对内容摘要，避免向同一个内容寻址键写入不匹配的数据；设备记录另行允许更新。
-    if expected.is_some_and(|id| id != hex(&Sha256::digest(bytes))) {
+    if expected.is_some_and(|id| id != hex(&Sha256::digest(&bytes))) {
         return Err("同步数据校验失败".into());
     }
     let profile = state.profile(target)?;
@@ -388,7 +386,7 @@ pub async fn storage_sync_put(
         Method::PUT,
         Some(&remote),
         BTreeMap::new(),
-        Some((mime, bytes.clone())),
+        Some((mime, bytes.into_owned())),
     )
     .await?;
     Ok(())

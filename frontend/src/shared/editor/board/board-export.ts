@@ -1,5 +1,5 @@
-import { isIOS } from '../../../platform/runtime'
-import { shareFile } from '../../../platform/ios/bridge'
+import { isMobile } from '../../../platform/runtime'
+import { shareFile } from '../../../platform/mobile/bridge'
 import { save } from '@tauri-apps/plugin-dialog'
 import { download } from '../../data/archive/archive'
 import type { BoardShape } from '../../data/board'
@@ -101,7 +101,7 @@ export async function saveBoardOriginal(id: string, assets: BoardAssets) {
 }
 
 async function saveImageFile(render: () => Promise<Blob>, filename: string, extension: string, title: string) {
-  if (isIOS) { await shareFile(await render(), filename); return }
+  if (isMobile) { await shareFile(await render(), filename); return }
   if (!isDesktop) { download(await render(), filename); return }
   const path = await save({ title, defaultPath: filename, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] })
   if (path) await writeExport(path, await render())

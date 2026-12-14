@@ -1,4 +1,4 @@
-import { isMacAppStore, supportsUpdater } from '../../../platform/runtime'
+import { isAndroid, isMacAppStore, supportsUpdater } from '../../../platform/runtime'
 import { HelpGuide } from '../../ui/HelpGuide'
 import { AppInformation } from '../../ui/AppInformation'
 import { languages, setLocale, useLanguagePreference, useTranslation, type LanguagePreference } from '../../i18n'
@@ -115,7 +115,9 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
           <SettingRow label={t('应用数据')} description={t('资料保存在应用沙盒中，可通过备份导出和迁移。')}>
             <button type="button" className="soft-button" onClick={showArchive}>{t('导入与导出')}</button>
           </SettingRow>
-          <SettingRow label={t('软件更新')} description={t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>
+          <SettingRow label={t('软件更新')} description={isAndroid
+            ? t('开发预览版需手动安装新版 APK。更新前请备份资料。')
+            : t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>
         </>}
         {storage && !isMobile && <>
           <SettingRow label={t('数据目录')} description={<span className="settings-value" title={storage.dataDirectory} dir="auto">

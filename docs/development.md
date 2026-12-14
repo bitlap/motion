@@ -11,7 +11,7 @@ npm ci
 npm run desktop -- dev
 ```
 
-Web 预览使用 `npm run dev`，访问终端输出的本地地址（默认 `http://127.0.0.1:1420`）。Web 资料保存在当前浏览器。iOS 的模拟器与真机构建见 [iOS 指南](ios.md)。
+Web 预览使用 `npm run dev`，访问终端输出的本地地址（默认 `http://127.0.0.1:1420`）。Web 资料保存在当前浏览器。iOS 的模拟器与真机构建见 [iOS 指南](ios.md)。Android 真机调试与 APK 构建见 [Android 指南](android.md)。
 
 ## 构建与检查
 
@@ -41,19 +41,19 @@ macOS 调试应用可用 `npm run desktop -- build --debug --bundles app` 构建
 | [`frontend/src/shared/sync`](../frontend/src/shared/sync/) | 云存储配置、同步和冲突处理 |
 | [`frontend/src/shared/i18n`](../frontend/src/shared/i18n/) | 界面语言资源与语言切换 |
 | [`frontend/src/shared/ui`](../frontend/src/shared/ui/) | 通用组件、主题和样式 |
-| [`frontend/src/platform`](../frontend/src/platform/) | 构建目标、能力判断和外链适配；`desktop/` 管理更新、关于窗口和 macOS 标题栏，`ios/` 管理原生桥接、安全区域及系统样式 |
-| [`native/src/shared`](../native/src/shared/) | 桌面与 iOS 共用的本机存储、工作区事务和云同步后端 |
+| [`frontend/src/platform`](../frontend/src/platform/) | 构建目标、能力判断和外链适配；`desktop/` 管理更新、关于窗口和 macOS 标题栏，`mobile/` 管理原生桥接、安全区域及系统样式 |
+| [`native/src/shared`](../native/src/shared/) | 桌面与移动端共用的本机存储、工作区事务和云同步后端 |
 | [`native/src/platform`](../native/src/platform/) | 按目标编译的桌面更新、macOS 集成、Apple iCloud 适配和 iOS 启动入口 |
 | [`native/ios`](../native/ios/) | iOS Swift / C++ 入口、工程规格、资源、权限及原生 UI 检查 |
-| [`native/plugins/motion-mobile`](../native/plugins/motion-mobile/) | iOS 分享、打印、生命周期与 iCloud 元数据桥接 |
+| [`native/plugins/motion-mobile`](../native/plugins/motion-mobile/) | Android 系统文件选择器、iOS 分享、移动端打印与生命周期、iCloud 元数据桥接 |
 
 Rust 后端以 `main.rs → lib.rs → app.rs` 启动，`app.rs` 集中注册状态、插件和 IPC 命令。`shared/storage/` 管理本地资料库与工作区事务，`shared/sync/` 管理云同步、共用对象校验及服务商协议，`platform/` 隔离平台专属功能。COS / S3 的配置、网络传输和命令分别位于 `shared/sync/object_storage/` 的独立模块；新增服务商应复用 `shared/sync/keys.rs`，避免依赖其他服务商的实现。内部模块保持私有，仅公开启动入口和必要的 crate 内接口。
 
 共享业务放在 `frontend/src/shared/` 和 Rust `shared/` 中，平台系统调用放在 `frontend/src/platform/`、Rust `platform/` 或原生插件中。共享界面按能力调用适配器，不复制一套移动编辑器。各平台复用相同的数据格式；平台发布流程不改变同步协议。
 
-桌面设置、macOS 独立关于窗口与 iOS 关于页统一复用 `AppInformation`，包括平台对应版本、bitlap 维护者信息、GPL 许可、第三方声明、隐私与帮助。`HelpGuide` 提供同一份中英文离线帮助，设置页和关于窗口共用。行为变化时同时核对帮助、`docs/usage.md` 和 `docs/sync.md`；不要把仅本机保存、交给 iCloud、完整同步或物理清理混为一个状态；普通跨空间移动不能记为永久删除。平台容器只处理窗口或页面布局；外链统一通过 `platform/links.ts` 调用系统浏览器。
+桌面设置、macOS 独立关于窗口与移动端关于页统一复用 `AppInformation`，包括平台对应版本、bitlap 维护者信息、GPL 许可、第三方声明、隐私与帮助。`HelpGuide` 提供同一份中英文离线帮助，设置页和关于窗口共用。行为变化时同时核对帮助、`docs/usage.md` 和 `docs/sync.md`；不要把仅本机保存、交给 iCloud、完整同步或物理清理混为一个状态；普通跨空间移动不能记为永久删除。平台容器只处理窗口或页面布局；外链统一通过 `platform/links.ts` 调用系统浏览器。
 
-`scripts/desktop.mjs` 通过 Tauri 的 `TAURI_APP_PATH` 指定原生工程，通过 `TAURI_FRONTEND_PATH` 指定运行 npm 构建命令的仓库根目录。请使用 `npm run desktop -- …`，避免依赖默认目录发现。Vite 根据模式分别输出根目录的 `dist/`、`dist-ios/` 和商店渠道的 `dist-macos-store/`。移动端脚本、CI 和发布脚本同样使用 `native/`，生成工程不手工维护。
+`scripts/desktop.mjs` 通过 Tauri 的 `TAURI_APP_PATH` 指定原生工程，通过 `TAURI_FRONTEND_PATH` 指定运行 npm 构建命令的仓库根目录。请使用 `npm run desktop -- …`，避免依赖默认目录发现。Vite 根据模式分别输出根目录的 `dist/`、`dist-ios/`、`dist-android/` 和商店渠道的 `dist-macos-store/`。移动端脚本、CI 和发布脚本同样使用 `native/`，生成工程不手工维护。
 
 新增界面语言时，在 `frontend/src/shared/i18n/locales` 添加翻译文件，并在 `frontend/src/shared/i18n/locale.ts` 注册。语言状态与解析不依赖 React，组件通过 `index.ts` 订阅；系统语言变化和同源窗口的语言变更会更新界面。仅保留 `starter` 标记的初始示例随语言切换，首次用户编辑后移除标记，不再重写内容。使用 `npm run test:i18n` 验证默认语言、持久选择及跨语言资料库行为。
 

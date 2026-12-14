@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { blobBuffer } from '../data/storage'
+import { invokeBinary } from '../../platform/binary'
 import type { SyncStore } from './sync-spaces'
 
 export type StorageProvider = 'cos' | 's3' | 'icloud'
@@ -122,7 +123,7 @@ export function storageSyncStore(config: StorageConfig): SyncStore {
       }
     },
     put(key, bytes) {
-      return invoke<void>('storage_sync_put', blobBuffer(bytes), { headers: { 'x-motion-target': target, 'x-motion-key': encodeURIComponent(key) } })
+      return invokeBinary('storage_sync_put', bytes, { 'x-motion-target': target, 'x-motion-key': encodeURIComponent(key) })
     },
     hasAsset(key) {
       return invoke<boolean>('storage_sync_has_asset', { target, key })

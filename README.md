@@ -4,7 +4,7 @@
 <p align="center"><a href="./README.en.md">English</a> · <a href="https://github.com/bitlap/motion/releases/latest">下载</a> · <a href="./docs/README.md">文档</a></p>
 <p align="center">
   <a href="https://github.com/bitlap/motion/releases/latest"><img src="https://img.shields.io/github/v/release/bitlap/motion?style=flat" alt="最新发布版本"></a>
-  <a href="#下载"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS-64748b?style=flat" alt="支持平台：macOS、Windows、iOS"></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS%20%7C%20Android-64748b?style=flat" alt="支持平台：macOS、Windows、iOS、Android（开发中）"></a>
   <a href="https://github.com/bitlap/motion/actions/workflows/ci.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ci.yml/badge.svg?branch=master" alt="持续集成"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
@@ -19,8 +19,9 @@ Motion 将文档、普通表格、多维表格和画板放在同一个工作空�
 | macOS · Intel | [最新发布](https://github.com/bitlap/motion/releases/latest) — `macos-x64.dmg` |
 | Windows · x64 | [最新发布](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
 | iPhone / iPad · iOS 16.4+ | [从源码构建](./docs/ios.md)，TestFlight 仅限受邀成员，暂无公开安装入口 |
+| Android · ARM64（开发预览） | [从源码构建](./docs/android.md)或查看 [Actions 调试包](https://github.com/bitlap/motion/actions/workflows/android.yml)，尚无正式签名包 |
 
-所有平台共用版本号和一个 GitHub Release，安装包按平台区分；iOS 使用 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[发布说明](./docs/releases.md)。
+macOS 和 Windows 安装包在同一个 GitHub Release 提供，iOS 通过 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[版本记录](./docs/README.md)。
 
 macOS 原生 TestFlight 自 1.0.4 起随版本标签构建并上传；安装需等待 Apple 处理及测试组分发，见[商店渠道说明](./docs/macos-testflight.md)。
 
@@ -34,7 +35,7 @@ macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 
 - 多维表格支持表格、看板与日历视图，也可嵌入正文直接编辑。
 - 画板：图形、便签、图片、手绘和连线。
 - 项目空间、页面树、标签页、搜索与页面历史。
-- Notion 和飞书导入、Markdown / PDF 导出、ZIP 备份。
+- 从 Notion 或飞书导入。已有 Notion 页面可[预览增量修复](./docs/usage.md#修复已导入的-notion-页面)，保留在 Motion 中的后续编辑。支持 Markdown / PDF 导出和 ZIP 备份。
 - 可选云同步：已签名 macOS / iOS 应用支持 iCloud，原生应用支持 COS / S3。
 - 简体中文与英文界面，默认跟随系统语言；支持浅色与深色主题。
 
@@ -69,9 +70,9 @@ npm ci
 npm run desktop -- dev
 ```
 
-保存 React 或 CSS 文件后，开发窗口会热更新。修改 Rust 后，Tauri 会重新编译并重启开发窗口。普通桌面调试构建可设置 `MOTION_DEV_PROFILE_DIR`，使用独立的设置和资料目录；iOS 和 macOS 商店构建仍使用系统管理的沙盒。
+保存 React 或 CSS 文件后，开发窗口会热更新。修改 Rust 后，Tauri 会重新编译并重启开发窗口。普通桌面调试构建可设置 `MOTION_DEV_PROFILE_DIR`，使用独立的设置和资料目录；Android、iOS 和 macOS 商店构建仍使用系统管理的沙盒。
 
-浏览器预览使用 `npm run dev`。iPhone 与 iPad 的构建步骤见 [iOS 指南](./docs/ios.md)。
+浏览器预览使用 `npm run dev`。移动端构建见 [iOS 指南](./docs/ios.md)和 [Android 指南](./docs/android.md)。
 
 ## 参与贡献
 

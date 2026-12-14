@@ -1,5 +1,6 @@
 import { pinchViewport } from './touch-viewport'
 import { isIOS } from '../../../platform/runtime'
+import { useAndroidBack } from '../../../platform/mobile/back'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
 import { ArrowUpRight, Circle, Diamond, Ellipsis, Hand, ImagePlus, Maximize, Minus, MousePointer2, Pencil, Plus, Redo2, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
 import { boardColors, boardFence, isBoardBox, isBoardSide, parseBoard, type Board, type BoardArrow, type BoardBounds, type BoardBox, type BoardBoxKind, type BoardColor, type BoardEndpoint, type BoardPoint, type BoardShape } from '../../data/board'
@@ -147,6 +148,7 @@ export default function BoardEditor({ board, change, close, assets, images, addI
 }) {
   const t = useTranslation()
   const dialog = useRef<HTMLDialogElement>(null)
+  useAndroidBack(dialog)
   const canvas = useRef<SVGSVGElement>(null)
   const labelInput = useRef<HTMLTextAreaElement>(null)
   const imageInput = useRef<HTMLInputElement>(null)

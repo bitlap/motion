@@ -1,4 +1,5 @@
-import { installMobileViewport } from './platform/ios/viewport'
+import { installMobileViewport } from './platform/mobile/viewport'
+import { isAndroid } from './platform/runtime'
 import { invoke } from '@tauri-apps/api/core'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
@@ -7,11 +8,11 @@ import { applyLanguage, getLocale, subscribeLanguage } from './shared/i18n'
 import { About } from './platform/desktop/About'
 import { applyTheme, loadPreferences } from './shared/ui/preferences'
 import { isDesktop, isNative, isMobile } from './shared/data/storage'
-import './platform/ios/styles.css'
+import './platform/mobile/styles.css'
 import './shared/ui/styles.css'
 import './shared/ui/theme.css'
 
-document.documentElement.dataset.platform = isMobile ? 'ios' : isDesktop ? 'desktop' : 'web'
+document.documentElement.dataset.platform = isAndroid ? 'android' : isMobile ? 'ios' : isDesktop ? 'desktop' : 'web'
 installMobileViewport()
 applyTheme(loadPreferences().theme)
 const isAbout = isDesktop && getCurrentWebviewWindow().label === 'motion-about'

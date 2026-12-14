@@ -46,12 +46,17 @@ self.addEventListener('fetch', event => {
 export default defineConfig(({ mode }) => ({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react(), offlineWorkspace()],
-  define: { 'import.meta.env.VITE_MOTION_DISTRIBUTION': JSON.stringify(mode === 'macos-store' ? 'app-store' : 'direct'), 'import.meta.env.VITE_MOTION_VERSION': JSON.stringify(mode === 'ios' ? iosConfig.version : desktopConfig.version), 'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify(mode === 'ios' ? 'ios' : mode === 'macos-store' ? 'macos' : process.env.TAURI_ENV_PLATFORM ?? '') },
+  define: {
+    'import.meta.env.VITE_MOTION_DISTRIBUTION': JSON.stringify(mode === 'macos-store' ? 'app-store' : 'direct'),
+    'import.meta.env.VITE_MOTION_VERSION': JSON.stringify(mode === 'ios' ? iosConfig.version : desktopConfig.version),
+    'import.meta.env.VITE_MOTION_PLATFORM': JSON.stringify(['ios', 'android'].includes(mode) ? mode : mode === 'macos-store' ? 'macos' : process.env.TAURI_ENV_PLATFORM ?? ''),
+  },
   base: './',
   build: {
-    outDir: fileURLToPath(new URL(mode === 'ios' ? '../dist-ios' : mode === 'macos-store' ? '../dist-macos-store' : '../dist', import.meta.url)),
+    outDir: fileURLToPath(new URL(['ios', 'android', 'macos-store'].includes(mode) ? `../dist-${mode}` : '../dist', import.meta.url)),
     emptyOutDir: true,
     ...(mode === 'ios' ? { target: 'safari16.4', cssTarget: 'safari16.4' } : {}),
+    ...(mode === 'android' ? { target: 'chrome111', cssTarget: 'chrome111' } : {}),
   },
   clearScreen: false,
   server: { host: process.env.TAURI_DEV_HOST || '127.0.0.1', strictPort: true, port: 1420, watch: { ignored: ['**/native/**'] } },

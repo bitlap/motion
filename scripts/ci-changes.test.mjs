@@ -26,7 +26,7 @@ test('平台专属修改仍检查共享前端，混合修改覆盖双方', () =>
 
 
 test('纯前端和发布工作流调整不启动原生编译', () => {
-  for (const path of ['frontend/src/shared/ui/styles.css', 'frontend/src/platform/ios/App.tsx',
+  for (const path of ['frontend/src/shared/ui/styles.css', 'frontend/src/platform/mobile/viewport.ts',
     'frontend/src/platform/desktop/SoftwareUpdate.tsx', 'frontend/vite.config.ts',
     '.github/workflows/desktop.yml', '.github/workflows/ios-testflight.yml',
     '.github/workflows/macos-testflight.yml', '.github/workflows/release-validation.yml']) {

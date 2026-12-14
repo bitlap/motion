@@ -1,6 +1,6 @@
 import { isDesktop, isMobile } from './runtime'
 import { watchDesktopLifecycle } from './desktop/lifecycle'
-import { finishBackgroundSave, listenLifecycle } from './ios/bridge'
+import { finishBackgroundSave, listenLifecycle } from './mobile/bridge'
 
 export type WorkspaceLifecycle = {
   hasUnsavedChanges: () => boolean

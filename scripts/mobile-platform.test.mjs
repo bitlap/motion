@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
 
 async function platform(target, native, navigatorPlatform, distribution = 'direct') {
   const result = await build({
@@ -25,6 +26,64 @@ test('iPhone 和使用 Mac 标识的 iPad 均按 iOS 能力处理，不启用桌
   }
 })
 
+test('Android 原生使用移动端布局和系统文件选择器，不开启 iCloud 或桌面更新', async () => {
+  const runtime = await platform('android', true, 'Linux armv8l')
+  assert.equal(runtime.isAndroid, true)
+  assert.equal(runtime.isMobile, true)
+  assert.equal(runtime.isIOS, false)
+  assert.equal(runtime.isDesktop, false)
+  assert.equal(runtime.supportsICloud, false)
+  assert.equal(runtime.supportsUpdater, false)
+  const acl = JSON.parse(await readFile('native/capabilities/android.json', 'utf8'))
+  const config = JSON.parse(await readFile('native/tauri.android.conf.json', 'utf8'))
+  assert.deepEqual(acl.platforms, ['android'])
+  assert.deepEqual(acl.windows, ['main'])
+  assert.equal(config.app.windows[0].useHttpsScheme, true)
+  assert.equal(config.build.frontendDist, '../dist-android')
+  assert.ok(acl.permissions.every(item => item === 'core:default' || item.startsWith('motion-mobile:allow-')))
+  for (const command of ['share-file', 'print-document', 'open-url', 'finish-save', 'set-theme', 'register-listener', 'remove-listener']) {
+    assert.ok(acl.permissions.includes('motion-mobile:allow-' + command))
+  }
+})
+
+test('Android 附件分块不交错，失败后可继续传输空文件和二进制数据', async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      contents: "export { invokeBinary } from './binary'; export { calls } from '@tauri-apps/api/core'",
+      resolveDir: 'frontend/src/platform',
+    },
+    bundle: true, write: false, format: 'esm', platform: 'node',
+    define: { 'import.meta.env.VITE_MOTION_PLATFORM': '"android"' },
+    plugins: [{ name: 'ipc', setup(build) {
+      build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, () => ({ path: 'core', namespace: 'fixture' }))
+      build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
+        export const isTauri = () => true, calls = []
+        export async function invoke(cmd, data, options) {
+          calls.push([cmd, data, options])
+          if (calls.length === 1) throw new Error('interrupted')
+          return { shared: true }
+        }` }))
+    } }],
+  })
+  const { invokeBinary, calls } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'))
+  const bytes = Uint8Array.from({ length: 192 * 1024 + 5 }, (_, i) => i % 256)
+  await assert.rejects(invokeBinary('write_asset', bytes, {}), /interrupted/)
+  const headers = { 'x-motion-key': 'test' }
+  const [, result] = await Promise.all([
+    invokeBinary('storage_sync_put', bytes, headers),
+    invokeBinary('plugin:motion-mobile|share_file', new Uint8Array(), {}),
+  ])
+  assert.equal(result.shared, true)
+  const chunks = calls.slice(1, 3).map(([, data]) => data)
+  assert.deepEqual(chunks.map(chunk => chunk.offset), [0, 192 * 1024])
+  assert.ok(chunks.every(chunk => chunk.id === calls[3][1].transfer))
+  assert.deepEqual(Buffer.concat(chunks.map(chunk => Buffer.from(chunk.data, 'base64'))), Buffer.from(bytes))
+  assert.deepEqual(calls[3], ['storage_sync_put', { transfer: chunks[0].id, length: bytes.length }, { headers }])
+  assert.equal(calls[4][1].data, '')
+  assert.notEqual(calls[4][1].id, chunks[0].id)
+  assert.equal(calls[5][1].length, 0)
+})
+
 test('Windows 原生环境保持桌面功能，不启用 iCloud', async () => {
   const runtime = await platform('windows', true, 'Win32')
   assert.equal(runtime.isDesktop, true)
@@ -33,9 +92,10 @@ test('Windows 原生环境保持桌面功能，不启用 iCloud', async () => {
 })
 
 test('浏览器即使使用 Mac 或 iPhone 标识，也不启用原生能力', async () => {
-  for (const target of ['ios', 'macos', '']) {
+  for (const target of ['ios', 'android', 'macos', '']) {
     const runtime = await platform(target, false, 'MacIntel')
     assert.equal(runtime.isNative, false)
+    assert.equal(runtime.isMobile, false)
     assert.equal(runtime.isIOS, false)
     assert.equal(runtime.isDesktop, false)
     assert.equal(runtime.supportsICloud, false)
@@ -43,7 +103,6 @@ test('浏览器即使使用 Mac 或 iPhone 标识，也不启用原生能力', a
 })
 
 test('iOS 工程只申请移动能力，保留独立的桌面权限', async () => {
-  const { readFile } = await import('node:fs/promises')
   const desktop = JSON.parse(await readFile('native/capabilities/default.json', 'utf8'))
   const mobile = JSON.parse(await readFile('native/capabilities/ios.json', 'utf8'))
   assert.ok(!desktop.platforms.includes('iOS'))

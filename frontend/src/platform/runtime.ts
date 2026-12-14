@@ -4,7 +4,8 @@ import { isTauri } from '@tauri-apps/api/core'
 const target = import.meta.env.VITE_MOTION_PLATFORM as string | undefined
 export const isNative = isTauri()
 export const isIOS = isNative && target === 'ios'
-export const isMobile = isIOS || (isNative && target === 'android')
+export const isAndroid = isNative && target === 'android'
+export const isMobile = isIOS || isAndroid
 export const isDesktop = isNative && !isMobile
 export const supportsICloud = isIOS || (isDesktop && /mac/i.test(navigator.platform))
 // 分发渠道由专用构建配置注入，商店版禁止下载并替换自身。

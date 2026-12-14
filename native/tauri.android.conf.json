@@ -1,0 +1,28 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Motion",
+        "width": 390,
+        "height": 844,
+        "minWidth": 0,
+        "minHeight": 0,
+        "useHttpsScheme": true,
+        "devtools": false,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost https://ipc.localhost; img-src 'self' blob: data: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'"
+    }
+  },
+  "bundle": {
+    "android": { "minSdkVersion": 24 }
+  },
+  "build": {
+    "frontendDist": "../dist-android",
+    "beforeDevCommand": "npm run dev:android",
+    "beforeBuildCommand": "npm run build:android"
+  }
+}

@@ -1,0 +1,55 @@
+/* 移动端的状态栏、安全区域与软键盘使用同一可视高度，避免编辑区被遮挡。 */
+:root:is([data-platform="ios"], [data-platform="android"]) { --titlebar-height: 48px; --topbar-height: 52px; }
+:root:is([data-platform="ios"], [data-platform="android"]) body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+:root:is([data-platform="ios"], [data-platform="android"]), :root:is([data-platform="ios"], [data-platform="android"]) body { height: 100%; overflow: hidden; }
+/* 外层视口固定，正文、目录和设置各自在内部滚动，避免拖动整张页面。 */
+:root:is([data-platform="ios"], [data-platform="android"]) #root { position: fixed; inset: var(--motion-viewport-top, 0px) 0 auto; height: var(--motion-viewport-height, 100dvh); overflow: hidden; padding: var(--motion-safe-top, env(safe-area-inset-top)) var(--motion-safe-right, env(safe-area-inset-right)) var(--motion-safe-bottom, env(safe-area-inset-bottom)) var(--motion-safe-left, env(safe-area-inset-left)); }
+/* 根容器统一承担可视高度和安全区域，工作区只填满剩余空间。 */
+:root:is([data-platform="ios"], [data-platform="android"]) .workspace { height: 100%; }
+/* 原生横屏和平板 同样只让正文纵向滚动，横向内容留在局部容器中。 */
+:root:is([data-platform="ios"], [data-platform="android"]) :is(.workspace-body, .settings-content, .navigation, .modal-content) { overflow-x: hidden; overscroll-behavior: contain; }
+:root:is([data-platform="ios"], [data-platform="android"]) :is(input, textarea, select):not(.document-title) { font-size: 16px; }
+/* 富文本和 CodeMirror 同样会触发聚焦放大；保持至少 16px，标题字号继续继承。 */
+:root:is([data-platform="ios"], [data-platform="android"]) [contenteditable="true"] { font-size: max(16px, 1em); }
+:root:is([data-platform="ios"], [data-platform="android"]) .cm-editor { font-size: max(16px, calc(16px * var(--document-text-scale, 1))); }
+/* 横屏键盘留给表单的高度很少，标题需进一步收紧，关闭入口仍保持完整。 */
+:root:is([data-platform="ios"], [data-platform="android"])[data-keyboard="open"] .modal-heading h2 { -webkit-line-clamp: 2; }
+:root:is([data-platform="ios"], [data-platform="android"]) .icon-button { min-width: 44px; min-height: 44px; }
+:root:is([data-platform="ios"], [data-platform="android"]) .cloud-sync-status { min-height: 44px; }
+:root:is([data-platform="ios"], [data-platform="android"]) .block-handles { opacity: 1; }
+/* 平板和横屏也会使用锚定菜单，触控尺寸不能仅依赖手机断点。 */
+:root:is([data-platform="ios"], [data-platform="android"]) :is(.popover, .board-menu-list, .space-switcher-panel) button { min-height: 44px; }
+:root:is([data-platform="ios"], [data-platform="android"]) :is(.top-actions, .history-buttons) { gap: 0; }
+:root:is([data-platform="ios"], [data-platform="android"]) .topbar { overflow: visible; }
+:root:is([data-platform="ios"], [data-platform="android"]) .page-menu.popover { max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom)) - var(--titlebar-height) - var(--topbar-height) - 20px); }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-dialog { width: 100%; max-width: none; height: var(--motion-viewport-height, 100dvh); max-height: none; margin: 0; border-radius: 0; border: none; }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-dialog > .modal-content { display: flex; flex-direction: column; padding: var(--motion-safe-top, env(safe-area-inset-top)) var(--motion-safe-right, env(safe-area-inset-right)) var(--motion-safe-bottom, env(safe-area-inset-bottom)) var(--motion-safe-left, env(safe-area-inset-left)); }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-dialog .modal-heading { position: static; flex: none; padding: 8px 16px; pointer-events: auto; }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-nav { display: flex; flex-wrap: wrap; flex: none; gap: 4px; padding: 8px 12px; overflow-x: hidden; border: none; border-bottom: 1px solid var(--line); }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-nav button { min-height: 44px; width: auto; min-width: 0; flex: 1 1 90px; justify-content: center; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-nav-parent span { flex: 0 1 auto; }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-content { min-height: 0; flex: 1; padding: 20px; }
+:root:is([data-platform="ios"], [data-platform="android"]) .settings-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+:root:is([data-platform="ios"], [data-platform="android"]) :is(.settings-row input:not([type="checkbox"]), .settings-row select) { width: 100%; min-height: 44px; }
+:root:is([data-platform="ios"], [data-platform="android"]) .modal:not(.settings-dialog):not(.board-dialog):not(.content-sheet):not([data-presentation="page"]) { max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom)) - var(--modal-top-gap, 0px) - 24px); }
+@media (max-width: 640px) {
+  :root:is([data-platform="ios"], [data-platform="android"]) .sidebar { top: calc(var(--motion-safe-top, env(safe-area-inset-top)) + var(--titlebar-height)); bottom: var(--motion-safe-bottom, env(safe-area-inset-bottom)); }
+  :root:is([data-platform="ios"], [data-platform="android"]) .work-area:not(.data-workspace) { padding: 0 18px 32px 34px; }
+  :root:is([data-platform="ios"], [data-platform="android"]) .nav-page { min-height: 44px; }
+  :root:is([data-platform="ios"], [data-platform="android"]) .modal.board-dialog { width: 100%; height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top)) - var(--motion-safe-bottom, env(safe-area-inset-bottom))); border-radius: 0; }
+}
+
+/* 平板的整页面板也受键盘可视高度约束，不能沿用桌面的 dvh 和顶部留白。 */
+:root:is([data-platform="ios"], [data-platform="android"]) .modal[data-presentation="page"]:not(.board-dialog) {
+  position: fixed; inset: 0; width: 100%; max-width: none;
+  height: var(--motion-viewport-height, 100dvh); max-height: none;
+  margin: 0; border: 0; border-radius: 0;
+  padding-top: var(--motion-safe-top, env(safe-area-inset-top, 0px)); overflow: hidden;
+}
+:root:is([data-platform="ios"], [data-platform="android"]) .modal[data-presentation="page"] > .modal-content { height: 100%; min-height: 0; overflow: auto; }
+
+/* 宽屏画板也可能弹出软键盘，限制桌面尺寸，保留画布内部手势。 */
+:root:is([data-platform="ios"], [data-platform="android"]) .modal.board-dialog[open] {
+  max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top, 0px)) - var(--motion-safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+:root:is([data-platform="ios"], [data-platform="android"]) .modal.image-preview-dialog { height: var(--motion-viewport-height, 100dvh); }

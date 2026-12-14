@@ -2,8 +2,8 @@ import { remarkUnderline } from '../../editor/text/underline'
 import { readCodeMeta } from '../../editor/code/code-meta'
 import { remarkMath } from '../../editor/text/remark-math'
 import { MathSpan, remarkFormula } from '../../editor/text/Formula'
-import { isIOS } from '../../../platform/runtime'
-import { printDocument } from '../../../platform/ios/bridge'
+import { isMobile } from '../../../platform/runtime'
+import { printDocument } from '../../../platform/mobile/bridge'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { invoke } from '@tauri-apps/api/core'
@@ -82,7 +82,7 @@ export function PagePrint({ document: print, failed, finish }: {
       if (target.current?.querySelector('.katex')) await window.document.fonts.ready
       if (!live) return
       try {
-        if (isIOS) {
+        if (isMobile) {
           await printDocument()
           actions.current.finish()
         } else if (isDesktop) {

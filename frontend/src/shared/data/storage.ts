@@ -11,6 +11,7 @@ import { validDatabaseFormats } from './cell-format'
 import type { Theme } from '../ui/preferences'
 
 import { isNative } from '../../platform/runtime'
+import { invokeBinary } from '../../platform/binary'
 export { isDesktop, isNative, isIOS, isMobile } from '../../platform/runtime'
 let database: ReturnType<typeof openDB> | undefined
 
@@ -222,7 +223,7 @@ export function saveSyncedSpace(space: ProjectSpace, expected?: ProjectSpace) {
 export async function writeAsset(id: string, bytes: Uint8Array) {
   if (!safeAssetId(id)) throw new Error('附件 ID 无效')
   if (isNative) {
-    await invoke('write_asset', blobBuffer(bytes), { headers: { 'x-motion-asset': id } })
+    await invokeBinary('write_asset', bytes, { 'x-motion-asset': id })
   } else {
     await (await browserDatabase()).put('assets', bytes, id)
   }

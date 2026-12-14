@@ -130,7 +130,7 @@
 }
 /* 手机白板占满可视区域，工具分行，避免原生 44px 触控区域互相覆盖。 */
 @media (max-width: 640px) {
-  .modal.board-dialog, :root[data-platform="ios"] .modal.board-dialog {
+  .modal.board-dialog, :root:is([data-platform="ios"], [data-platform="android"]) .modal.board-dialog {
     inset: 0; width: 100%; height: var(--motion-viewport-height, 100dvh); max-height: none;
     margin: 0; border: 0; border-radius: 0;
     padding: var(--motion-safe-top, env(safe-area-inset-top, 0px)) var(--motion-safe-right, env(safe-area-inset-right, 0px)) var(--motion-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--motion-safe-left, env(safe-area-inset-left, 0px));
@@ -224,7 +224,7 @@
 }
 
 /* iPad 的颜色按钮同样需要触控尺寸；较窄平板把选区操作移到调色板下方。 */
-:root[data-platform="ios"] .board-swatch { min-width: 44px; min-height: 44px; }
+:root:is([data-platform="ios"], [data-platform="android"]) .board-swatch { min-width: 44px; min-height: 44px; }
 @media (min-width: 641px) and (max-width: 1040px) {
-  :root[data-platform="ios"] .board-selection-actions { top: 76px; }
+  :root:is([data-platform="ios"], [data-platform="android"]) .board-selection-actions { top: 76px; }
 }

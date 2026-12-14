@@ -1194,7 +1194,7 @@ p.markdown-paragraph { white-space: pre-line; }
   }
   .mobile-navigation::backdrop { background: color-mix(in srgb, var(--ink) 18%, transparent); touch-action: none; }
   .mobile-navigation :is(.navigation, .space-switcher-list) { overscroll-behavior: contain; }
-  .mobile-navigation .sidebar, :root[data-platform="ios"] .mobile-navigation .sidebar {
+  .mobile-navigation .sidebar, :root:is([data-platform="ios"], [data-platform="android"]) .mobile-navigation .sidebar {
     position: static; display: flex; width: 100%; height: 100%; border: 0;
   }
   .mobile-navigation-heading { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 4px 12px 4px 20px; }
@@ -1209,7 +1209,7 @@ p.markdown-paragraph { white-space: pre-line; }
   .mobile-navigation .sidebar-footer svg { flex: none; }
   .mobile-navigation:focus { outline: none; }
 
-  .modal, :root[data-platform="ios"] .modal:not(.settings-dialog):not(.board-dialog):not(.content-sheet):not([data-presentation="page"]) {
+  .modal, :root:is([data-platform="ios"], [data-platform="android"]) .modal:not(.settings-dialog):not(.board-dialog):not(.content-sheet):not([data-presentation="page"]) {
     --modal-top-gap: 0px;
     position: fixed; inset: auto 0 var(--motion-modal-bottom, 0px); width: 100%; max-width: none;
     height: auto; max-height: calc(var(--motion-viewport-height, 100dvh) - var(--motion-safe-top, env(safe-area-inset-top, 0px)) - 12px);
@@ -1226,12 +1226,12 @@ p.markdown-paragraph { white-space: pre-line; }
   /* 让吸底操作区覆盖内容容器的底部留白，避免下面露出半个按钮或文字。 */
   .modal .modal-actions { position: sticky; bottom: -16px; z-index: 2; padding: 12px 0 16px; margin-bottom: -16px; background: var(--surface); }
   .modal .modal-actions > button { flex: 1; justify-content: center; }
-  .modal[data-presentation="page"], :root[data-platform="ios"] .modal[data-presentation="page"]:not(.board-dialog) {
+  .modal[data-presentation="page"], :root:is([data-platform="ios"], [data-platform="android"]) .modal[data-presentation="page"]:not(.board-dialog) {
     inset: 0; height: var(--motion-viewport-height, 100dvh); max-height: none; border-radius: 0;
     padding-top: var(--motion-safe-top, env(safe-area-inset-top, 0px)); overflow: hidden;
   }
   .modal[data-presentation="page"] > .modal-content { height: 100%; overflow: auto; overscroll-behavior: contain; }
-  .modal.settings-dialog > .modal-content, :root[data-platform="ios"] .modal.settings-dialog > .modal-content { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  .modal.settings-dialog > .modal-content, :root:is([data-platform="ios"], [data-platform="android"]) .modal.settings-dialog > .modal-content { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
   .modal.settings-dialog .modal-heading { position: static; flex: none; padding: 8px 16px; margin: 0; pointer-events: auto; }
   .modal .settings-nav { display: flex; flex-wrap: wrap; flex: none; gap: 4px; padding: 8px 12px; overflow-x: hidden; border: 0; border-bottom: 1px solid var(--line); }
   .modal .settings-nav button { width: auto; min-width: 0; flex: 1 1 90px; justify-content: center; text-align: center; white-space: normal; overflow-wrap: anywhere; }
@@ -1243,14 +1243,14 @@ p.markdown-paragraph { white-space: pre-line; }
   .modal .page-history-layout { grid-template-columns: minmax(0, 1fr); max-height: none; }
   .modal .page-history-versions { display: flex; overflow-x: auto; border: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; }
   .modal .page-history-versions button { flex: 0 0 145px; }
-  .mobile-actions-dialog .page-menu.popover, :root[data-platform="ios"] .mobile-actions-dialog .page-menu.popover {
+  .mobile-actions-dialog .page-menu.popover, :root:is([data-platform="ios"], [data-platform="android"]) .mobile-actions-dialog .page-menu.popover {
     position: static; width: 100%; max-height: none; padding: 0; border: 0; box-shadow: none; animation: none; transform: none;
   }
   .mobile-actions-dialog .page-menu button { min-height: 48px; font-size: 15px; }
   .mobile-actions-dialog .page-menu-search { min-height: 48px; }
   .toast { left: 12px; right: 12px; bottom: calc(12px + var(--motion-safe-bottom, env(safe-area-inset-bottom, 0px))); }
 }
-:root[data-platform="ios"][data-keyboard="open"] .modal { padding-bottom: 0; }
+:root:is([data-platform="ios"], [data-platform="android"])[data-keyboard="open"] .modal { padding-bottom: 0; }
 
 @media (max-width: 360px) {
   .mobile-navigation { width: 100%; border-radius: 0; }
@@ -1313,7 +1313,7 @@ p.markdown-paragraph { white-space: pre-line; }
 .board-nudge button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 6px; }
 .board-multi-status { position: absolute; z-index: 3; left: 10px; bottom: 130px; display: flex; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 12px; }
 .board-multi-status button { min-height: 44px; color: var(--accent); }
-:root[data-platform="ios"] .space-management-trigger { display: block; width: 100%; min-height: 44px; text-align: start; padding-inline: 12px; color: var(--sidebar-muted); font-size: 12px; }
+:root:is([data-platform="ios"], [data-platform="android"]) .space-management-trigger { display: block; width: 100%; min-height: 44px; text-align: start; padding-inline: 12px; color: var(--sidebar-muted); font-size: 12px; }
 @media (max-width: 640px) {
   .space-management-trigger { display: block; width: 100%; min-height: 44px; text-align: start; padding-inline: 12px; color: var(--sidebar-muted); font-size: 12px; }
   /* 手机看板按分组纵向排列，保留完整卡片标题和点按移动入口。 */
@@ -1324,7 +1324,7 @@ p.markdown-paragraph { white-space: pre-line; }
 }
 
 /* 代码语言与复制也属于主要触控操作，不能沿用桌面的紧凑高度。 */
-:root[data-platform="ios"] :is(.code-language-trigger, .code-copy, .code-language-list button, .table-block-actions button) { min-height: 44px; }
+:root:is([data-platform="ios"], [data-platform="android"]) :is(.code-language-trigger, .code-copy, .code-language-list button, .table-block-actions button) { min-height: 44px; }
 @media (max-width: 640px) {
   :is(.code-language-trigger, .code-copy, .code-language-list button, .table-block-actions button) { min-height: 44px; }
 }
@@ -1334,7 +1334,7 @@ p.markdown-paragraph { white-space: pre-line; }
 .toast > span { min-width: 0; }
 .toast > .icon-button { flex: none; }
 
-:root[data-platform="ios"] .storage-secret-input input { padding-right: 54px; }
+:root:is([data-platform="ios"], [data-platform="android"]) .storage-secret-input input { padding-right: 54px; }
 @media (max-width: 640px) {
   .storage-secret-input input { padding-right: 54px; }
 }

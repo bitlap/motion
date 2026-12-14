@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, Maximize2, Scan, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useTranslation } from '../../i18n'
 import { Modal } from '../../ui/primitives'
-import { downloadImageAsset, isDesktop, isIOS } from '../../data/storage'
+import { downloadImageAsset, isDesktop, isMobile } from '../../data/storage'
 import { exportFile } from '../../data/archive/export'
 import { useAssetUrl, type ImageAsset } from './asset-url'
 
@@ -90,7 +90,7 @@ export function ImagePreview({ images, selected, select, close }: {
     const name = downloadAsset.name || t('图片')
     const filename = extension && !/\.[a-z0-9]{1,12}$/i.test(name) ? `${name}.${extension}` : name
     try {
-      if (isIOS || isMacAppStore) {
+      if (isMobile || isMacAppStore) {
         await exportFile(await (await fetch(downloadUrl)).blob(), filename)
       } else if (!await downloadImageAsset(downloadAsset.id, filename)) {
         setDownloadStatus(t('图片已下载，无法打开下载文件夹'))
@@ -170,7 +170,7 @@ export function ImagePreview({ images, selected, select, close }: {
             onClick={() => changeZoom(1)}><Scan size={16} aria-hidden="true" /></button>
           <button type="button" className="icon-button" aria-label={t('适应窗口')} title={t('适应窗口')}
             onClick={() => changeZoom(undefined)}><Maximize2 size={15} aria-hidden="true" /></button>
-          {downloadUrl && (isDesktop || isIOS
+          {downloadUrl && (isDesktop || isMobile
             ? <button type="button" className="icon-button" aria-label={downloadLabel} title={downloadLabel}
               disabled={downloading} aria-busy={downloading} onClick={() => { void saveDownload() }}><Download size={17} aria-hidden="true" /></button>
             : <a className="icon-button" aria-label={downloadLabel} title={downloadLabel} href={downloadUrl}

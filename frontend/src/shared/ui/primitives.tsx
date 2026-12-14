@@ -60,6 +60,7 @@ export function Modal({ title, close, children, wide = false, initialFocus, clas
       requestDismiss()
     }
   }} onCancel={event => {
+    event.stopPropagation()
     event.preventDefault()
     requestDismiss()
   }} onPointerDown={event => { backdropPress.current = outside(event) ? { x: event.clientX, y: event.clientY } : undefined }}

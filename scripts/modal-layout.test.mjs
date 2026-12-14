@@ -6,7 +6,7 @@ import { chrome, runEditorFixture } from './editor-browser-fixture.mjs'
 test('弹窗在窄屏、平板和键盘压缩高度下约束长内容，关闭后恢复根布局', {
   skip: !chrome && '需要 Chromium 运行弹窗布局回归。',
 }, async () => {
-  const css = (await Promise.all(['frontend/src/shared/ui/styles.css', 'frontend/src/platform/ios/styles.css', 'frontend/src/shared/editor/board/board.css'].map(path => readFile(path, 'utf8')))).join('\n')
+  const css = (await Promise.all(['frontend/src/shared/ui/styles.css', 'frontend/src/platform/mobile/styles.css', 'frontend/src/shared/editor/board/board.css'].map(path => readFile(path, 'utf8')))).join('\n')
   const result = await runEditorFixture(`
     (async () => {
     const css = ${JSON.stringify(css)};
@@ -24,22 +24,24 @@ test('弹窗在窄屏、平板和键盘压缩高度下约束长内容，关闭�
       { name: 'settings', cls: 'settings-dialog content-sheet', attrs: 'data-presentation="sheet" data-motion="sheet"', content: '<nav class="settings-nav"><button>General preferences</button><button>Cloud synchronization</button><button>About Motion</button></nav><div class="settings-content">' + fields + '</div>' },
     ];
     const sizes = [[320,568,'ios'], [375,667,'ios'], [402,300,'ios'], [568,150,'ios'], [640,240,'ios'], [768,400,'ios'], [1024,300,'ios'], [320,568,'web'], [1024,768,'web'], [1440,900,'web']];
+    sizes.push([360,740,'android'], [412,310,'android'], [740,190,'android'], [800,1024,'android']);
     const frames = [];
     const tasks = [];
-    for (const [width,height,platform] of sizes) for (const variant of variants) {
+    for (const [width,height,platform] of sizes) {
       const frame = document.createElement('iframe');
       const keyboardInset = platform === 'ios' && height <= 400 ? 400 : 0;
       frame.style.cssText = 'border:0;width:' + width + 'px;height:' + (height + keyboardInset) + 'px';
       tasks.push(new Promise(resolve => {
-        frame.onload = () => resolve({ frame, width, height, platform, variant });
+        frame.onload = () => resolve({ frame, width, height, platform });
       }));
-      frame.srcdoc = '<!doctype html><html data-platform="' + platform + '" data-keyboard="' + (height <= 400 ? 'open' : 'closed') + '"><head><style>' + css + '</style><style>:root{--motion-viewport-height:' + height + 'px;--motion-modal-bottom:' + keyboardInset + 'px;--motion-safe-top:0px;--motion-safe-bottom:0px;--motion-safe-left:0px;--motion-safe-right:0px}body{font-family:system-ui}*{animation:none!important}</style></head><body><div id="root"><div class="workspace"><main class="workspace-body"><div style="width:2000px;height:2000px">Background</div></main></div></div><dialog class="modal ' + (variant.cls || '') + '" ' + variant.attrs + '><section class="modal-content" tabindex="-1">' + heading + variant.content + '</section></dialog></body></html>';
+      frame.srcdoc = '<!doctype html><html data-platform="' + platform + '" data-keyboard="' + (height <= 400 ? 'open' : 'closed') + '"><head><style>' + css + '</style><style>:root{--motion-viewport-height:' + height + 'px;--motion-modal-bottom:' + keyboardInset + 'px;--motion-safe-top:0px;--motion-safe-bottom:0px;--motion-safe-left:0px;--motion-safe-right:0px}body{font-family:system-ui}*{animation:none!important}</style></head><body><div id="root"><div class="workspace"><main class="workspace-body"><div style="width:2000px;height:2000px">Background</div></main></div></div></body></html>';
       document.body.append(frame);
       frames.push(frame);
     }
     const failures = [];
-    for (const { frame, width, height, platform, variant } of await Promise.all(tasks)) {
+    for (const { frame, width, height, platform } of await Promise.all(tasks)) for (const variant of variants) {
       const doc = frame.contentDocument;
+      doc.body.insertAdjacentHTML('beforeend', '<dialog class="modal ' + (variant.cls || '') + '" ' + variant.attrs + '><section class="modal-content" tabindex="-1">' + heading + variant.content + '</section></dialog>');
       const dialog = doc.querySelector('dialog');
       dialog.showModal();
       const bounds = dialog.getBoundingClientRect();
@@ -51,21 +53,59 @@ test('弹窗在窄屏、平板和键盘压缩高度下约束长内容，关闭�
       check(bounds.top >= -1 && bounds.bottom <= height + 1, '弹窗纵向越界');
       check(content.scrollWidth <= content.clientWidth + 1, '长文本或表单撑宽内容');
       check(doc.querySelector('.modal-heading').getBoundingClientRect().height <= Math.max(80, height * .4), '长标题占满弹窗，挤走表单内容');
-      check(close.width >= (platform === 'ios' ? 44 : 30) && close.right <= bounds.right + 1 && close.top >= bounds.top - 1 && close.bottom <= bounds.bottom + 1, '关闭按钮被挤出面板');
+      check(close.width >= (platform !== 'web' ? 44 : 30) && close.right <= bounds.right + 1 && close.top >= bounds.top - 1 && close.bottom <= bounds.bottom + 1, '关闭按钮被挤出面板');
       for (const field of doc.querySelectorAll('input, select')) {
         const rect = field.getBoundingClientRect();
         check(rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1, '输入框横向溢出');
-        if (platform === 'ios' || width <= 640) check(parseFloat(frame.contentWindow.getComputedStyle(field).fontSize) >= 16, '输入框字号可能触发自动放大');
+        if (platform !== 'web' || width <= 640) check(parseFloat(frame.contentWindow.getComputedStyle(field).fontSize) >= 16, '输入框字号可能触发自动放大');
       }
       dialog.close();
+      dialog.remove();
       check(doc.documentElement.scrollWidth <= width + 1 && doc.body.scrollWidth <= width + 1, '关闭后根页面被撑宽');
     }
     frames.forEach(frame => frame.remove());
-    window.finishFixture({ cases: tasks.length, failures });
+    window.finishFixture({ cases: tasks.length * variants.length, failures });
     })();
   `, { virtualTimeBudget: 10000 })
-  assert.equal(result.cases, 60)
+  assert.equal(result.cases, 84)
   assert.deepEqual(result.failures, [])
+})
+
+test('Android 系统返回只取消最上层弹窗，最后一层关闭后释放监听', {
+  skip: !chrome && '需要 Chromium 运行弹窗布局回归。',
+}, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { flushSync } from 'react-dom';
+    import { useAndroidBack } from './frontend/src/platform/mobile/back';
+    const calls = [];
+    let back;
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      invoke: async (command, args) => {
+        calls.push(command)
+        if (args.event === 'back-button' && args.handler) back = args.handler.onmessage
+      }
+    }
+    function Dialog({ name }) {
+      const ref = React.useRef(null)
+      useAndroidBack(ref)
+      React.useLayoutEffect(() => ref.current.showModal(), [])
+      return React.createElement('dialog', { ref, onCancel: e => { e.preventDefault(); calls.push(name) } }, name)
+    }
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    const outer = React.createElement(Dialog, { name: 'outer', key: 1 })
+    const inner = React.createElement(Dialog, { name: 'inner', key: 2 })
+    flushSync(() => root.render([outer]))
+    flushSync(() => root.render([outer, inner]))
+    back({})
+    flushSync(() => root.render([outer]))
+    back({})
+    flushSync(() => root.unmount())
+    setTimeout(() => window.finishFixture(calls), 0)
+  `, { nativePlatform: 'android', virtualTimeBudget: 1000 })
+  assert.deepEqual(result, ['plugin:app|register_listener', 'inner', 'outer', 'plugin:app|remove_listener'])
 })
 
 test('宽屏二级菜单跟随键盘缩小和平移后的可视视口，锚点离屏后关闭', {

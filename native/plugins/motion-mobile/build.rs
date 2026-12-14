@@ -10,5 +10,6 @@ fn main() {
         "set_theme",
     ])
     .ios_path("ios")
+    .android_path("android")
     .build();
 }

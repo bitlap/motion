@@ -1,6 +1,6 @@
 # 统一版本与发布
 
-macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别启动桌面 GitHub Release、iOS TestFlight 和 macOS TestFlight 三套独立工作流。文件名区分平台与架构，发布说明按 macOS、Windows、iOS 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
+macOS、Windows、iOS 和 Android 开发预览版共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别启动桌面 GitHub Release、iOS TestFlight 和 macOS TestFlight 三套独立工作流。文件名区分平台与架构，发布说明按 macOS、Windows、iOS 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
 
 ## 版本与产物
 
@@ -9,12 +9,14 @@ macOS、Windows 与 iOS 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别�
 | macOS Apple Silicon / Intel | DMG、签名更新归档 | DMG 安装；应用内更新 |
 | macOS 商店 Universal | 上传专用 PKG，不作为 GitHub 安装包公开 | TestFlight / App Store；自 1.0.4 起构建上传，见[商店渠道](macos-testflight.md) |
 | Windows x64 | EXE、更新签名 | EXE 安装；应用内更新 |
+| Android ARM64 开发预览 | [手动构建的调试 APK](android.md) | Actions 保存 7 天，手动安装，不进入桌面更新清单 |
 | iPhone / iPad | App Store Connect 分发签名 IPA（Actions 产物） | 受邀成员通过 TestFlight 安装；IPA 不能直接侧载 |
 
-`package.json`、npm lock、Cargo manifest / lock、桌面与 iOS Tauri 配置中的版本必须一致。`scripts/check-release.mjs` 检查版本及 `vX.Y.Z` 标签。关于页显示纯版本号。桌面与 iOS 前端分别输出到 `dist/` 与 `dist-ios/`，macOS 商店渠道独立输出到 `dist-macos-store/`，分平台构建仍保持隔离。
+`package.json`、npm lock、Cargo manifest / lock、桌面与 iOS Tauri 配置中的版本必须一致。`scripts/check-release.mjs` 检查版本及 `vX.Y.Z` 标签。Android 继承基础 Tauri 版本，前端单独输出到 `dist-android/`。关于页显示纯版本号。桌面与 iOS 前端分别输出到 `dist/` 与 `dist-ios/`，macOS 商店渠道独立输出到 `dist-macos-store/`，分平台构建仍保持隔离。
 
 ## 持续集成与发布流程
 
+- `android.yml` 在 Actions 中手动启动，可选择发布标签构建对应版本的 ARM64 调试包。构建完成后校验 APK 签名和原生库。调试签名可能随构建变化，安装前请先备份。
 - `ci.yml`：PR 和 `master` 推送按改动范围检查。纯前端修改只运行共享回归、TypeScript 与桌面/iOS 前端构建，不启动 Rust；原生修改按平台运行 macOS x64、Windows x64 后端测试或 iOS ARM64 库检查。普通 CI 不构建模拟器 App、商店 Universal 或安装包，不读取分发凭据。
 - `desktop.yml`（Desktop Release）：仅由 `v*` 标签推送启动，独立构建 macOS ARM64/x64 DMG、Windows x64 EXE 及更新签名，随后校验并发布 GitHub Release。只等待本渠道三个桌面包，不等待两套 TestFlight，不再汇总 IPA。
 - `ios-testflight.yml`（iOS TestFlight）：仅由同一 `v*` 标签启动，独立执行 iOS 真机签名、归档、IPA 导出与 TestFlight 上传。IPA 保存为本工作流的 Actions 产物，保留七天。

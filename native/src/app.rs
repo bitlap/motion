@@ -10,6 +10,12 @@ use crate::shared::{
     sync::object_storage,
 };
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+fn android_transfer_chunk(id: String, offset: usize, data: String) -> Result<(), &'static str> {
+    tauri_plugin_motion_mobile::transfer::append(id, offset, &data)
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 fn print_document(window: tauri::WebviewWindow) -> Result<(), String> {
@@ -33,7 +39,7 @@ pub(crate) fn run() {
     let builder = builder
         .manage(app_update::UpdateState::default())
         .plugin(tauri_plugin_updater::Builder::new().build());
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_motion_mobile::init());
 
     builder
@@ -41,6 +47,8 @@ pub(crate) fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "android")]
+            android_transfer_chunk,
             #[cfg(desktop)]
             print_document,
             #[cfg(desktop)]

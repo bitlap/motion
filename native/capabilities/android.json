@@ -1,0 +1,16 @@
+{
+  "identifier": "android",
+  "description": "Android 主窗口仅通过系统选择器导出文件和打印。",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "motion-mobile:allow-share-file",
+    "motion-mobile:allow-print-document",
+    "motion-mobile:allow-open-url",
+    "motion-mobile:allow-finish-save",
+    "motion-mobile:allow-register-listener",
+    "motion-mobile:allow-remove-listener",
+    "motion-mobile:allow-set-theme"
+  ]
+}

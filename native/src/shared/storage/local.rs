@@ -17,7 +17,7 @@ use std::{
     sync::Mutex,
 };
 use tauri::{
-    ipc::{InvokeBody, Request, Response},
+    ipc::{Request, Response},
     AppHandle, Manager,
 };
 
@@ -114,7 +114,7 @@ fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
         if unsigned_debug {
             private = private.join("unsigned-debug");
         }
-        // iOS 保持设备私有目录；商店版通过系统 App Group 统一资料，原沙盒只用作迁移来源。
+        // 移动端使用应用私有目录，macOS 商店版通过系统 App Group 统一资料。
         let previous = shared_root.as_ref().map(|_| private.join("motion"));
         (
             private.join("config"),
@@ -412,11 +412,9 @@ pub fn write_asset(app: AppHandle, request: Request<'_>) -> Result<(), String> {
         .get("x-motion-asset")
         .and_then(|value| value.to_str().ok())
         .ok_or("附件 ID 无效")?;
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("附件数据无效".into());
-    };
+    let bytes = crate::shared::binary_body(request.body())?;
     let _guard = SAVE_LOCK.lock().map_err(error)?;
-    save_file(asset_path(&app, id)?, bytes)
+    save_file(asset_path(&app, id)?, &bytes)
 }
 
 #[cfg(all(desktop, not(feature = "macos-app-store")))]
@@ -686,8 +684,8 @@ mod tests {
     }
 
     #[test]
-    fn ios_and_store_sandbox_defaults_do_not_import_the_dmg_document_library() {
-        for platform in ["ios", "macos-store"] {
+    fn mobile_and_store_sandbox_defaults_do_not_import_the_dmg_document_library() {
+        for platform in ["ios", "android", "macos-store"] {
             let temp = tempfile::tempdir().unwrap();
             let mut paths = fixture(&temp.path().join(platform));
             let old = paths.previous_default.take().unwrap();
