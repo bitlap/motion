@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { sharedAppGroup } from './macos-app-group.mjs'
 
 // 安装器以 root 安装应用，所有用户都必须能读取包内容和进入目录。
 export function assertStoreBundlePermissions(root) {
@@ -37,6 +38,7 @@ export function storeEntitlements(profile, bundle, now = Date.now()) {
   return {
     'com.apple.application-identifier': `${team}.${bundle}`,
     'com.apple.developer.team-identifier': team,
+    'com.apple.security.application-groups': [sharedAppGroup(team, bundle)],
     'com.apple.security.app-sandbox': true,
     'com.apple.security.network.client': true,
     'com.apple.security.files.user-selected.read-write': true,

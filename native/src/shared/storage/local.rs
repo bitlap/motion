@@ -1,13 +1,18 @@
 //! 本机资料库配置、进程锁与目录迁移；移动端路径始终由系统沙盒解析。
+#[cfg(any(desktop, test))]
+use super::library_copy::copy_library;
 use super::{
-    files::{load_document, save_document, save_file},
+    files::{load_document, save_document_durable, save_file},
+    library_copy::{create_directory, exists, import_legacy_library, LIBRARY},
+    library_migration,
     workspace_store::recover_workspace_move,
     SAVE_LOCK,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(any(all(desktop, not(feature = "macos-app-store")), test))]
+use std::io;
 use std::{
     fs::{self, File, OpenOptions},
-    io,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -19,9 +24,7 @@ use tauri::{
 #[cfg(all(desktop, not(feature = "macos-app-store")))]
 use std::process::Command;
 
-const LIBRARY: &str = "library";
-const LIBRARY_ITEMS: [&str; 4] = ["workspace.json", "spaces.json", "spaces", "assets"];
-static PROFILE_LOCK: Mutex<Option<File>> = Mutex::new(None);
+static PROFILE_LOCK: Mutex<Vec<File>> = Mutex::new(Vec::new());
 
 pub(crate) fn release_profile_lock() {
     #[cfg(all(target_os = "macos", feature = "macos-app-store"))]
@@ -30,7 +33,7 @@ pub(crate) fn release_profile_lock() {
     PROFILE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
+        .clear();
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -41,7 +44,7 @@ pub enum Theme {
     Dark,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageSettings {
     data_directory: PathBuf,
@@ -52,116 +55,166 @@ struct StoragePaths {
     settings_file: PathBuf,
     default_directory: PathBuf,
     legacy_library: PathBuf,
+    previous_default: Option<PathBuf>,
+    shared_root: Option<PathBuf>,
 }
 
 fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
-    let resolver = app.path();
-    #[cfg(any(mobile, feature = "macos-app-store"))]
-    let (config, documents, legacy_library) = {
-        // Apple 沙盒路径由系统解析，商店渠道不扫描主目录中的 DMG 配置。
-        let data = resolver.app_data_dir().map_err(error)?;
-        (data.join("config"), data.clone(), data)
-    };
-    #[cfg(all(desktop, not(feature = "macos-app-store")))]
-    let (config, documents, legacy_library) = {
-        let profile = if cfg!(debug_assertions) {
-            std::env::var_os("MOTION_DEV_PROFILE_DIR").filter(|path| !path.is_empty())
-        } else {
-            None
-        };
-        if let Some(profile) = profile {
-            let home = std::path::absolute(profile).map_err(error)?;
-            (
-                home.join(".motion"),
-                home.join("Documents"),
-                home.join("legacy-library"),
-            )
-        } else {
-            let home = resolver.home_dir().map_err(error)?;
-            let documents = resolver.document_dir();
-            #[cfg(target_os = "linux")]
-            let documents = documents.or_else(|_| Ok::<_, tauri::Error>(home.join("Documents")));
-            (
-                home.join(".motion"),
-                documents.map_err(error)?,
-                resolver.app_data_dir().map_err(error)?,
-            )
-        }
-    };
-    // 配置文件锁由本进程持续持有（重启前显式释放），阻止另一进程同时使用同一配置。
-    let mut lock = PROFILE_LOCK.lock().map_err(error)?;
-    if lock.is_none() {
-        fs::create_dir_all(&config).map_err(error)?;
+fn acquire_profile_locks(config: &Path, shared: Option<&Path>) -> Result<Vec<File>, String> {
+    let mut paths = vec![config.join("motion.lock")];
+    if let Some(shared) = shared {
+        // 两渠道的设置和书签可各自保存，但共享资料库只允许一个进程使用。
+        paths.push(shared.join("motion/motion.lock"));
+    }
+    let mut files = Vec::new();
+    for path in paths {
+        create_directory(path.parent().ok_or("配置目录无效")?).map_err(error)?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(config.join("motion.lock"))
+            .open(path)
             .map_err(error)?;
         file.try_lock()
             .map_err(|_| "无法锁定配置目录，请关闭其他 Motion 窗口后重试")?;
-        *lock = Some(file);
+        files.push(file);
+    }
+    Ok(files)
+}
+
+fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
+    let resolver = app.path();
+    #[cfg(all(desktop, not(feature = "macos-app-store")))]
+    let development_profile = if cfg!(debug_assertions) {
+        std::env::var_os("MOTION_DEV_PROFILE_DIR").filter(|path| !path.is_empty())
+    } else {
+        None
+    };
+    #[cfg(any(mobile, feature = "macos-app-store"))]
+    let development_profile: Option<std::ffi::OsString> = None;
+    #[cfg(target_os = "macos")]
+    let shared_root = if development_profile.is_some() {
+        None
+    } else {
+        crate::platform::macos::shared_profile::directory(&app.config().identifier)?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let shared_root: Option<PathBuf> = None;
+    let unsigned_debug = cfg!(target_os = "macos")
+        && cfg!(debug_assertions)
+        && shared_root.is_none()
+        && development_profile.is_none();
+
+    #[cfg(any(mobile, feature = "macos-app-store"))]
+    let (config, data, legacy_library, previous_default) = {
+        let mut private = resolver.app_data_dir().map_err(error)?;
+        if unsigned_debug {
+            private = private.join("unsigned-debug");
+        }
+        // iOS 保持设备私有目录；商店版通过系统 App Group 统一资料，原沙盒只用作迁移来源。
+        let previous = shared_root.as_ref().map(|_| private.join("motion"));
+        (
+            private.join("config"),
+            shared_root.clone().unwrap_or_else(|| private.clone()),
+            private,
+            previous,
+        )
+    };
+    #[cfg(all(desktop, not(feature = "macos-app-store")))]
+    let (config, data, legacy_library, previous_default) = {
+        if let Some(profile) = development_profile {
+            let home = std::path::absolute(profile).map_err(error)?;
+            (
+                home.join(".motion"),
+                home.join("ApplicationData"),
+                home.join("legacy-library"),
+                Some(home.join("Documents/motion")),
+            )
+        } else {
+            let home = resolver.home_dir().map_err(error)?;
+            let private = resolver.app_local_data_dir().map_err(error)?;
+            if unsigned_debug {
+                let private = private.join("unsigned-debug");
+                (private.join("config"), private.clone(), private, None)
+            } else {
+                let documents = resolver.document_dir().ok();
+                #[cfg(target_os = "linux")]
+                let documents = Some(documents.unwrap_or_else(|| home.join("Documents")));
+                (
+                    home.join(".motion"),
+                    shared_root.clone().unwrap_or(private),
+                    resolver.app_data_dir().map_err(error)?,
+                    documents.map(|path| path.join("motion")),
+                )
+            }
+        }
+    };
+    let mut locks = PROFILE_LOCK.lock().map_err(error)?;
+    if locks.is_empty() {
+        *locks = acquire_profile_locks(&config, shared_root.as_deref())?;
     }
     Ok(StoragePaths {
         settings_file: config.join("settings.json"),
-        default_directory: documents.join("motion"),
+        default_directory: data.join("motion"),
         legacy_library,
+        previous_default,
+        shared_root,
     })
-}
-
-fn exists(path: &Path) -> io::Result<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
-    // 不跟随符号链接或特殊文件，避免迁移时越过资料库边界。
-    let kind = fs::symlink_metadata(source)?.file_type();
-    if kind.is_dir() {
-        fs::create_dir(destination)?;
-        for entry in fs::read_dir(source)? {
-            let entry = entry?;
-            copy_tree(&entry.path(), &destination.join(entry.file_name()))?;
-        }
-    } else if kind.is_file() {
-        fs::copy(source, destination)?;
-    } else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "资料库包含不支持的文件类型",
-        ));
-    }
-    Ok(())
-}
-
-fn copy_library(source: &Path, base: &Path) -> Result<(), String> {
-    let stage = tempfile::Builder::new()
-        .prefix(".motion-library-")
-        .tempdir_in(base)
-        .map_err(error)?;
-    for item in LIBRARY_ITEMS {
-        let path = source.join(item);
-        if exists(&path).map_err(error)? {
-            copy_tree(&path, &stage.path().join(item)).map_err(error)?;
-        }
-    }
-    // 在目标文件系统内一次重命名完整副本，避免提前暴露尚未复制完的资料库。
-    fs::rename(stage.path(), base.join(LIBRARY)).map_err(error)
 }
 
 impl StoragePaths {
     fn save(&self, settings: &StorageSettings) -> Result<(), String> {
-        save_document(
+        save_document_durable(
             self.settings_file.clone(),
             serde_json::to_string_pretty(settings).map_err(error)?,
         )
+    }
+
+    fn migrate_previous_default(
+        &self,
+        settings: StorageSettings,
+    ) -> Result<StorageSettings, String> {
+        let Some(previous) = &self.previous_default else {
+            return Ok(settings);
+        };
+        let config = self.settings_file.parent().ok_or("配置目录无效")?;
+        let pending = library_migration::pending(config)?;
+        if settings.data_directory == self.default_directory && !pending {
+            return Ok(settings);
+        }
+        let is_previous = settings.data_directory == *previous
+            || fs::canonicalize(&settings.data_directory)
+                .ok()
+                .zip(fs::canonicalize(previous).ok())
+                .is_some_and(|(current, old)| current == old);
+        if !is_previous && !pending {
+            return Ok(settings);
+        }
+        let switched = settings.data_directory == self.default_directory;
+        if !is_previous && !switched {
+            return Err("资料库迁移记录与当前设置不一致，请保留现有资料并检查设置。".into());
+        }
+        if !pending {
+            // 原库缺失时停止，不能把未下载或不可访问的资料误当作空库。
+            settings.library()?;
+            recover_workspace_move(&previous.join(LIBRARY))?;
+        }
+        let migrated = StorageSettings {
+            data_directory: self.default_directory.clone(),
+            ..settings
+        };
+        library_migration::migrate(
+            config,
+            &previous.join(LIBRARY),
+            &self.default_directory,
+            switched,
+            self.shared_root.is_some(),
+            || self.save(&migrated),
+        )?;
+        Ok(migrated)
     }
 
     fn load(&self, initial_theme: Theme) -> Result<StorageSettings, String> {
@@ -172,6 +225,7 @@ impl StoragePaths {
                 data_directory: self.default_directory.clone(),
                 ..settings
             };
+            let settings = self.migrate_previous_default(settings)?;
             #[cfg(all(target_os = "macos", feature = "macos-app-store"))]
             let settings = if settings.data_directory != self.default_directory {
                 let resolved = crate::platform::macos::sandbox::restore(
@@ -196,16 +250,34 @@ impl StoragePaths {
             return Ok(settings);
         }
 
-        fs::create_dir_all(&self.default_directory).map_err(error)?;
+        if let Some(previous) = &self.previous_default {
+            let config = self.settings_file.parent().ok_or("配置目录无效")?;
+            if library_migration::pending(config)?
+                || exists(&previous.join(LIBRARY)).map_err(error)?
+            {
+                return self.migrate_previous_default(StorageSettings {
+                    data_directory: previous.clone(),
+                    theme: initial_theme,
+                });
+            }
+        }
+
+        create_directory(&self.default_directory).map_err(error)?;
         let library = self.default_directory.join(LIBRARY);
         if !exists(&library).map_err(error)? {
             let source = if exists(&self.default_directory.join("workspace.json")).map_err(error)? {
                 &self.default_directory
+            } else if let Some(previous) = self
+                .previous_default
+                .as_ref()
+                .filter(|path| path.join("workspace.json").is_file())
+            {
+                previous
             } else {
                 &self.legacy_library
             };
             recover_workspace_move(source)?;
-            copy_library(source, &self.default_directory)?;
+            import_legacy_library(source, &self.default_directory)?;
         }
         let settings = StorageSettings {
             data_directory: self.default_directory.clone(),
@@ -459,9 +531,191 @@ mod tests {
     fn fixture(root: &Path) -> StoragePaths {
         StoragePaths {
             settings_file: root.join(".motion/settings.json"),
-            default_directory: root.join("Documents/motion"),
+            default_directory: root.join("ApplicationData/motion"),
             legacy_library: root.join("legacy"),
+            previous_default: Some(root.join("Documents/motion")),
+            shared_root: None,
         }
+    }
+
+    #[test]
+    fn new_profiles_use_application_data_without_creating_a_documents_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = fixture(temp.path());
+        let settings = paths.load(Theme::Light).unwrap();
+        assert_eq!(
+            settings.data_directory,
+            temp.path().join("ApplicationData/motion")
+        );
+        assert!(settings.library().unwrap().is_dir());
+        assert!(!temp.path().join("Documents").exists());
+    }
+
+    #[test]
+    fn official_channels_share_one_library_and_lock_despite_separate_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = temp.path().join("SharedGroup");
+        let mut direct = fixture(&temp.path().join("Direct"));
+        direct.default_directory = shared.join("motion");
+        direct.shared_root = Some(shared.clone());
+        let mut store = fixture(&temp.path().join("Store"));
+        store.default_directory = direct.default_directory.clone();
+        store.previous_default = Some(temp.path().join("Store/Sandbox/motion"));
+        store.shared_root = Some(shared.clone());
+        let old = direct.previous_default.as_ref().unwrap();
+        save_file(old.join("library/workspace.json"), b"same documents").unwrap();
+        // 两边原来有完全一致的库时，切换可直接采用共享副本，并归档另一份旧库。
+        save_file(
+            store
+                .previous_default
+                .as_ref()
+                .unwrap()
+                .join("library/workspace.json"),
+            b"same documents",
+        )
+        .unwrap();
+        let first = direct.load(Theme::Dark).unwrap();
+        let second = store.load(Theme::Light).unwrap();
+        assert_eq!(first.library().unwrap(), second.library().unwrap());
+        save_file(
+            first.library().unwrap().join("workspace.json"),
+            b"shared edit",
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(
+                store
+                    .load(Theme::Light)
+                    .unwrap()
+                    .library()
+                    .unwrap()
+                    .join("workspace.json")
+            )
+            .unwrap(),
+            b"shared edit"
+        );
+        let locks =
+            acquire_profile_locks(direct.settings_file.parent().unwrap(), Some(&shared)).unwrap();
+        assert!(
+            acquire_profile_locks(store.settings_file.parent().unwrap(), Some(&shared)).is_err()
+        );
+        drop(locks);
+        assert!(
+            acquire_profile_locks(store.settings_file.parent().unwrap(), Some(&shared)).is_ok()
+        );
+    }
+
+    #[test]
+    fn divergent_old_channel_libraries_never_overwrite_shared_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut paths = fixture(temp.path());
+        paths.shared_root = Some(temp.path().join("SharedGroup"));
+        paths.default_directory = paths.shared_root.as_ref().unwrap().join("motion");
+        save_file(
+            paths.default_directory.join("library/workspace.json"),
+            b"shared data",
+        )
+        .unwrap();
+        let old = paths.previous_default.as_ref().unwrap();
+        save_file(old.join("library/workspace.json"), b"other channel data").unwrap();
+        assert!(paths.load(Theme::System).is_err());
+        assert_eq!(
+            fs::read(old.join("library/workspace.json")).unwrap(),
+            b"other channel data"
+        );
+        assert_eq!(
+            fs::read(paths.default_directory.join("library/workspace.json")).unwrap(),
+            b"shared data"
+        );
+    }
+
+    #[test]
+    fn upgrades_document_libraries_with_or_without_saved_settings() {
+        for saved in [true, false] {
+            let temp = tempfile::tempdir().unwrap();
+            let paths = fixture(temp.path());
+            let old = paths.previous_default.as_ref().unwrap();
+            save_file(old.join("library/workspace.json"), b"existing documents").unwrap();
+            save_file(old.join("library/assets/image"), b"\x00\xff").unwrap();
+            if saved {
+                paths
+                    .save(&StorageSettings {
+                        data_directory: old.clone(),
+                        theme: Theme::Dark,
+                    })
+                    .unwrap();
+            }
+            let settings = paths.load(Theme::Dark).unwrap();
+            assert_eq!(settings.data_directory, paths.default_directory);
+            assert!(matches!(settings.theme, Theme::Dark));
+            assert_eq!(
+                fs::read(settings.library().unwrap().join("workspace.json")).unwrap(),
+                b"existing documents"
+            );
+            assert!(!old.exists());
+            save_file(
+                settings.library().unwrap().join("workspace.json"),
+                b"new edit",
+            )
+            .unwrap();
+            let reloaded = paths.load(Theme::System).unwrap();
+            assert_eq!(
+                fs::read(reloaded.library().unwrap().join("workspace.json")).unwrap(),
+                b"new edit"
+            );
+            assert!(!old.exists());
+        }
+    }
+
+    #[test]
+    fn a_missing_document_library_never_creates_an_empty_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = fixture(temp.path());
+        let old = paths.previous_default.as_ref().unwrap();
+        paths
+            .save(&StorageSettings {
+                data_directory: old.clone(),
+                theme: Theme::Light,
+            })
+            .unwrap();
+        assert!(paths.load(Theme::System).is_err());
+        assert!(!paths.default_directory.exists());
+        let saved: StorageSettings =
+            serde_json::from_str(&fs::read_to_string(&paths.settings_file).unwrap()).unwrap();
+        assert_eq!(saved.data_directory, *old);
+    }
+
+    #[test]
+    fn ios_and_store_sandbox_defaults_do_not_import_the_dmg_document_library() {
+        for platform in ["ios", "macos-store"] {
+            let temp = tempfile::tempdir().unwrap();
+            let mut paths = fixture(&temp.path().join(platform));
+            let old = paths.previous_default.take().unwrap();
+            paths.legacy_library = paths.default_directory.parent().unwrap().to_owned();
+            save_file(old.join("library/workspace.json"), b"separate channel").unwrap();
+            let settings = paths.load(Theme::System).unwrap();
+            assert!(!settings.library().unwrap().join("workspace.json").exists());
+            assert_eq!(
+                fs::read(old.join("library/workspace.json")).unwrap(),
+                b"separate channel"
+            );
+        }
+    }
+
+    #[test]
+    fn explicitly_selected_custom_directories_are_preserved() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = fixture(temp.path());
+        let selected = temp.path().join("Documents/custom-library");
+        fs::create_dir_all(&selected).unwrap();
+        let settings = paths.load(Theme::System).unwrap();
+        let settings = paths.relocate(selected.clone(), settings).unwrap();
+        save_file(
+            settings.library().unwrap().join("workspace.json"),
+            b"custom",
+        )
+        .unwrap();
+        assert_eq!(paths.load(Theme::System).unwrap().data_directory, selected);
     }
 
     #[test]

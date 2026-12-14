@@ -1981,6 +1981,7 @@ dependencies = [
  "hmac",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-foundation",
  "objc2-foundation",
  "percent-encoding",
  "quick-xml",

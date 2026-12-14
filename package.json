@@ -15,7 +15,7 @@
     "ios:init": "node scripts/ios.mjs init",
     "ios:dev": "node scripts/ios.mjs run",
     "ios:build": "node scripts/ios.mjs build",
-    "test:mobile": "node --test scripts/mobile-platform.test.mjs",
+    "test:mobile": "node --test scripts/mobile-platform.test.mjs scripts/macos-store-config.test.mjs",
     "test:spaces": "node --test scripts/project-space.test.mjs scripts/deletion-snapshot.test.mjs scripts/sync-documents.test.mjs scripts/restore-pages.test.mjs",
     "test:editor": "node --test scripts/clipboard-rich-text.test.mjs scripts/document-range.test.mjs scripts/document-section.test.mjs",
     "test:layout": "node --test scripts/modal-layout.test.mjs",

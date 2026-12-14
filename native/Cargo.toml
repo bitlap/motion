@@ -37,6 +37,7 @@ tempfile = "3"
 time = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFString"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSButton", "NSView", "NSWindow"] }
 
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
