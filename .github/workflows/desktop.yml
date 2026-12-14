@@ -19,6 +19,74 @@ jobs:
   validate:
     uses: ./.github/workflows/release-validation.yml
 
+  android:
+    needs: validate
+    uses: ./.github/workflows/android.yml
+
+  sign-android:
+    name: 签名并核对 Android ARM64 APK
+    needs: android
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    environment: android-release
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/sign-android.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: motion-android-arm64-unsigned
+          path: unsigned
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Sign APK and verify certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          python3 -I scripts/sign-android.py unsigned/motion-android-arm64-unsigned.apk signed "$RELEASE_TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-signed
+          path: signed/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-android:
+    name: 向同一 GitHub Release 添加 Android APK
+    needs: [publish, sign-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-signed
+          path: signed
+      - name: Verify and append missing assets
+        working-directory: signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false
+          apk="motion-${RELEASE_TAG#v}-android-arm64.apk"
+          sha256sum -c "$apk.sha256"
+          for file in "$apk" "$apk.sha256"; do
+            existing=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq ".assets[] | select(.name == \"$file\") | .digest")
+            if [[ -z "$existing" ]]; then
+              gh release upload "$RELEASE_TAG" "$file"
+              existing=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq ".assets[] | select(.name == \"$file\") | .digest")
+            fi
+            test "$existing" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          done
+
   build:
     needs: validate
     name: ${{ matrix.platform }}

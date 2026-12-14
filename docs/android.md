@@ -1,6 +1,25 @@
-# Android 开发预览
+# Android 安装与开发
 
-Motion 的 Android 客户端使用 Tauri、系统 WebView 和 Kotlin 插件。当前先支持 ARM64 调试包，沿用桌面版本号，尚未分发正式签名 APK。最低安装版本为 Android 7.0（API 24），前端按 Chromium 111 构建，请先更新设备的 Android System WebView。
+在 [GitHub Releases](https://github.com/bitlap/motion/releases/latest) 的 Assets 中下载 `motion-版本号-android-arm64.apk` 和同名 `.apk.sha256` 校验文件。支持 ARM64 设备，最低 Android 7.0（API 24）。前端按 Chromium 111 构建，建议先更新 Android System WebView。
+
+## 安装与升级
+
+- 首次安装请打开 APK，按系统提示允许本次安装。正式签名版可用同一证书签名的新版 APK 覆盖升级。
+- 如果已安装调试包，先分别导出每个空间的备份 ZIP 到应用外，确认可读取后再卸载调试包、安装正式版并恢复资料。两种签名无法直接覆盖，卸载会清除本地资料和同步配置。
+- 1.0.6 的 APK 按原标签构建，应用内仍显示开发预览提示。发布签名和设备兼容性是两项独立检查，尚未完成真机验收。
+
+在同时保存 APK 与校验文件的目录运行以下命令。验签需要 [Android SDK Build Tools](https://developer.android.com/tools/apksigner)。
+
+```sh
+shasum -a 256 -c motion-1.0.6-android-arm64.apk.sha256
+apksigner verify --verbose --print-certs motion-1.0.6-android-arm64.apk
+```
+
+包名为 `org.bitlap.motion`。请核对签名证书的 SHA-256 指纹（与每版文件摘要不同）。
+
+```text
+89128bff843f164fecdd19f00d5cc28fb57d7efd6fc7f1d70c254045d4251142
+```
 
 ## 构建
 
@@ -25,9 +44,11 @@ npm run android:build -- --debug --apk --target aarch64
 
 ## GitHub Actions
 
-在 [Android debug APK](https://github.com/bitlap/motion/actions/workflows/android.yml) 中点击 **Run workflow**，选择目标分支或标签。下载时请先登录 GitHub，打开成功的运行记录，在 **Artifacts** 中下载并解压 `Motion-android-arm64-debug`。工作流运行移动端检查、构建 ARM64 APK、检查签名和原生库，将结果作为 Artifact 保留 7 天。不会创建 Release 或上传到应用商店。
+推送版本标签后，发布工作流会构建、签名并把 APK 及其校验文件追加到同一 GitHub Release。签名与其他平台独立，所需环境配置见[发布指南](releases.md#android-签名)。
 
-每台机器或临时 CI 环境的调试签名可能不同。安装更新前请先将备份 ZIP 保存到应用外。Android 要求覆盖安装使用相同签名，卸载应用或清除数据会删除应用私有资料和同步配置。
+[Android APK 工作流](https://github.com/bitlap/motion/actions/workflows/android.yml) 也支持手动运行。留空 `source_tag` 构建调试包。填写已有标签（例如 `v1.0.6`）会检出该标签，生成未签名的 Release 包，供维护者核对提交后补发。手动构建的中间产物保留 7 天，不自动发布。
+
+维护者可用 `python3 -I scripts/sign-android.py 输入.apk 输出目录 v1.0.6` 签名。需事先设置 `ANDROID_BUILD_TOOLS`、`ANDROID_KEYSTORE_PATH` 和 `ANDROID_KEYSTORE_PASSWORD`。只上传签名脚本生成的 APK 和校验文件。严禁将口令、私钥或密钥库提交到仓库。
 
 ## 真机验证
 

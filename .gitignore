@@ -33,6 +33,9 @@ native/plugins/motion-mobile/android/build/
 native/plugins/motion-mobile/android/.tauri/
 *.jks
 *.keystore
+*.p12
+*.apk
+*.apk.sha256
 local.properties
 
 # Cargo 为 Swift 插件复制的 Tauri API，不作为应用源代码维护

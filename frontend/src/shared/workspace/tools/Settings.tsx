@@ -116,7 +116,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
             <button type="button" className="soft-button" onClick={showArchive}>{t('导入与导出')}</button>
           </SettingRow>
           <SettingRow label={t('软件更新')} description={isAndroid
-            ? t('开发预览版需手动安装新版 APK。更新前请备份资料。')
+            ? t('从 GitHub Release 下载新版 APK 覆盖安装。更新前请备份资料。')
             : t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>
         </>}
         {storage && !isMobile && <>

@@ -4,7 +4,7 @@
 <p align="center"><a href="./README.en.md">English</a> · <a href="https://github.com/bitlap/motion/releases/latest">下载</a> · <a href="./docs/README.md">文档</a></p>
 <p align="center">
   <a href="https://github.com/bitlap/motion/releases/latest"><img src="https://img.shields.io/github/v/release/bitlap/motion?style=flat" alt="最新发布版本"></a>
-  <a href="#下载"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS%20%7C%20Android-64748b?style=flat" alt="支持平台：macOS、Windows、iOS、Android（开发中）"></a>
+  <a href="#下载"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS%20%7C%20Android-64748b?style=flat" alt="支持平台：macOS、Windows、iOS、Android"></a>
   <a href="https://github.com/bitlap/motion/actions/workflows/ci.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ci.yml/badge.svg?branch=master" alt="持续集成"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
@@ -19,9 +19,11 @@ Motion 将文档、普通表格、多维表格和画板放在同一个工作空�
 | macOS · Intel | [最新发布](https://github.com/bitlap/motion/releases/latest) — `macos-x64.dmg` |
 | Windows · x64 | [最新发布](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
 | iPhone / iPad · iOS 16.4+ | [从源码构建](./docs/ios.md)，TestFlight 仅限受邀成员，暂无公开安装入口 |
-| Android · ARM64（开发预览） | [从源码构建](./docs/android.md)或查看 [Actions 调试包](https://github.com/bitlap/motion/actions/workflows/android.yml)，尚无正式签名包 |
+| Android · ARM64 | [最新发布](https://github.com/bitlap/motion/releases/latest) — `android-arm64.apk` · [安装与验签](./docs/android.md) |
 
-macOS 和 Windows 安装包在同一个 GitHub Release 提供，iOS 通过 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[版本记录](./docs/README.md)。
+macOS、Windows 和 Android 安装包在同一个 GitHub Release 提供，iOS 通过 TestFlight 分发。GitHub 桌面版在 **设置 → 通用 → 软件更新** 检查更新。另见 [桌面安装包校验文件](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt)和[版本记录](./docs/README.md)。
+
+首次从 Android 调试版切换到正式签名版，请先逐个空间导出备份到应用外，再卸载调试版。之后可直接安装同一签名的新版 APK。
 
 macOS 原生 TestFlight 自 1.0.4 起随版本标签构建并上传；安装需等待 Apple 处理及测试组分发，见[商店渠道说明](./docs/macos-testflight.md)。
 

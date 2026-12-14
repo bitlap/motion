@@ -43,6 +43,28 @@ test('桌面 Release 只汇总本工作流的桌面包，不等待 TestFlight �
   assert.ok(!workflows['release.yml'] && !workflows['ios.yml'])
 })
 
+test('Android 只在版本校验后签名，与桌面产物同版发布且不覆盖已有文件', () => {
+  const jobs = workflows['desktop.yml'].jobs
+  const build = workflows['android.yml']
+  assert.equal(jobs.android.needs, 'validate')
+  assert.equal(jobs.android.uses, './.github/workflows/android.yml')
+  assert.deepEqual(Object.keys(build.on).sort(), ['workflow_call', 'workflow_dispatch'])
+  assert.doesNotMatch(JSON.stringify(build), /secrets\.|environment":|contents":"write/)
+  const sign = jobs['sign-android']
+  assert.equal(sign.needs, 'android')
+  assert.equal(sign.environment, 'android-release')
+  assert.equal(sign.if, "github.ref_type == 'tag'")
+  assert.equal(sign.steps.filter(step => JSON.stringify(step).includes('secrets.')).length, 1)
+  assert.match(JSON.stringify(sign), /python3 -I scripts\/sign-android.py/)
+  assert.doesNotMatch(JSON.stringify(sign), /npm ci|gradlew|contents":"write/)
+  const publish = jobs['publish-android']
+  assert.deepEqual(publish.needs, ['publish', 'sign-android'])
+  assert.equal(publish.permissions.contents, 'write')
+  assert.match(JSON.stringify(publish), /sha256sum -c/)
+  assert.match(JSON.stringify(publish), /gh release upload/)
+  assert.doesNotMatch(JSON.stringify(publish), /secrets\.|--clobber|latest\.json/)
+})
+
 test('工作流的本地复用引用与 job 依赖均有效', () => {
   for (const [file, workflow] of Object.entries(workflows)) {
     for (const [name, job] of Object.entries(workflow.jobs)) {

@@ -91,7 +91,7 @@ macOS 商店版可通过系统文件夹选择面板迁移资料库，使用安�
 
 ## 更新
 
-GitHub 安装的桌面版在 **设置 → 通用 → 软件更新** 检查更新，macOS 也可使用 **Motion → 检查更新…**。缺少更新签名配置时只提供发布页入口。macOS 商店版和 iOS 由 TestFlight / App Store 渠道更新，不使用应用内安装器。Android 调试版的安装和更新见 [Android 指南](android.md)。macOS 原生 TestFlight 自 1.0.4 起提供，安装需经 Apple 处理及测试组分发。
+GitHub 安装的桌面版在 **设置 → 通用 → 软件更新** 检查更新，macOS 也可使用 **Motion → 检查更新…**。缺少更新签名配置时只提供发布页入口。macOS 商店版和 iOS 由 TestFlight / App Store 渠道更新，不使用应用内安装器。Android 可在 GitHub Release 下载同一签名的新版 ARM64 APK 覆盖安装。调试版迁移和证书校验见 [Android 指南](android.md)。macOS 原生 TestFlight 自 1.0.4 起提供，安装需经 Apple 处理及测试组分发。
 
 ## 相关说明
 

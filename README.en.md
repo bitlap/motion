@@ -4,7 +4,7 @@
 <p align="center"><a href="./README.md">简体中文</a> · <a href="https://github.com/bitlap/motion/releases/latest">Download</a> · <a href="./docs/README.md">Documentation</a></p>
 <p align="center">
   <a href="https://github.com/bitlap/motion/releases/latest"><img src="https://img.shields.io/github/v/release/bitlap/motion?style=flat" alt="Latest release"></a>
-  <a href="#download"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS%20%7C%20Android-64748b?style=flat" alt="Supported platforms: macOS, Windows, iOS, Android (preview)"></a>
+  <a href="#download"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS%20%7C%20Android-64748b?style=flat" alt="Supported platforms: macOS, Windows, iOS, Android"></a>
   <a href="https://github.com/bitlap/motion/actions/workflows/ci.yml"><img src="https://github.com/bitlap/motion/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue.svg" alt="GPL-3.0-only"></a>
 </p>
@@ -19,9 +19,11 @@ Motion brings documents, spreadsheets, databases, and whiteboards into one works
 | macOS · Intel | [Latest release](https://github.com/bitlap/motion/releases/latest) — `macos-x64.dmg` |
 | Windows · x64 | [Latest release](https://github.com/bitlap/motion/releases/latest) — `windows-x64.exe` |
 | iPhone / iPad · iOS 16.4+ | [Build from source](./docs/ios.md); TestFlight is invitation-only; no public installation link |
-| Android · ARM64 (developer preview) | [Build from source](./docs/android.md) or check [Actions for debug APKs](https://github.com/bitlap/motion/actions/workflows/android.yml). No production APK yet. |
+| Android · ARM64 | [Latest release](https://github.com/bitlap/motion/releases/latest) — `android-arm64.apk` · [Installation and verification](./docs/android.md) |
 
-macOS and Windows installers share a GitHub Release. iOS builds are distributed through TestFlight. GitHub desktop updates are available in **Settings → General → Software update**. See [checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
+macOS, Windows and Android installers share a GitHub Release. iOS builds are distributed through TestFlight. GitHub desktop updates are available in **Settings → General → Software update**. See [desktop checksums](https://github.com/bitlap/motion/releases/latest/download/SHA256SUMS.txt) and the [release guide](./docs/releases.md).
+
+Switching from an Android debug build? Export each workspace to a backup outside the app before uninstalling it. Subsequent signed releases support in-place updates.
 
 Native macOS TestFlight builds are built and uploaded on version tags starting with 1.0.4; installation requires Apple processing and test group distribution. See the [store channel guide](./docs/macos-testflight.md) (Chinese).
 
