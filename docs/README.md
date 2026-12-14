@@ -17,7 +17,7 @@
 | [统一发布](releases.md) | 所有平台共用版本和标签，分平台构建、签名及分发 |
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
-仓库中的版本说明：[1.0.4](releases/1.0.4.md) · [1.0.3](releases/1.0.3.md) · [1.0.2](releases/1.0.2.md) · [1.0.1](releases/1.0.1.md) · [1.0.0](releases/1.0.0.md)。安装包及已发布版本以 [GitHub Releases](https://github.com/bitlap/motion/releases) 为准。
+仓库中的版本说明：[1.0.5](releases/1.0.5.md) · [1.0.4](releases/1.0.4.md) · [1.0.3](releases/1.0.3.md) · [1.0.2](releases/1.0.2.md) · [1.0.1](releases/1.0.1.md) · [1.0.0](releases/1.0.0.md)。安装包及已发布版本以 [GitHub Releases](https://github.com/bitlap/motion/releases) 为准。
 
 ## 历史验证记录
 
