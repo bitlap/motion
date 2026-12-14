@@ -25,9 +25,16 @@ async function download(src: string) {
       await reader.cancel()
       throw new Error()
     }
-    chunks.push(new Uint8Array(value))
+    chunks.push(value)
   }
-  return new Uint8Array(await new Blob(chunks).arrayBuffer())
+  // 直接合并已经限长的响应，避免通过 Blob 再做一次异步读回。
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.length
+  }
+  return bytes
 }
 
 export function RemoteImage({ src, alt, save }: { src: string; alt: string; save?: (file: File) => Promise<void> }) {

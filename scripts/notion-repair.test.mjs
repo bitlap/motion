@@ -102,10 +102,12 @@ test('按需保存外链仅修改选中图片，失败不改正文，折叠可�
       return count === 1 ? new Response('error', { status: 404 }) :
         new Response(Uint8Array.from(atob(png), c => c.charCodeAt(0)))
     }
-    const decode = window.createImageBitmap
     window.createImageBitmap = async file => {
-      if (file.type !== 'image/png') throw new Error('Unexpected MIME')
-      return decode(document.createElement('canvas'))
+      if (file.type !== 'image/png' || file.size !== atob(png).length) throw new Error('Unexpected PNG')
+      // 避免异步解码线程与 Chromium 虚拟时钟竞速，仍返回可关闭的真实 ImageBitmap。
+      const canvas = new OffscreenCanvas(1, 1)
+      canvas.getContext('2d').fillRect(0, 0, 1, 1)
+      return canvas.transferToImageBitmap()
     }
     const ref = '![link](https://example.invalid/image.png)'
     let blocks = [{ id: '1', kind: 'markdown', text: 'Intro ' + ref + ' ' + ref },
@@ -131,8 +133,7 @@ test('按需保存外链仅修改选中图片，失败不改正文，折叠可�
       await tick()
       const failed = blocks[0].text.endsWith(ref) && !!document.querySelector('.remote-image [role=alert]')
       save().click()
-      await tick()
-      for (let i = 0; i < 25 && !assets.local; i++) await tick()
+      for (let i = 0; i < 25 && !blocks[0].text.includes('motion-asset:local'); i++) await tick()
       window.finishFixture({before, count, expanded, collapsed: toggle().getAttribute('aria-expanded'),
         failed, saved: assets.local, correct: blocks[0].text === 'Intro ' + ref + ' ![link](motion-asset:local)'})
     })().catch(e => window.finishFixture({error: String(e)}))
