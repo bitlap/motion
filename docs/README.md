@@ -19,6 +19,7 @@
 | [发布检查清单](../RELEASE_CHECKLIST.md) | 官网、实现、渠道与逐次证据核对 |
 | [平台能力](platform-support.md) | 共享功能、原生适配、CI 与分发限制 |
 | [统一发布](releases.md) | 所有平台共用版本和标签，分平台构建、签名及分发 |
+| [代理工作约定](../AGENTS.md) | 按任务执行检查、发布及敏感资料保护 |
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
 仓库中的版本说明：[1.0.6](releases/1.0.6.md) · [1.0.5](releases/1.0.5.md) · [1.0.4](releases/1.0.4.md) · [1.0.3](releases/1.0.3.md) · [1.0.2](releases/1.0.2.md) · [1.0.1](releases/1.0.1.md) · [1.0.0](releases/1.0.0.md)。安装包及已发布版本以 [GitHub Releases](https://github.com/bitlap/motion/releases) 为准。

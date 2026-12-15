@@ -2,6 +2,8 @@
 
 感谢参与 Motion。问题反馈请提供运行平台、版本、复现步骤和预期结果；界面问题可以附上截图。较大的功能或协议变更建议先通过 Issue 说明目标和影响范围。
 
+自动化代理先阅读 [AGENTS.md](AGENTS.md)，发布任务按 [发布检查清单](RELEASE_CHECKLIST.md)选择阶段；两者不扩大任务授权。
+
 ## 开发
 
 环境、运行命令和目录结构见 [开发指南](docs/development.md)。共享业务放在 `frontend/src/shared/` 和 Rust `shared/`，系统调用与生命周期放在平台适配器或原生插件中。新增功能优先复用数据模型和同步协议。
@@ -22,7 +24,7 @@
 ```sh
 npm run build
 cargo fmt --manifest-path native/Cargo.toml -- --check
-cargo test --locked --manifest-path native/Cargo.toml
+cargo test --workspace --locked --manifest-path native/Cargo.toml
 ```
 
 iOS 改动另见 [iOS 构建与验证](docs/ios.md)。纯文档或注释改动检查链接、格式和注释是否符合实现；无需为其新增行为测试。纯官网改动按 [官网说明](site/README.md) 检查，不运行应用构建或原生 CI；混合修改仍检查受影响的应用平台。生成内容需要通过对应生成器更新。
