@@ -15,13 +15,17 @@ LANGS = {'zh-CN': ('', '中文'), 'en': ('en/', 'EN')}
 SCENES = ('document', 'database', 'whiteboard')
 
 
-def render(base, lang, raw):
+def render(base, lang, raw, script):
     t = {key: escape(value) for key, value in raw.items()}
     folder, _ = LANGS[lang]
     root = '../' if folder else './'
     alternates = ''.join(f'<link rel="alternate" hreflang="{code}" href="{base}{path}">'
                          for code, (path, _) in LANGS.items())
-    switches = ''.join(f'<a href="{root}{path}" lang="{code}" hreflang="{code}" '
+    # 中文和自动选择共用根路径，显式链接在新标签页也应保持中文。
+    def language_url(path):
+        return root + (path or '?lang=zh-CN')
+
+    switches = ''.join(f'<a href="{language_url(path)}" lang="{code}" hreflang="{code}" '
                        f'{"aria-current=page" if code == lang else ""}>{name}</a>'
                        for code, (path, name) in LANGS.items())
 
@@ -38,6 +42,7 @@ def render(base, lang, raw):
     </details>''' for i, scene in enumerate(SCENES))
     return f'''<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8">
+<script>{script}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{t['title']}</title><meta name="description" content="{t['description']}">
@@ -51,7 +56,7 @@ def render(base, lang, raw):
 </head><body>
 <a class="skip" href="#main">{t['skip']}</a>
 <header class="wrap">
-  <a class="brand" href="{root}{folder}" aria-label="Motion"><img src="{root}media/icon.png" width="40" height="40" alt="">Motion</a>
+  <a class="brand" href="{language_url(folder)}" aria-label="Motion"><img src="{root}media/icon.png" width="40" height="40" alt="">Motion</a>
   <div class="header-links"><nav aria-label="Motion"><a href="#features">{t['navFeatures']}</a><a href="#download">{t['navDownload']}</a><a href="{DOCS}README.md">{t['navDocs']}</a></nav>
   <nav class="languages" aria-label="{t['languages']}">{switches}</nav></div>
 </header>
@@ -96,6 +101,7 @@ def render(base, lang, raw):
 
 
 def build(base):
+    script = (HERE / 'language.js').read_text(encoding='utf-8')
     translations = json.loads((HERE / 'copy.json').read_text(encoding='utf-8'))
     if set(translations) != set(LANGS):
         raise ValueError('语言页面与翻译不一致')
@@ -116,7 +122,7 @@ def build(base):
     for lang, (folder, _) in LANGS.items():
         destination = OUT / folder / 'index.html'
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(render(base, lang, translations[lang]), encoding='utf-8')
+        destination.write_text(render(base, lang, translations[lang], script), encoding='utf-8')
     urls = ''.join(f'<url><loc>{base}{folder}</loc></url>' for folder, _ in LANGS.values())
     (OUT / 'sitemap.xml').write_text(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n', encoding='utf-8')
     (OUT / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n', encoding='utf-8')

@@ -37,6 +37,13 @@ for path in pages:
     assert {a['hreflang'] for a in alternates} == {'zh-CN', 'en', 'x-default'}
     assert any(a['hreflang'] == lang and a['href'] == canonical for a in alternates)
     assert len(page.select('a', **{'aria-current': 'page'})) == 1
+    assert page.select('script') == [{}]
+    for code, destination in [('zh-CN', OUT), ('en', OUT / 'en')]:
+        switch, = page.select('a', hreflang=code)
+        target = urlsplit(switch['href'])
+        assert (path.parent / target.path).resolve() == destination
+        assert target.query == ('lang=zh-CN' if code == 'zh-CN' else '')
+        assert (switch.get('aria-current') == 'page') == (code == lang)
     assert page.select('meta', name='description')[0]['content'].strip()
     assert len(page.select('details', name='features')) == 3
     assert sum('open' in a for a in page.select('details')) == 1
