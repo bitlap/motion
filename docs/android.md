@@ -42,11 +42,13 @@ npm run android:build -- --debug --apk --target aarch64
 
 连接开启 USB 调试的设备，运行 `adb devices` 确认已授权，再运行 `npm run android:dev`。前端支持热更新。x86_64 模拟器需要额外安装 `rustup target add x86_64-linux-android`。仅检查前端可执行 `npm run build:android`，输出目录为 `dist-android/`。
 
+运行 `npm run android:build -- --apk --target aarch64` 可生成未签名的 ARM64 Release 包。Android 发布构建按体积优化 Rust 代码并去除符号。APK 内的原生库使用压缩存储，安装时系统会在设备上解压，因此下载大小与安装占用不同。
+
 ## GitHub Actions
 
 推送版本标签后，发布工作流会构建、签名并把 APK 及其校验文件追加到同一 GitHub Release。签名与其他平台独立，所需环境配置见[发布指南](releases.md#android-签名)。
 
-[Android APK 工作流](https://github.com/bitlap/motion/actions/workflows/android.yml) 也支持手动运行。留空 `source_tag` 构建调试包。填写已有标签（例如 `v1.0.6`）会检出该标签，生成未签名的 Release 包，供维护者核对提交后补发。手动构建的中间产物保留 7 天，不自动发布。
+[Android APK 工作流](https://github.com/bitlap/motion/actions/workflows/android.yml) 也支持手动运行。留空 `source_tag` 默认构建调试包，勾选 `release_build` 可试打所选分支的未签名 Release 包。填写已有标签（例如 `v1.0.6`）会检出该标签，生成未签名的 Release 包，供维护者核对提交后补发。手动构建的中间产物保留 7 天，不自动发布。
 
 维护者可用 `python3 -I scripts/sign-android.py 输入.apk 输出目录 v1.0.6` 签名。需事先设置 `ANDROID_BUILD_TOOLS`、`ANDROID_KEYSTORE_PATH` 和 `ANDROID_KEYSTORE_PASSWORD`。只上传签名脚本生成的 APK 和校验文件。严禁将口令、私钥或密钥库提交到仓库。
 

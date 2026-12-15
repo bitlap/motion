@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { configureApkPackaging } from './android-packaging.mjs'
 import { resolve, delimiter } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -25,8 +26,23 @@ function tauri(...parameters) {
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
+function preparePackaging() {
+  const path = resolve(native, 'gen/android/app/build.gradle.kts')
+  const source = readFileSync(path, 'utf8')
+  const updated = configureApkPackaging(source)
+  if (updated !== source) writeFileSync(path, updated)
+}
+if (action === 'build' && !args.includes('--debug') && !args.includes('-d')) {
+  // 仅覆盖 Android 发布构建，桌面和 iOS 沿用各自的 Cargo 配置。
+  env.CARGO_PROFILE_RELEASE_STRIP = 'symbols'
+  env.CARGO_PROFILE_RELEASE_OPT_LEVEL = 's'
+  env.CARGO_PROFILE_RELEASE_LTO = 'thin'
+  env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
+  preparePackaging()
+}
 tauri('android', action, ...(action === 'init' ? ['--ci', '--skip-targets-install'] : []), ...args)
 if (action === 'init') {
+  preparePackaging()
   const main = resolve(native, 'gen/android/app/src/main')
   // 资料库和同步凭据留在应用私有目录，避免系统自动备份到个人云盘。
   const manifest = resolve(main, 'AndroidManifest.xml')

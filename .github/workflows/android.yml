@@ -5,9 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       source_tag:
-        description: '已有版本标签（例如 v1.0.6）。留空构建调试包，填写时仅构建未签名的 Release 包。'
+        description: '已有版本标签（例如 v1.0.6）。填写时构建该标签的未签名 Release 包。'
         type: string
         required: false
+      release_build:
+        description: '未填写标签时，构建当前分支的未签名 Release 包'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +25,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
       BUILD_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.source_tag }}
+      BUILD_VARIANT: ${{ (github.event_name == 'push' || inputs.source_tag || inputs.release_build) && 'release' || 'debug' }}
     steps:
       - name: Validate build source
         run: |
@@ -57,7 +62,7 @@ jobs:
       - name: Build ARM64 APK
         run: |
           flags=()
-          if [[ -z "$BUILD_TAG" ]]; then flags+=(--debug); fi
+          if [[ "$BUILD_VARIANT" == debug ]]; then flags+=(--debug); fi
           npm run android:build -- --ci --apk "${flags[@]}" --target aarch64
       - name: Check build type and native library
         id: apk
@@ -67,14 +72,17 @@ jobs:
           apk=${files[0]}
           tools="$ANDROID_HOME/build-tools/36.0.0"
           unzip -Z1 "$apk" | grep -Fx 'lib/arm64-v8a/libmotion_lib.so'
-          if [[ -z "$BUILD_TAG" ]]; then
+          echo "APK bytes: $(stat -c %s "$apk")"
+          unzip -lv "$apk" lib/arm64-v8a/libmotion_lib.so
+          if [[ "$BUILD_VARIANT" == debug ]]; then
             "$tools/apksigner" verify "$apk"
             artifact=Motion-android-arm64-debug
           else
             [[ "$apk" == */release/*-unsigned.apk ]]
             "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest.txt"
             grep -F "package: name='org.bitlap.motion'" "$RUNNER_TEMP/manifest.txt"
-            grep -F "versionName='${BUILD_TAG#v}'" "$RUNNER_TEMP/manifest.txt"
+            version=$(node -p "require('./package.json').version")
+            grep -F "versionName='$version'" "$RUNNER_TEMP/manifest.txt"
             if grep -q 'application-debuggable' "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
             artifact=motion-android-arm64-unsigned
           fi

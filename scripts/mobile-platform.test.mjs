@@ -2,6 +2,18 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { readFile } from 'node:fs/promises'
+import { configureApkPackaging } from './android-packaging.mjs'
+
+test('Android 重复初始化时只配置一次原生库压缩，保留调试符号规则', () => {
+  const debug = 'packaging { jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so") }'
+  const original = `android {\r\n    buildTypes { getByName("debug") { ${debug} } }\r\n}`
+  const updated = configureApkPackaging(original)
+  assert.ok(updated.startsWith('android {\r\n    packaging { jniLibs.useLegacyPackaging = true }\r\n'))
+  assert.ok(updated.includes(debug))
+  assert.equal(configureApkPackaging(updated), updated)
+  assert.throws(() => configureApkPackaging('plugins {}'), /Unexpected Android packaging/)
+  assert.throws(() => configureApkPackaging(updated.replace('= true', '= false')), /Unexpected Android packaging/)
+})
 
 async function platform(target, native, navigatorPlatform, distribution = 'direct') {
   const result = await build({
