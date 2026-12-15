@@ -15,6 +15,7 @@
 | [iOS 开发](ios.md) | 原生能力、小屏适配、构建与真机验证 |
 | [macOS TestFlight 与商店沙盒](macos-testflight.md) | Universal 构建、目录授权、分发签名与标签上传 |
 | [README 与商店展示图](app-store-screenshots.md) | 截图来源、尺寸、文案、生成步骤与上架前需补齐的素材 |
+| [产品官网](../site/README.md) | 中英文页面、真实截图、构建检查与 GitHub Pages 部署 |
 | [统一发布](releases.md) | 所有平台共用版本和标签，分平台构建、签名及分发 |
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 

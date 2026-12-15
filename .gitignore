@@ -44,3 +44,6 @@ native/plugins/motion-mobile/.tauri/
 /release/
 
 dist-macos-store/
+
+# 独立产品官网生成目录
+/dist-site/
