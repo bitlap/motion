@@ -34,4 +34,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
       - name: 检查分平台发布说明
-        run: test -s "docs/releases/${GITHUB_REF_NAME#v}.md"
+        run: node scripts/check-release-notes.mjs
+      - name: 核对官网内容与静态资源
+        run: |
+          python3 site/build.py --base https://bitlap.org/motion/
+          python3 site/check.py

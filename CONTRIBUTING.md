@@ -25,7 +25,7 @@ cargo fmt --manifest-path native/Cargo.toml -- --check
 cargo test --locked --manifest-path native/Cargo.toml
 ```
 
-iOS 改动另见 [iOS 构建与验证](docs/ios.md)。纯文档或注释改动检查链接、格式和注释是否符合实现；无需为其新增行为测试。生成内容需要通过对应生成器更新。
+iOS 改动另见 [iOS 构建与验证](docs/ios.md)。纯文档或注释改动检查链接、格式和注释是否符合实现；无需为其新增行为测试。纯官网改动按 [官网说明](site/README.md) 检查，不运行应用构建或原生 CI；混合修改仍检查受影响的应用平台。生成内容需要通过对应生成器更新。
 
 ## Pull Request
 
@@ -33,4 +33,4 @@ PR 标题和说明使用中文，采用[仓库模板](.github/pull_request_templ
 
 保持改动聚焦。界面变动可附实际截图；存储或同步变动应说明兼容性、并发及失败恢复影响。未运行的检查或尚未验证的设备、签名发布应明确注明。提交前检查 `git diff --check`，不要把生成工程、依赖缓存、真实资料库或签名文件加入提交。
 
-所有平台共用纯数字版本及一个 `vX.Y.Z` 标签，在同一个 Release 中提供不同平台安装包；发布说明按平台分章节。具体流程见[发布指南](docs/releases.md)。
+所有平台共用纯数字版本及一个 `vX.Y.Z` 标签，在同一个 Release 中提供不同平台安装包；发布说明按平台分章节。发布前对照[平台能力](docs/platform-support.md)执行[发布检查清单](RELEASE_CHECKLIST.md)，具体流程见[发布指南](docs/releases.md)。

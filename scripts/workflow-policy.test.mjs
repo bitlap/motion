@@ -89,3 +89,22 @@ test('Apple 渠道在签名前写入迁移后的稳定构建号，发布凭据�
     assert.doesNotMatch(JSON.stringify(job.env ?? {}), /MOTION_BUILD_NUMBER/)
   }
 })
+
+test('官网与应用构建隔离，日常前端检查覆盖四种分发模式', () => {
+  const ci = workflows['ci.yml']
+  assert.equal(ci.jobs.frontend.if, "needs.changes.outputs.frontend == 'true'")
+  assert.ok(ci.jobs.changes.steps.some(step => step.run === 'node --test scripts/ci-changes.test.mjs'))
+  const commands = ci.jobs.frontend.steps.map(step => step.run ?? '').join('\n')
+  for (const mode of ['ios', 'android', 'macos-store']) assert.ok(commands.includes(`--mode ${mode}`), mode)
+  assert.match(JSON.stringify(ci.jobs.desktop), /cargo test --workspace --locked/)
+  assert.match(JSON.stringify(ci.jobs.desktop), /--features macos-app-store/)
+  const pages = workflows['pages.yml']
+  assert.equal(pages.jobs.deploy.needs, 'build')
+  assert.match(pages.jobs.deploy.if, /github.event_name != 'pull_request'/)
+  assert.match(pages.jobs.deploy.if, /refs\/heads\/master/)
+  assert.doesNotMatch(JSON.stringify(pages), /npm ci|cargo |secrets\.|android:build|ios:archive/)
+  const validation = JSON.stringify(workflows['release-validation.yml'])
+  for (const command of ['node scripts/check-release-notes.mjs', 'python3 site/build.py', 'python3 site/check.py']) {
+    assert.ok(validation.includes(command), command)
+  }
+})

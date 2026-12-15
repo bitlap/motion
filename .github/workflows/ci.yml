@@ -30,6 +30,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+      # 轻量范围测试始终运行；纯官网改动不会安装 npm 依赖或启动应用构建。
+      - run: node --test scripts/ci-changes.test.mjs
       - id: scope
         run: node scripts/ci-changes.mjs
         env:
@@ -54,9 +56,11 @@ jobs:
       - run: node --test scripts/ci-changes.test.mjs scripts/release.test.mjs scripts/workflow-policy.test.mjs scripts/macos-store-config.test.mjs scripts/apple-build-number.test.mjs
       - run: npm run test:i18n
       - run: npm run test:editor
-      # build 已包含平台测试与 TypeScript 检查；iOS 只需额外生成对应模式的产物。
+      # build 已包含共享回归与类型检查，另生成各平台模式，检查能力开关和资源边界。
       - run: npm run build
       - run: npm exec -- vite build --config frontend/vite.config.ts --mode ios
+      - run: npm exec -- vite build --config frontend/vite.config.ts --mode android
+      - run: npm exec -- vite build --config frontend/vite.config.ts --mode macos-store
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.changes.outputs.desktop == 'true' || needs.changes.outputs.ios == 'true'
         with:
@@ -109,7 +113,11 @@ jobs:
       - run: npm run test:icloud
         if: runner.os == 'macOS'
       - name: 检查与测试原生后端
-        run: cargo test --locked --manifest-path native/Cargo.toml
+        run: cargo test --workspace --locked --manifest-path native/Cargo.toml
+
+      - name: 检查 macOS 商店后端特性
+        if: runner.os == 'macOS'
+        run: cargo check --locked --lib --no-default-features --features macos-app-store --manifest-path native/Cargo.toml
 
   ios:
     name: iOS Rust 后端检查

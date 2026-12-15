@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { validateReleaseNotes } from './release-notes.mjs'
 
 export function prepareRelease({ tag, repository, directory = 'release', notesDirectory = 'docs/releases' }) {
   const version = /^v(\d+\.\d+\.\d+)$/.exec(tag ?? '')?.[1]
@@ -28,7 +29,7 @@ export function prepareRelease({ tag, repository, directory = 'release', notesDi
   }))
   const notes = join(notesDirectory, `${version}.md`)
   const body = readFileSync(notes, 'utf8')
-  if (!['macOS', 'Windows', 'iOS'].every(platform => body.includes(`## ${platform}\n`))) throw new Error('发布说明必须包含 macOS、Windows 和 iOS 章节。')
+  validateReleaseNotes(version, body)
   writeFileSync(join(directory, 'latest.json'), JSON.stringify({ version, platforms }, null, 2) + '\n')
   writeFileSync(join(directory, 'SHA256SUMS.txt'), checksums)
   return { version, notes, files: [...payloads, 'latest.json', 'SHA256SUMS.txt'] }

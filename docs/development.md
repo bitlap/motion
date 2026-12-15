@@ -23,6 +23,8 @@ cargo fmt --manifest-path native/Cargo.toml -- --check
 
 `npm run build` 在类型检查与打包前执行移动能力、空间与删除恢复、表格及弹窗布局检查；macOS 额外运行 iCloud 检查，其他平台跳过 iCloud 检查。Windows 不编译或注册 iCloud 后端命令。`npm run build:ios` 使用同一组构建前检查，`npm run build:macos-store` 只执行类型检查与商店前端打包，商店 CI 另行运行平台、签名配置及国际化检查。
 
+CI 按路径区分官网、共享前端与平台后端。纯官网/文档只运行轻量范围检查，官网另由 Pages 构建部署；前端检查覆盖桌面、iOS、Android、macOS 商店四种模式。桌面后端使用 `cargo test --workspace` 包含移动插件单元测试，macOS 另检查商店后端特性。完整平台归档与签名仍只在标签阶段执行，详见[发布清单](../RELEASE_CHECKLIST.md)和[平台能力](platform-support.md)。
+
 国际化与富文本编辑的独立检查分别为 `npm run test:i18n` 和 `npm run test:editor`。弹窗布局检查依赖 Chromium；未找到浏览器时会跳过，构建通过不等于布局检查已经执行。具体环境和检查范围见 [iOS 验证](ios.md#验证)。
 
 macOS 调试应用可用 `npm run desktop -- build --debug --bundles app` 构建，产物位于 `native/target/debug/bundle/macos/Motion.app`。默认开发及 CI 临时签名不具备 iCloud 权限。
