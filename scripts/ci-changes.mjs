@@ -8,7 +8,7 @@ export function ciScope(paths) {
   let desktop = false
   let ios = false
   for (const path of paths) {
-    if (/^(docs\/|README(?:\.[^/]+)?\.md$|CONTRIBUTING\.md$|\.github\/(?:pull_request_template\.md$|ISSUE_TEMPLATE\/))/.test(path)) continue
+    if (/^(site\/|\.github\/workflows\/pages\.yml$|docs\/|README(?:\.[^/]+)?\.md$|CONTRIBUTING\.md$|\.github\/(?:pull_request_template\.md$|ISSUE_TEMPLATE\/))/.test(path)) continue
     if (/^frontend\//.test(path) || /^\.github\/workflows\/(?:android|desktop|ios-testflight|macos-testflight|release-validation)\.yml$/.test(path) ||
         /^scripts\/(?:sign-android\.py|workflow-policy\.test\.mjs)$/.test(path)) { frontend = true; continue }
     if (/^(native\/src\/platform\/(?:desktop|macos)\/|native\/icons\/|native\/(?:tauri\.icloud\.conf\.json|Info(?:\.icloud)?\.plist|Entitlements\.icloud\.plist)$|scripts\/desktop\.mjs$)/.test(path)) desktop = true
