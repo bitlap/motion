@@ -2,6 +2,8 @@
 
 macOS、Windows、iOS 和 Android 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别启动桌面 GitHub Release、iOS TestFlight 和 macOS TestFlight 三套独立工作流。文件名区分平台与架构，发布说明按 macOS、Windows、iOS、Android 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
 
+发布前执行[发布检查清单](../RELEASE_CHECKLIST.md)，同时核对[平台能力](platform-support.md)和中英文官网；不要仅检查安装包构建。
+
 ## 版本与产物
 
 | 平台 | 产物 | 安装与更新 |
@@ -17,11 +19,11 @@ macOS、Windows、iOS 和 Android 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标
 ## 持续集成与发布流程
 
 - `android.yml` 由 `desktop.yml` 在版本校验通过后调用，构建 ARM64 Release APK。手动运行只会产生调试包或指定标签的未签名构建，不会接触发布密钥。
-- `ci.yml`：PR 和 `master` 推送按改动范围检查。纯前端修改只运行共享回归、TypeScript 与桌面/iOS 前端构建，不启动 Rust；原生修改按平台运行 macOS x64、Windows x64 后端测试或 iOS ARM64 库检查。普通 CI 不构建模拟器 App、商店 Universal 或安装包，不读取分发凭据。
+- `ci.yml`：PR 和 `master` 推送按改动范围检查。纯官网或文档改动只运行轻量范围检查，官网由独立 `pages.yml` 检查部署；纯前端修改运行共享回归、TypeScript 与桌面/iOS/Android/macOS 商店四种前端模式构建，不启动 Rust；原生修改按平台运行 macOS x64、Windows x64 后端测试或 iOS ARM64 库检查。普通 CI 不构建模拟器 App、商店 Universal 或安装包，不读取分发凭据。
 - `desktop.yml`（Desktop Release）：仅由 `v*` 标签推送启动，独立构建 macOS ARM64/x64 DMG、Windows x64 EXE 及更新签名，随后校验并发布 GitHub Release。桌面安装包就绪后先发布。独立的 Android 签名任务完成后向同一 Release 追加 APK 和 SHA-256 文件，并核对上传摘要。不会改写已有同名文件。
 - `ios-testflight.yml`（iOS TestFlight）：仅由同一 `v*` 标签启动，独立执行 iOS 真机签名、归档、IPA 导出与 TestFlight 上传。IPA 保存为本工作流的 Actions 产物，保留七天。
 - `macos-testflight.yml`（macOS TestFlight）：仅由同一 `v*` 标签启动，独立构建、签名 Universal 商店应用，生成 PKG 并上传 TestFlight，不等待 Apple 后续处理。
-- `release-validation.yml`：供三个 tag 工作流复用的发布前检查，不负责构建或跨渠道汇总。检查统一 `vX.Y.Z` 版本、发布说明和同一提交的 `master` CI 记录。
+- `release-validation.yml`：供三个 tag 工作流复用的发布前检查，不负责构建或跨渠道汇总。检查统一 `vX.Y.Z` 版本、非空分平台发布说明、官网源码与资源，以及同一提交的 `master` CI 记录。官网内容是否准确仍按发布清单对照实现和公开版本人工核对。
 
 三个发布渠道互不调用，不能通过 PR、分支推送或手动启动分发工作流；`CI` 仍可手动运行验证。标签必须指向已完成主分支 CI 的提交。若标签推送过早，等待 CI 成功后只重跑所需渠道，不移动标签。某套 TestFlight 的凭据、签名或上传失败不会阻塞桌面 GitHub Release，两个 Apple 渠道也互不阻塞。
 
@@ -66,13 +68,14 @@ iOS 使用 GitHub `ios-release` Environment，只允许 `v*` 标签进入，脚�
 
 ## 发布步骤
 
-1. 同步所有版本文件，并在 `docs/releases/X.Y.Z.md` 编写各平台更新说明，包含 `## macOS`、`## Windows`、`## iOS`、`## Android` 章节。参考 [1.0.6 发布说明](releases/1.0.6.md)。
+1. 按发布清单核对官网、README、离线帮助与各平台实现；更新预览、内测和正式分发限制。官网修改通过独立 Pages 工作流上线后回读。同步所有版本文件，并在 `docs/releases/X.Y.Z.md` 编写各平台更新说明，包含 `## macOS`、`## Windows`、`## iOS`、`## Android` 章节。参考 [1.0.6 发布说明](releases/1.0.6.md)。
 2. 按改动范围完成构建和检查，提交并合并到 `master`，等待该提交的 `CI` 流水线成功。
 3. 在所需提交创建并推送唯一版本标签：
 
 ```sh
 node scripts/check-release.mjs desktop
 node scripts/check-release.mjs ios
+node scripts/check-release-notes.mjs
 node --test scripts/release.test.mjs
 git tag v1.0.0
 git push origin v1.0.0

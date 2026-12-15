@@ -8,8 +8,8 @@ import { ciScope, changedPaths } from './ci-changes.mjs'
 
 const all = { frontend: true, desktop: true, ios: true }
 test('文档不启动编译，共享和未知文件检查全部平台', () => {
-  assert.deepEqual(ciScope(['README.md', 'README.en.md', 'CONTRIBUTING.md', 'docs/images/ios/sample.png', 'site/build.py', 'site/style.css', '.github/workflows/pages.yml']), { frontend: false, desktop: false, ios: false })
-  for (const path of ['native/src/shared/sync/mod.rs', 'native/Cargo.lock', 'native/tauri.conf.json', 'package-lock.json', '.github/workflows/ci.yml', 'unknown-file']) {
+  assert.deepEqual(ciScope(['README.md', 'README.en.md', 'CONTRIBUTING.md', 'RELEASE_CHECKLIST.md', 'docs/images/ios/sample.png', 'site/build.py', 'site/style.css', '.github/workflows/pages.yml']), { frontend: false, desktop: false, ios: false })
+  for (const path of ['native/src/shared/sync/mod.rs', 'native/plugins/motion-mobile/src/transfer.rs', 'native/plugins/motion-mobile/src/mobile.rs', 'native/plugins/motion-mobile/Cargo.toml', 'native/plugins/motion-mobile/android/build.gradle.kts', 'native/Cargo.lock', 'native/tauri.conf.json', 'package-lock.json', '.github/workflows/ci.yml', 'unknown-file']) {
     assert.deepEqual(ciScope([path]), all, path)
   }
 })
@@ -65,4 +65,19 @@ test('Git 比较覆盖多提交推送、删除、跨平台重命名及 PR merge 
   writeFileSync(join(root, 'base-only.txt'), 'base changed')
   const updatedBase = commit('advance base')
   assert.deepEqual(changedPaths({ base: updatedBase, head, event: 'pull_request' }, git).sort(), ['new.txt', 'old.txt', 'second.txt'])
+})
+
+// 整个 PR 的路径求并集；不能因最后一次提交只有网页而漏掉前面的原生变更。
+test('官网单独修改跳过全部应用构建，混合及重命名改动保留原生检查', () => {
+  const website = ['site/build.py', 'site/style.css', 'site/copy.json', '.github/workflows/pages.yml',
+    'docs/images/desktop/desktop-document.jpg', 'docs/images/ios/iphone-document.png', 'README.md']
+  const skipped = { frontend: false, desktop: false, ios: false }
+  assert.deepEqual(ciScope(website), skipped)
+  assert.deepEqual(ciScope([...website, 'frontend/src/shared/ui/AppInformation.tsx']), { frontend: true, desktop: false, ios: false })
+  assert.deepEqual(ciScope([...website, 'native/src/shared/storage/local.rs']), all)
+  assert.deepEqual(ciScope(['native/src/shared/old.rs', 'site/new.rs']), all)
+  assert.deepEqual(ciScope(['site/old.rs', 'native/src/shared/new.rs']), all)
+  for (const path of ['scripts/ci-changes.mjs', 'scripts/ci-changes.test.mjs', 'scripts/release-notes.mjs', 'scripts/check-release-notes.mjs']) {
+    assert.deepEqual(ciScope([path]), { frontend: true, desktop: false, ios: false }, path)
+  }
 })

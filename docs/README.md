@@ -16,6 +16,8 @@
 | [macOS TestFlight 与商店沙盒](macos-testflight.md) | Universal 构建、目录授权、分发签名与标签上传 |
 | [README 与商店展示图](app-store-screenshots.md) | 截图来源、尺寸、文案、生成步骤与上架前需补齐的素材 |
 | [产品官网](../site/README.md) | 中英文页面、真实截图、构建检查与 GitHub Pages 部署 |
+| [发布检查清单](../RELEASE_CHECKLIST.md) | 官网、实现、渠道与逐次证据核对 |
+| [平台能力](platform-support.md) | 共享功能、原生适配、CI 与分发限制 |
 | [统一发布](releases.md) | 所有平台共用版本和标签，分平台构建、签名及分发 |
 | [参与贡献](../CONTRIBUTING.md) | 代码注释、文档、检查与 PR 约定 |
 
@@ -27,6 +29,7 @@
 
 | 记录 | 内容 |
 | --- | --- |
+| [发布与平台审查，2026-12-15](validation/release-audit-2026-12-15.md) | 官网、平台能力、发布检查与 CI 范围 |
 | [iOS，2026-12-12](validation/ios-2026-12-12.md) | 模拟器构建、原生 UI 检查与未覆盖项 |
 | [界面检查，2026-12-12](validation/ui-2026-12-12.md) | 1.0.1 发布候选的主题、示例和小屏布局 |
 | [移动端交互，2026-12-12](validation/mobile-interactions-2026-12-12.md) | 1.0.2 发布候选的菜单、滚动与移动操作入口 |

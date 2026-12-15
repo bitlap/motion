@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { prepareRelease } from './release.mjs'
+import { validateReleaseNotes } from './release-notes.mjs'
 
 test('桌面发布不依赖 iOS IPA，但要求三种安装包、更新和完整签名', t => {
   const directory = mkdtempSync(join(tmpdir(), 'motion-release-'))
@@ -52,4 +53,17 @@ test('CRLF 检出的所有版本文件可校验，真实版本差异仍被拒绝
   const ios = join(directory, 'native/tauri.ios.conf.json')
   writeFileSync(ios, JSON.stringify({ version: '999.0.0' }))
   assert.notEqual(check().status, 0)
+})
+
+test('新版发布说明要求四平台实质内容，保留旧版本重跑范围并兼容 CRLF', () => {
+  const old = '## macOS\nMac 更新\n## Windows\nWindows 更新\n## iOS\niOS 更新\n'
+  assert.deepEqual(validateReleaseNotes('1.0.5', old), ['macOS', 'Windows', 'iOS'])
+  const current = old + '## Android\nAndroid 更新\n'
+  for (const version of ['1.0.6', '1.1.0', '2.0.0']) {
+    assert.throws(() => validateReleaseNotes(version, old), /Android/)
+    assert.equal(validateReleaseNotes(version, current.replace(/\n/g, '\r\n')).length, 4)
+    assert.throws(() => validateReleaseNotes(version, old + '## Android\n  \n'), /Android/)
+    assert.throws(() => validateReleaseNotes(version, current + '## Android\n重复\n'), /Android/)
+    assert.throws(() => validateReleaseNotes(version, current.replace('## Windows', '### Windows')), /Windows/)
+  }
 })

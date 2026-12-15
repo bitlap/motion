@@ -2,17 +2,18 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-// 文档跳过构建，前端修改只检查前端；原生按平台筛选，未知路径检查全部平台。
+// 官网和文档只走独立的轻量检查；前端与流水线脚本不启动原生编译。
+// 混合改动取各路径能力的并集，未知路径仍检查全部平台。
 export function ciScope(paths) {
   let frontend = false
   let desktop = false
   let ios = false
   for (const path of paths) {
-    if (/^(site\/|\.github\/workflows\/pages\.yml$|docs\/|README(?:\.[^/]+)?\.md$|CONTRIBUTING\.md$|\.github\/(?:pull_request_template\.md$|ISSUE_TEMPLATE\/))/.test(path)) continue
+    if (/^(site\/|\.github\/workflows\/pages\.yml$|docs\/|README(?:\.[^/]+)?\.md$|(?:CONTRIBUTING|RELEASE_CHECKLIST)\.md$|\.github\/(?:pull_request_template\.md$|ISSUE_TEMPLATE\/))/.test(path)) continue
     if (/^frontend\//.test(path) || /^\.github\/workflows\/(?:android|desktop|ios-testflight|macos-testflight|release-validation)\.yml$/.test(path) ||
-        /^scripts\/(?:sign-android\.py|workflow-policy\.test\.mjs)$/.test(path)) { frontend = true; continue }
+        /^scripts\/(?:sign-android\.py|(?:workflow-policy\.test|ci-changes(?:\.test)?|release(?:-notes)?(?:\.test)?|check-release(?:-notes)?)\.mjs)$/.test(path)) { frontend = true; continue }
     if (/^(native\/src\/platform\/(?:desktop|macos)\/|native\/icons\/|native\/(?:tauri\.icloud\.conf\.json|Info(?:\.icloud)?\.plist|Entitlements\.icloud\.plist)$|scripts\/desktop\.mjs$)/.test(path)) desktop = true
-    else if (/^(native\/ios\/|native\/plugins\/motion-mobile\/|native\/tauri\.ios\.conf\.json$|scripts\/(?:ios[.-]|setup-ios-ci\.sh$))/.test(path)) ios = true
+    else if (/^(native\/ios\/|native\/plugins\/motion-mobile\/ios\/|native\/tauri\.ios\.conf\.json$|scripts\/(?:ios[.-]|setup-ios-ci\.sh$))/.test(path)) ios = true
     else desktop = ios = true
   }
   return { frontend: frontend || desktop || ios, desktop, ios }
