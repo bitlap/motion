@@ -27,7 +27,7 @@
     "whiteboardInfo": "用便签、图形、图片和连线梳理关系。需要跳出文字时，打开画板，把散落的想法连接起来。",
     "desktopAlt": "Motion 桌面端：",
     "phoneAlt": "Motion iPhone 端：",
-    "imageNote": "截图来自桌面布局预览与 iPhone 模拟器；英文页面沿用中文演示界面。",
+    "imageNote": "截图采自桌面布局预览和 iPhone 模拟器，均使用演示资料。",
     "valuesTitle": "你的资料，按你的方式保存。",
     "localTitle": "本地先行",
     "localInfo": "不用创建 Motion 账号。资料保存在设备上，离线也能继续编辑。",
@@ -55,7 +55,10 @@
     "issues": "反馈问题",
     "license": "开源许可",
     "footerDocs": "在线详细文档目前为中文。",
-    "privacy": "隐私政策"
+    "privacy": "隐私政策",
+    "contents": "本页目录",
+    "policyTitle": "隐私政策",
+    "backTop": "回到顶部"
   },
   "en": {
     "label": "EN",
@@ -85,7 +88,7 @@
     "whiteboardInfo": "Explore connections with sticky notes, shapes, images and lines. When words need more space, open a whiteboard and connect the pieces.",
     "desktopAlt": "Motion desktop: ",
     "phoneAlt": "Motion on iPhone: ",
-    "imageNote": "Screenshots use demo data in a desktop-layout preview and an iPhone simulator. The demo interface is in Chinese.",
+    "imageNote": "Screenshots show sample projects in the desktop preview and iPhone simulator.",
     "valuesTitle": "Your data. Your way.",
     "localTitle": "Local comes first",
     "localInfo": "No Motion account required. Your work stays on your device, ready to edit offline.",
@@ -113,6 +116,9 @@
     "issues": "Report an issue",
     "license": "License",
     "footerDocs": "Detailed online documentation is currently in Chinese.",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "contents": "On this page",
+    "policyTitle": "Privacy Policy",
+    "backTop": "Back to top"
   }
 }

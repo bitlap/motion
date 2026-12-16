@@ -11,7 +11,7 @@ README 直接引用 `docs/images/app-store/{ios,macos}/{zh-Hans,en-US}/` 中的 
 | iOS · iPhone | 1206 × 2622 | `docs/images/ios/iphone-*.png`，真实 iPhone 模拟器 |
 | Mac | 2560 × 1600 | `docs/images/desktop/desktop-*.jpg`，共享前端的桌面布局浏览器预览 |
 
-原始截图保留，展示图对截图整体缩放并添加边框、阴影与说明，不重绘界面或裁切内容。英文版使用英文标题，界面中的演示资料仍为中文。Mac 来源不是原生 macOS 窗口截图。
+原始截图保留，展示图对截图整体缩放并添加边框、阴影与说明，不重绘界面或裁切内容。中文原图放在表中路径，英文原图放在对应的 `en-US/` 子目录。标题、应用界面、页面名称、示例正文和画板文字都应与目标语言一致。官网与展示图共用这些原图。Mac 来源不是原生 macOS 窗口截图。
 
 输出为不透明 PNG。尺寸依据 [Apple 截屏规范](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)。当前 1206 × 2622 素材对应灵动岛 iPhone 的中等屏幕槽位，不能代替必填的大屏 iPhone 截图；上架前还需补齐对应素材。应用支持 iPad，也需独立采集符合其规格的界面，不能用手机截图拉伸替代。现有图片及边界检查不代表已满足完整的商店截图要求。
 
@@ -32,3 +32,5 @@ node scripts/render-app-store-screenshots.mjs "$motion_screenshot_tools"
 ## 上传记录
 
 2026-12-13 已上传至 Motion（App ID `6846366200`）的 iOS 1.0.0 与 macOS 1.0.3 草稿版本；简体中文、英语（美国）每个平台各 3 张，顺序与本清单一致。截屏上传后由 App Store Connect 自动保存，未提交审核或发布。
+
+2026-12-16 已替换上述两个草稿中的 6 张英文截图。逐张核对文件校验值和顺序，确认中文截图未变。此次只更新展示素材，未送审。

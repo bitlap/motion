@@ -6,7 +6,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from privacy import POLICIES, build_privacy
+from privacy import POLICIES, render_policy
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / 'site'
@@ -17,53 +17,76 @@ LANGS = {'zh-CN': ('', '中文'), 'en': ('en/', 'EN')}
 SCENES = ('document', 'database', 'whiteboard')
 
 
-def render(base, lang, raw, script):
+def render(base, lang, raw, script, *, privacy=False):
     t = {key: escape(value) for key, value in raw.items()}
     folder, _ = LANGS[lang]
-    root = '../' if folder else './'
-    alternates = ''.join(f'<link rel="alternate" hreflang="{code}" href="{base}{path}">'
-                         for code, (path, _) in LANGS.items())
-    # 中文和自动选择共用根路径，显式链接在新标签页也应保持中文。
-    def language_url(path):
-        return root + (path or '?lang=zh-CN')
+    root = '../' if privacy or folder else './'
+    home = root + (folder or '?lang=zh-CN')
+    product_link = home if privacy else ''
+    paths = {code: 'privacy/' + POLICIES[code][1] if privacy else route
+             for code, (route, _) in LANGS.items()}
+    path = paths[lang]
+    alternates = ''.join(f'<link rel="alternate" hreflang="{code}" href="{base}{route}">'
+                         for code, route in paths.items())
+    switches = ''.join(f'<a href="{root}{route or "?lang=zh-CN"}" lang="{code}" hreflang="{code}" '
+                       f'{"aria-current=page" if code == lang else ""}>{LANGS[code][1]}</a>'
+                       for code, route in paths.items())
+    # 商店链接固定语言，无脚本也能完整阅读，首页仍按浏览器偏好选择语言。
+    if privacy:
+        language_script = ''
+        title = t['policyTitle'] + ' · Motion'
+        description = POLICIES[lang][2]
+        image = 'icon.png'
+        body = render_policy(lang, t['contents'])
+        footer_link = f'<a href="#top">{t["backTop"]} ↑</a>'
+    else:
+        language_script = f'<script>{script}</script>'
+        title, description = t['title'], t['description']
+        image = folder + 'desktop-database.jpg'
+        body = product(root, folder, t)
+        footer_link = f'<a href="{root}privacy/{POLICIES[lang][1]}">{t["privacy"]}</a>'
+    return f'''<!doctype html>
+<html lang="{lang}"><head><meta charset="utf-8">
+{language_script}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{title}</title><meta name="description" content="{description}">
+<link rel="canonical" href="{base}{path}">{alternates}
+<link rel="alternate" hreflang="x-default" href="{base}{paths['zh-CN']}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Motion">
+<meta property="og:url" content="{base}{path}"><meta property="og:title" content="{title}">
+<meta property="og:description" content="{description}"><meta property="og:image" content="{base}media/{image}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="{root}media/icon.png"><link rel="stylesheet" href="{root}style.css">
+</head><body>
+<a class="skip" href="#main">{t['skip']}</a>
+<header class="wrap" id="top">
+  <a class="brand" href="{home}" aria-label="Motion"><img src="{root}media/icon.png" width="40" height="40" alt="">Motion</a>
+  <div class="header-links"><nav aria-label="Motion"><a href="{product_link}#features">{t['navFeatures']}</a><a href="{product_link}#download">{t['navDownload']}</a><a href="{DOCS}README.md">{t['navDocs']}</a></nav>
+  <nav class="languages" aria-label="{t['languages']}">{switches}</nav></div>
+</header>
+<main id="main">
+{body}
+</main>
+<footer class="wrap"><div><strong>Motion</strong><p>{t['footer']}</p><small>{t['footerDocs']}</small></div>
+  <nav aria-label="Motion"><a href="{REPO}">GitHub</a><a href="{REPO}/issues">{t['issues']}</a>{footer_link}<a href="{REPO}/blob/master/LICENSE">GPL-3.0-only</a></nav>
+</footer>
+</body></html>'''
 
-    switches = ''.join(f'<a href="{language_url(path)}" lang="{code}" hreflang="{code}" '
-                       f'{"aria-current=page" if code == lang else ""}>{name}</a>'
-                       for code, (path, name) in LANGS.items())
 
+def product(root, folder, t):
     def screen(scene, device='desktop', eager=False):
         filename = f'{device}-{scene}.' + ('jpg' if device == 'desktop' else 'png')
         width, height = (1280, 720) if device == 'desktop' else (1206, 2622)
         loading = 'fetchpriority="high"' if eager else 'loading="lazy"'
         alt = t['desktopAlt' if device == 'desktop' else 'phoneAlt'] + t[scene]
-        return f'<img src="{root}media/{filename}" alt="{alt}" width="{width}" height="{height}" {loading}>'
+        return f'<img src="{root}media/{folder}{filename}" alt="{alt}" width="{width}" height="{height}" {loading}>'
 
     features = ''.join(f'''<details name="features" {'open' if i == 1 else ''}>
       <summary><span class="number" aria-hidden="true">0{i + 1}</span>{t[scene]}</summary>
       <p>{t[scene + 'Info']}</p><div class="example"><div class="window">{screen(scene)}</div></div>
     </details>''' for i, scene in enumerate(SCENES))
-    return f'''<!doctype html>
-<html lang="{lang}"><head><meta charset="utf-8">
-<script>{script}</script>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>{t['title']}</title><meta name="description" content="{t['description']}">
-<link rel="canonical" href="{base}{folder}">{alternates}
-<link rel="alternate" hreflang="x-default" href="{base}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Motion">
-<meta property="og:url" content="{base}{folder}"><meta property="og:title" content="{t['title']}">
-<meta property="og:description" content="{t['description']}"><meta property="og:image" content="{base}media/desktop-database.jpg">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="{root}media/icon.png"><link rel="stylesheet" href="{root}style.css">
-</head><body>
-<a class="skip" href="#main">{t['skip']}</a>
-<header class="wrap">
-  <a class="brand" href="{language_url(folder)}" aria-label="Motion"><img src="{root}media/icon.png" width="40" height="40" alt="">Motion</a>
-  <div class="header-links"><nav aria-label="Motion"><a href="#features">{t['navFeatures']}</a><a href="#download">{t['navDownload']}</a><a href="{DOCS}README.md">{t['navDocs']}</a></nav>
-  <nav class="languages" aria-label="{t['languages']}">{switches}</nav></div>
-</header>
-<main id="main">
-  <section class="hero wrap">
+    return f'''  <section class="hero wrap">
     <div><p class="eyebrow">{t['eyebrow']}</p>
       <h1>{t['headline']}<br><span>{t['accent']}</span></h1><p class="intro">{t['intro']}</p>
       <div class="actions"><a class="button" href="#download">{t['download']} <span aria-hidden="true">↗</span></a>
@@ -94,12 +117,7 @@ def render(base, lang, raw, script):
     <div class="download-notes"><p>{t['testflightNote']}</p><p>{t['downloadNote']}</p>
       <a class="text-link" href="{DOCS}android.md">{t['androidLink']} ↗</a> · <a class="text-link" href="{DOCS}macos-testflight.md">macOS TestFlight ↗</a></div>
   </div></section>
-  <section class="help wrap"><h2>{t['helpTitle']}</h2><p>{t['helpInfo']}</p><a class="button" href="{DOCS}usage.md">{t['helpLink']} <span aria-hidden="true">↗</span></a></section>
-</main>
-<footer class="wrap"><div><strong>Motion</strong><p>{t['footer']}</p><small>{t['footerDocs']}</small></div>
-  <nav aria-label="Motion"><a href="{REPO}">GitHub</a><a href="{REPO}/issues">{t['issues']}</a><a href="{root}privacy/{POLICIES[lang][1]}">{t['privacy']}</a><a href="{REPO}/blob/master/LICENSE">GPL-3.0-only</a></nav>
-</footer>
-</body></html>'''
+  <section class="help wrap"><h2>{t['helpTitle']}</h2><p>{t['helpInfo']}</p><a class="button" href="{DOCS}usage.md">{t['helpLink']} <span aria-hidden="true">↗</span></a></section>'''
 
 
 def build(base):
@@ -118,15 +136,23 @@ def build(base):
     media.mkdir(parents=True)
     shutil.copyfile(HERE / 'style.css', OUT / 'style.css')
     shutil.copyfile(ROOT / 'logo.png', media / 'icon.png')
-    for scene in SCENES:
-        for platform, filename in [('desktop', f'desktop-{scene}.jpg'), ('ios', f'iphone-{scene}.png')]:
-            shutil.copyfile(ROOT / 'docs/images' / platform / filename, media / filename)
+    policy_dir = OUT / 'privacy'
+    policy_dir.mkdir()
+    pages = []
     for lang, (folder, _) in LANGS.items():
-        destination = OUT / folder / 'index.html'
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(render(base, lang, translations[lang], script), encoding='utf-8')
-    pages = [base + folder for folder, _ in LANGS.values()]
-    pages.extend(build_privacy(base, OUT / 'privacy'))
+        localized = 'en-US' if lang == 'en' else ''
+        (media / folder).mkdir(exist_ok=True)
+        # 官网只发布实际展示的原图，其他手机截图用于 README 和商店。
+        for filename in [f'desktop-{scene}.jpg' for scene in SCENES] + ['iphone-document.png']:
+            platform = 'ios' if filename.startswith('iphone') else 'desktop'
+            shutil.copyfile(ROOT / 'docs/images' / platform / localized / filename, media / folder / filename)
+        source, route, _ = POLICIES[lang]
+        shutil.copyfile(HERE / 'privacy' / source, policy_dir / source)
+        for privacy, path in [(False, folder), (True, 'privacy/' + route)]:
+            destination = OUT / (path + 'index.html' if not path or path.endswith('/') else path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(render(base, lang, translations[lang], script, privacy=privacy), encoding='utf-8')
+            pages.append(base + path)
     urls = ''.join(f'<url><loc>{url}</loc></url>' for url in pages)
     (OUT / 'sitemap.xml').write_text(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n', encoding='utf-8')
     (OUT / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n', encoding='utf-8')

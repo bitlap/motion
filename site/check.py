@@ -43,15 +43,31 @@ for filename, lang in pages.items():
     assert len(page.select('a', **{'aria-current': 'page'})) == 1
     assert page.select('meta', name='description')[0]['content'].strip()
     links = {a['href'] for a in page.select('a')}
+    style, = page.select('link', rel='stylesheet')
+    assert (path.parent / style['href']).resolve() == OUT / 'style.css'
+    assert page.select('a', **{'class': 'brand'}) and page.select('footer')
     if privacy:
         assert not page.select('script') and not page.select('meta', **{'http-equiv': 'refresh'})
         assert canonical.endswith('/privacy/' + ('en.html' if lang == 'en' else ''))
         assert len(page.select('h2')) >= 9 and len(page.select('li')) >= 3
         assert page.select('p', **{'class': 'meta'}) and page.select('div', **{'class': 'summary'})
         assert 'https://github.com/bitlap/motion/issues' in links
-        assert 'styles.css' in {a['href'] for a in page.select('link', rel='stylesheet')}
+        sections = ['#' + h['id'] for h in page.select('h2')]
+        assert page.select('aside') and page.select('details', **{'class': 'policy-menu'})
+        assert [a['href'] for a in page.select('a') if a['href'].startswith('#section-')] == sections * 2
     else:
         assert page.select('script') == [{}]
+        media = OUT / 'media'
+        folder = media / 'en' if lang == 'en' else media
+        images = {(path.parent / a['src']).resolve() for a in page.select('img')}
+        expected = {'desktop-document.jpg', 'desktop-database.jpg', 'desktop-whiteboard.jpg', 'iphone-document.png'}
+        assert images == {media / 'icon.png'} | {folder / name for name in expected}
+        base = canonical.removesuffix('en/') if lang == 'en' else canonical
+        preview = (folder / 'desktop-database.jpg').relative_to(OUT).as_posix()
+        assert page.select('meta', property='og:image')[0]['content'] == base + preview
+        if lang == 'en':
+            for name in expected:
+                assert (folder / name).read_bytes() != (media / name).read_bytes(), f'英文页误用中文截图：{name}'
         assert len(page.select('details', name='features')) == 3
         assert sum('open' in a for a in page.select('details')) == 1
         assert ('../privacy/en.html' if lang == 'en' else './privacy/') in links
@@ -81,7 +97,7 @@ for filename, lang in pages.items():
                 target /= 'index.html'
             assert target.is_file(), f'{path}: 缺少资源 {value}'
             if url.fragment:
-                assert url.fragment in ids, value
+                assert any(a.get('id') == url.fragment for _, a in Page(target).nodes), value
     assert not any('testflight.apple.com/join/' in link for link in links)
     assert not any('/releases/download/v' in link for link in links), '下载入口不能固定到过期版本'
     print(f'通过：{path.relative_to(OUT)}，语言、资源、链接与下载入口')
