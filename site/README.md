@@ -44,3 +44,20 @@ python3 -m http.server 8766 --bind 127.0.0.1 --directory dist-site
 官网发布不受应用版本标签限制，应用的安装包与 TestFlight 仍沿用各自标签发布流程。下载链接指向 GitHub 最新 Release，避免官网固定到旧版本。iOS 和 macOS TestFlight 仅限受邀成员，不能用 App Store 或虚构的公开 TestFlight 链接替代。
 
 如更换域名或仓库路径，应同时修改工作流的 `--base`、中英文 README 官网入口及本文地址，再重新部署，核对 canonical、hreflang 和 sitemap。
+
+## 应用隐私政策
+
+正文只维护在 [中文 Markdown](privacy/PRIVACY.md) 和 [英文 Markdown](privacy/PRIVACY.en.md)。修改政策时同步核对两种语言的适用范围、更新及生效日期。迁移或样式调整不改变政策日期。`privacy.py` 使用标题、日期、引言、摘要和分节正文生成静态页面，支持段落、列表、加粗及 HTTPS 链接。两页无需脚本，按访问地址显示指定语言。
+
+| 语言 | 官网入口 | 既有应用与商店链接 |
+| --- | --- | --- |
+| 简体中文 | [官网中文政策](https://bitlap.org/motion/privacy/) | [原中文地址](https://bitlap.org/motion-privacy/) |
+| English | [官网英文政策](https://bitlap.org/motion/privacy/en.html) | [原英文地址](https://bitlap.org/motion-privacy/en.html) |
+
+项目 Pages 仅管理 `/motion/`。组织官网在 `/motion-privacy/` 发布相同的静态文件，保留旧地址和相对链接，无需跳转。更新政策后，先确认 Motion Pages 部署成功，再运行组织站点的隐私政策同步任务：
+
+```sh
+gh workflow run motion-privacy.yml --repo bitlap/bitlap.github.io --ref main
+```
+
+待组织 Pages 发布后，核对两组地址均返回 HTTP 200，逐个比对 `index.html`、`en.html`、`styles.css`、`PRIVACY.md` 和 `PRIVACY.en.md`。不要单独修改发布分支中的副本。
