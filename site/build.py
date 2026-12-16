@@ -6,6 +6,8 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from privacy import POLICIES, build_privacy
+
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / 'site'
 OUT = ROOT / 'dist-site'
@@ -95,7 +97,7 @@ def render(base, lang, raw, script):
   <section class="help wrap"><h2>{t['helpTitle']}</h2><p>{t['helpInfo']}</p><a class="button" href="{DOCS}usage.md">{t['helpLink']} <span aria-hidden="true">↗</span></a></section>
 </main>
 <footer class="wrap"><div><strong>Motion</strong><p>{t['footer']}</p><small>{t['footerDocs']}</small></div>
-  <nav aria-label="Motion"><a href="{REPO}">GitHub</a><a href="{REPO}/issues">{t['issues']}</a><a href="https://bitlap.org/motion-privacy/">{t['privacy']}</a><a href="{REPO}/blob/master/LICENSE">GPL-3.0-only</a></nav>
+  <nav aria-label="Motion"><a href="{REPO}">GitHub</a><a href="{REPO}/issues">{t['issues']}</a><a href="{root}privacy/{POLICIES[lang][1]}">{t['privacy']}</a><a href="{REPO}/blob/master/LICENSE">GPL-3.0-only</a></nav>
 </footer>
 </body></html>'''
 
@@ -123,7 +125,9 @@ def build(base):
         destination = OUT / folder / 'index.html'
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(render(base, lang, translations[lang], script), encoding='utf-8')
-    urls = ''.join(f'<url><loc>{base}{folder}</loc></url>' for folder, _ in LANGS.values())
+    pages = [base + folder for folder, _ in LANGS.values()]
+    pages.extend(build_privacy(base, OUT / 'privacy'))
+    urls = ''.join(f'<url><loc>{url}</loc></url>' for url in pages)
     (OUT / 'sitemap.xml').write_text(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n', encoding='utf-8')
     (OUT / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n', encoding='utf-8')
     (OUT / '.nojekyll').touch()
