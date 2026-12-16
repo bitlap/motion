@@ -10,6 +10,7 @@
 | --- | --- |
 | [使用与备份](usage.md) | 编辑、导入、导出、备份与更新 |
 | [云同步](sync.md) | iCloud、COS / S3 配置、删除传播、文档冲突、升级与失败重试 |
+| [隐私政策](https://bitlap.org/motion/privacy/) · [English](https://bitlap.org/motion/privacy/en.html) | 本地数据、可选云同步、第三方服务和资料删除 |
 | [开发与架构](development.md) | 环境配置、共享与平台代码、后端约束及桌面 iCloud 签名 |
 | [Android 开发](android.md) | 正式 APK 安装与验签、调试构建、设备验证与数据保护 |
 | [iOS 开发](ios.md) | 原生能力、小屏适配、构建与真机验证 |

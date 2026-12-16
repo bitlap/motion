@@ -13,6 +13,8 @@ macOS 提供两个原生分发渠道，共用编辑器、资料格式与同步�
 
 ## 本机资料与权限
 
+macOS 与 iOS 共用 App Store Connect 应用记录。商店和 TestFlight 使用 Motion 官网的[简体中文隐私政策](https://bitlap.org/motion/privacy/)和[英文隐私政策](https://bitlap.org/motion/privacy/en.html)。
+
 正式签名的 DMG 与商店版使用同一个 App Group 本地资料库，由系统 `containerURLForSecurityApplicationGroupIdentifier` 解析容器，默认资料位于其中的 `motion/library`。共享组从当前签名的团队与应用标识派生；两个发布脚本申请相同的 `com.apple.security.application-groups` 权限，不在公开配置中保存实际团队值，也不拼接另一渠道的沙盒路径。macOS 团队前缀格式的组不需要另外在开发者后台注册，见 [Apple App Groups 说明](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.application-groups)。
 
 配置和安全作用域书签仍各自保存在原渠道位置。普通桌面版的旧文稿库、商店版旧沙盒默认库会安全迁移到共享容器；迁移备份与恢复细节见[本地资料与备份](usage.md#本地资料与备份)。切换渠道可直接使用共享库，两个进程由共享锁排他访问。如果两边已有不同的旧资料库，会保留两份并停止，不自动覆盖。未带 App Group 权限的自建/调试包使用独立目录。

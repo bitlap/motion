@@ -1,7 +1,7 @@
 <p align="center"><img src="./logo.png" width="96" height="96" alt="Motion 图标"></p>
 <h1 align="center">Motion</h1>
 <p align="center">本地优先的开源知识工作台</p>
-<p align="center"><a href="https://bitlap.org/motion/">官网</a> · <a href="./README.en.md">English</a> · <a href="https://github.com/bitlap/motion/releases/latest">下载</a> · <a href="./docs/README.md">文档</a></p>
+<p align="center"><a href="https://bitlap.org/motion/">官网</a> · <a href="./README.en.md">English</a> · <a href="https://github.com/bitlap/motion/releases/latest">下载</a> · <a href="./docs/README.md">文档</a> · <a href="https://bitlap.org/motion/privacy/">隐私政策</a></p>
 <p align="center">
   <a href="https://github.com/bitlap/motion/releases/latest"><img src="https://img.shields.io/github/v/release/bitlap/motion?style=flat" alt="最新发布版本"></a>
   <a href="#下载"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20iOS%20%7C%20Android-64748b?style=flat" alt="支持平台：macOS、Windows、iOS、Android"></a>

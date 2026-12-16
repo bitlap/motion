@@ -4,6 +4,8 @@ macOS、Windows、iOS 和 Android 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标
 
 发布前执行[发布检查清单](../RELEASE_CHECKLIST.md)，同时核对[平台能力](platform-support.md)和中英文官网；不要仅检查安装包构建。
 
+App Store Connect 的应用信息和 TestFlight 测试信息分别保存隐私政策网址。更新时按[官网语言对照表](../site/README.md#应用隐私政策)核对简体中文和英文，保存后回读两组字段。
+
 ## 版本与产物
 
 | 平台 | 产物 | 安装与更新 |
