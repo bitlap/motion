@@ -74,6 +74,8 @@ iOS 营销版本由 `native/tauri.ios.conf.json` 的 `version` 提供，必须�
 
 ## 应用说明与隐私
 
+Motion 官网提供[简体中文隐私政策](https://bitlap.org/motion/privacy/)和[英文隐私政策](https://bitlap.org/motion/privacy/en.html)。App Store Connect 和 TestFlight 分别按[官网语言对照表](../site/README.md#应用隐私政策)填写对应网址。
+
 使用系统文件选择器、相机或照片导入内容时，只在用户主动操作时请求相应能力。导出经过系统分享面板；临时导出文件在面板结束后清理。隐私清单位于 `native/ios/Resources/PrivacyInfo.xcprivacy`，权限用途提供中文和英文说明。
 
 关于页的项目许可来自根目录 `LICENSE`。第三方声明由 `npm run notices:generate` 根据安装的 npm 运行依赖和 Cargo 元数据生成，保留上游许可及版权文本；更新依赖后应重新生成并审查。GPL 授权范围和无担保条款以许可证原文为准。
