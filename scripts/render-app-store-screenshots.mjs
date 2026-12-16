@@ -11,13 +11,16 @@ const copy = JSON.parse(await fs.readFile(path.join(root, 'scripts/app-store/scr
 const template = await fs.readFile(path.join(root, 'scripts/app-store/screenshot.html'), 'utf8')
 const icon = `data:image/png;base64,${(await fs.readFile(path.join(root, 'logo.png'))).toString('base64')}`
 const output = path.join(root, 'docs/images/app-store')
-const manifest = { reference: 'iAssets/scripts/app_store/screenshot.html', content: '真实截图配价值说明；原图不重绘、不裁切。英文展示图沿用中文界面，并使用英文价值说明。', files: [] }
+const manifest = { reference: 'iAssets/scripts/app_store/screenshot.html', content: '真实截图配价值说明；原图不重绘、不裁切。各语言使用对应的界面与演示资料。', files: [] }
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
 try {
   for (const [platform, spec] of Object.entries(copy.platforms)) {
     for (const [language, scenes] of Object.entries(copy.languages)) {
+      const directory = path.posix.join(path.posix.dirname(spec.source), language === 'zh-Hans' ? '' : language)
+      const original = JSON.parse(await fs.readFile(path.join(root, directory, 'manifest.json'), 'utf8'))
+      const origin = spec.origin.replace('{date}', original.capturedOn)
       for (const [index, scene] of copy.scenes.entries()) {
-        const source = spec.source.replace('{scene}', scene)
+        const source = path.posix.join(directory, path.posix.basename(spec.source).replace('{scene}', scene))
         const bytes = await fs.readFile(path.join(root, source))
         const data = `data:image/${source.endsWith('.png') ? 'png' : 'jpeg'};base64,${bytes.toString('base64')}`
         const page = await browser.newPage({ viewport: { width: spec.width, height: spec.height }, deviceScaleFactor: 1 })
@@ -43,7 +46,7 @@ try {
         const file = `${platform}/${language}/${String(index + 1).padStart(2, '0')}-${scene}.png`
         await fs.mkdir(path.dirname(path.join(output, file)), { recursive: true })
         await page.screenshot({ path: path.join(output, file), omitBackground: false })
-        manifest.files.push({ file, platform, language, scene, width: spec.width, height: spec.height, source, origin: spec.origin, ...scenes[scene], bounds })
+        manifest.files.push({ file, platform, language, scene, width: spec.width, height: spec.height, source, origin, ...scenes[scene], bounds })
         await page.close()
       }
     }

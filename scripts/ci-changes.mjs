@@ -9,6 +9,8 @@ export function ciScope(paths) {
   let desktop = false
   let ios = false
   for (const path of paths) {
+    // 商店展示图只读取演示素材，与应用构建无关。
+    if (['scripts/render-app-store-screenshots.mjs', 'scripts/app-store/screenshots.json', 'scripts/app-store/screenshot.html'].includes(path)) continue
     if (/^(site\/|\.github\/workflows\/pages\.yml$|docs\/|README(?:\.[^/]+)?\.md$|(?:AGENTS|CONTRIBUTING|RELEASE_CHECKLIST)\.md$|\.github\/(?:pull_request_template\.md$|ISSUE_TEMPLATE\/))/.test(path)) continue
     if (/^frontend\//.test(path) || /^\.github\/workflows\/(?:android|desktop|ios-testflight|macos-testflight|release-validation)\.yml$/.test(path) ||
         /^scripts\/(?:sign-android\.py|(?:workflow-policy\.test|ci-changes(?:\.test)?|release(?:-notes)?(?:\.test)?|check-release(?:-notes)?)\.mjs)$/.test(path)) { frontend = true; continue }

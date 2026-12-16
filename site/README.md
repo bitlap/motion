@@ -31,7 +31,7 @@ python3 -m http.server 8766 --bind 127.0.0.1 --directory dist-site
 - `build.py`：生成页面、canonical、hreflang、站点地图与 robots.txt。
 - `check.py`：检查站内链接、图片、语言、下载入口及部署内容边界。
 
-复用 `docs/images/desktop/` 和 `docs/images/ios/` 的真实演示截图与 `logo.png`。桌面截图是共享前端的桌面布局预览，手机截图来自 iPhone 模拟器；英文页面沿用中文演示界面并明确说明。不包含真实用户资料，不重绘应用界面。目前生成站点小于 1 MiB，无第三方脚本、字体、分析或 Cookie 依赖。
+复用 `docs/images/desktop/` 和 `docs/images/ios/` 的真实演示截图与 `logo.png`。桌面截图是共享前端的桌面布局预览，手机截图来自 iPhone 模拟器；英文页面从各自的 `en-US/` 目录取图，界面和示例资料都使用英文。不包含真实用户资料，不重绘应用界面。目前生成站点小于 1 MiB，无第三方脚本、字体、分析或 Cookie 依赖。
 
 上线前应检查 320、390、768 和 1440 像素宽度、明暗主题、键盘焦点、中英切换与各功能折叠面板；静态检查不替代浏览器视觉检查。
 
@@ -47,7 +47,7 @@ python3 -m http.server 8766 --bind 127.0.0.1 --directory dist-site
 
 ## 应用隐私政策
 
-正文只维护在 [中文 Markdown](privacy/PRIVACY.md) 和 [英文 Markdown](privacy/PRIVACY.en.md)。修改政策时同步核对两种语言的适用范围、更新及生效日期。迁移或样式调整不改变政策日期。`privacy.py` 使用标题、日期、引言、摘要和分节正文生成静态页面，支持段落、列表、加粗及 HTTPS 链接。两页无需脚本，按访问地址显示指定语言。
+正文只维护在 [中文 Markdown](privacy/PRIVACY.md) 和 [英文 Markdown](privacy/PRIVACY.en.md)。修改政策时同步核对两种语言的适用范围、更新及生效日期。迁移或样式调整不改变政策日期。`privacy.py` 使用标题、日期、引言、摘要和分节正文生成静态页面，支持段落、列表、加粗及 HTTPS 链接。两页复用首页导航、页脚和主题，按章节自动生成桌面侧栏和移动端折叠目录。隐私页无需脚本，按访问地址显示指定语言。
 
 App Store Connect 的应用信息和 TestFlight 测试信息均使用官网地址。iOS 和 macOS 共用同一条应用记录。
 

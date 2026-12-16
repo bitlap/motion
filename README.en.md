@@ -43,7 +43,7 @@ macOS DMG installers use Developer ID signing and Apple notarization, including 
 
 ## Screenshots
 
-Real interfaces paired with benefit-focused headlines, following the iAssets presentation style. The README and App Store Connect share [the same PNG assets](./docs/images/app-store/manifest.json), with three images each for iOS and Mac. English headlines accompany Chinese demo interfaces.
+Explore a set of field notes, a project board and a whiteboard in Motion. These [screenshots](./docs/images/app-store/manifest.json) use the English interface and sample data.
 
 **Mac**
 
@@ -57,7 +57,7 @@ Real interfaces paired with benefit-focused headlines, following the iAssets pre
 | --- | --- | --- |
 | [<img src="./docs/images/app-store/ios/en-US/01-document.png" width="220" alt="Turn ideas into knowledge">](./docs/images/app-store/ios/en-US/01-document.png) | [<img src="./docs/images/app-store/ios/en-US/02-database.png" width="220" alt="Move projects forward">](./docs/images/app-store/ios/en-US/02-database.png) | [<img src="./docs/images/app-store/ios/en-US/03-whiteboard.png" width="220" alt="Make your thinking visible">](./docs/images/app-store/ios/en-US/03-whiteboard.png) |
 
-Mac images use the shared frontend in a desktop browser layout; iOS images come from a real iPhone simulator. Both use demo data. Original captures are preserved; see [asset generation](./docs/app-store-screenshots.md).
+The Mac screenshots show the shared desktop interface in a browser. The iOS screenshots were captured in the iPhone Simulator. See [how the screenshots are made](./docs/app-store-screenshots.md).
 
 ## Quick start
 

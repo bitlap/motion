@@ -13,7 +13,7 @@
     }
   },
   "platforms": {
-    "ios": { "width": 1206, "height": 2622, "source": "docs/images/ios/iphone-{scene}.png", "origin": "真实 iPhone 模拟器界面，演示资料，2026-12-12 采集" },
-    "macos": { "width": 2560, "height": 1600, "source": "docs/images/desktop/desktop-{scene}.jpg", "origin": "共享前端的桌面布局浏览器预览，演示资料，2026-12-12 采集；非原生窗口采集" }
+    "ios": { "width": 1206, "height": 2622, "source": "docs/images/ios/iphone-{scene}.png", "origin": "真实 iPhone 模拟器界面，演示资料，{date} 采集" },
+    "macos": { "width": 2560, "height": 1600, "source": "docs/images/desktop/desktop-{scene}.jpg", "origin": "共享前端的桌面布局浏览器预览，演示资料，{date} 采集；非原生窗口采集" }
   }
 }

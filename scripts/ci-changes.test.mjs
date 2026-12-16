@@ -73,6 +73,9 @@ test('官网单独修改跳过全部应用构建，混合及重命名改动保�
     'docs/images/desktop/desktop-document.jpg', 'docs/images/ios/iphone-document.png', 'README.md']
   const skipped = { frontend: false, desktop: false, ios: false }
   assert.deepEqual(ciScope(website), skipped)
+  assert.deepEqual(ciScope([...website, 'scripts/render-app-store-screenshots.mjs',
+    'scripts/app-store/screenshots.json', 'scripts/app-store/screenshot.html']), skipped)
+  assert.deepEqual(ciScope(['scripts/app-store/upload.mjs']), all)
   assert.deepEqual(ciScope([...website, 'frontend/src/shared/ui/AppInformation.tsx']), { frontend: true, desktop: false, ios: false })
   assert.deepEqual(ciScope([...website, 'native/src/shared/storage/local.rs']), all)
   assert.deepEqual(ciScope(['native/src/shared/old.rs', 'site/new.rs']), all)
