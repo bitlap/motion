@@ -7,6 +7,7 @@ export const isIOS = isNative && target === 'ios'
 export const isAndroid = isNative && target === 'android'
 export const isMobile = isIOS || isAndroid
 export const isDesktop = isNative && !isMobile
+export const isMacDesktop = isDesktop && /mac/i.test(navigator.platform)
 export const supportsICloud = isIOS || (isDesktop && /mac/i.test(navigator.platform))
 // 分发渠道由专用构建配置注入，商店版禁止下载并替换自身。
 export const isMacAppStore = isDesktop && target === 'macos' && import.meta.env.VITE_MOTION_DISTRIBUTION === 'app-store'

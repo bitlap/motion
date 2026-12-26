@@ -21,6 +21,7 @@ const OPEN_SETTINGS: &str = "motion-open-settings";
 #[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
 const CHECK_FOR_UPDATES: &str = "motion-check-for-updates";
 const ISSUES_PAGE: &str = "https://github.com/bitlap/motion/issues";
+pub(super) const STATUS_ITEM_ID: &str = "motion-status";
 
 struct Strings {
     chinese: bool,
@@ -205,7 +206,7 @@ pub fn set_macos_language(app: AppHandle, locale: String) -> Result<(), String> 
     let labels = strings_for(&locale);
     app.set_menu(build_menu(&app, labels).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
-    if let Some(tray) = app.tray_by_id("motion-status") {
+    if let Some(tray) = app.tray_by_id(STATUS_ITEM_ID) {
         tray.set_menu(Some(
             status_menu(&app, labels).map_err(|error| error.to_string())?,
         ))
@@ -256,7 +257,6 @@ fn status_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::W
         app,
         &[
             &MenuItem::with_id(app, OPEN, labels.open, true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, ABOUT, labels.about, true, None::<&str>)?,
             #[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
             &MenuItem::with_id(app, CHECK_UPDATE, labels.check_update, true, None::<&str>)?,
@@ -270,7 +270,7 @@ fn status_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::W
 
 pub fn build_status_item(app: &AppHandle) -> tauri::Result<()> {
     let menu = status_menu(app, system_strings())?;
-    TrayIconBuilder::with_id("motion-status")
+    TrayIconBuilder::with_id(STATUS_ITEM_ID)
         .icon_templated(tauri::image::Image::from_bytes(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/icons/status-bar.png"
@@ -278,6 +278,7 @@ pub fn build_status_item(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("Motion")
         .menu(&menu)
         .show_menu_on_left_click(true)
+        .on_tray_icon_event(super::calendar::on_status_click)
         .build(app)?;
     Ok(())
 }
@@ -349,7 +350,7 @@ pub fn handle_run_event(app: &AppHandle, event: RunEvent) {
     }
 }
 
-fn reveal_window(app: &AppHandle) -> tauri::Result<()> {
+pub(super) fn reveal_window(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("main") {
         window.show()?;
         window.unminimize()?;

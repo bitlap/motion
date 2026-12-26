@@ -27,9 +27,11 @@ pub(crate) fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder
         .manage(macos::menu::WindowState::default())
+        .manage(macos::calendar::CalendarState::default())
         .menu(macos::menu::build)
         .setup(|app| {
             macos::menu::build_status_item(app.handle())?;
+            macos::calendar::start_clock(app.handle().clone());
             Ok(())
         })
         .on_menu_event(macos::menu::handle_event)
@@ -69,6 +71,14 @@ pub(crate) fn run() {
             macos::menu::macos_window_ready,
             #[cfg(target_os = "macos")]
             macos::menu::set_macos_language,
+            #[cfg(target_os = "macos")]
+            macos::calendar::set_macos_calendar,
+            #[cfg(target_os = "macos")]
+            macos::calendar::fetch_macos_holidays,
+            #[cfg(target_os = "macos")]
+            macos::calendar::get_macos_calendar,
+            #[cfg(target_os = "macos")]
+            macos::calendar::close_macos_calendar,
             #[cfg(target_os = "macos")]
             macos::chrome::macos_close_button_center,
             #[cfg(target_os = "macos")]

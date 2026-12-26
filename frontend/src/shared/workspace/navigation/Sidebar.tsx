@@ -4,7 +4,7 @@ import { isMobile } from '../../../platform/runtime'
 import { useTranslation } from '../../i18n'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, ArrowUpDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, Plus, Search, Settings, Trash2, MoreHorizontal, X } from 'lucide-react'
+import { ArrowRight, ArrowUpDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, Plus, Puzzle, Search, Settings, Trash2, MoreHorizontal, X } from 'lucide-react'
 import { titleOf, type Page } from '../../data/model'
 import { canPlace, type Placement } from './page-tree'
 import type { OpenPage } from './tabs'
@@ -14,11 +14,12 @@ type PageMenu = { page?: Page; x: number; y: number; origin: HTMLElement }
 type TreeDrag = { id: string; pointer: number; startX: number; startY: number; x: number; y: number; active: boolean }
 
 export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen, closeMobile, desktopOpen = true, search, create, move,
-  trash, duplicate, place, showArchive, showTrash, showSettings }: {
+  trash, duplicate, place, showArchive, showTrash, showSettings, showExtensions }: {
   switcher: ReactNode; pages: Page[]; homeId: string; current: string; navigate: OpenPage
   mobileOpen: boolean; closeMobile: () => void; desktopOpen?: boolean; search: () => void; create: (parentId: string | null) => void
   move: (id: string) => void; trash: (id: string) => void; duplicate: (page: Page) => void
   place: (id: string, target: Placement) => void; showArchive: () => void; showTrash: () => void; showSettings: () => void
+  showExtensions: () => void
 }) {
   const t = useTranslation()
   const compact = useCompactLayout()
@@ -269,6 +270,7 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
         <button type="button" className="icon-button" title={t('导入与导出')} aria-label={t('导入与导出')} onClick={showArchive}><ArrowUpDown size={16} />{compact && <span>{t('导入与导出')}</span>}</button>
         <button type="button" className="icon-button" title={t('回收站')} aria-label={t('回收站')} onClick={showTrash}><Trash2 size={16} />{compact && <span>{t('回收站')}</span>}</button>
         <button type="button" className="icon-button" title={t('设置')} aria-label={t('设置')} onClick={showSettings}><Settings size={17} />{compact && <span>{t('设置')}</span>}</button>
+        <button type="button" className="icon-button" title={t('扩展')} aria-label={t('扩展')} onClick={showExtensions}><Puzzle size={17} />{compact && <span>{t('扩展')}</span>}</button>
       </div>
     </aside>
   return <>

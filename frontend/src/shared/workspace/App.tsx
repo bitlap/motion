@@ -1,10 +1,12 @@
 import { recordBlocks } from '../editor/blocks/block-history'
 import { editableBlocks } from '../editor/text/markdown-input'
-import { isMacAppStore } from '../../platform/runtime'
+import { isMacAppStore, isMacDesktop } from '../../platform/runtime'
 import { reauthorizeStoreDirectory } from '../data/storage'
 import { exportFile } from '../data/archive/export'
 import { watchWorkspaceLifecycle } from '../../platform/lifecycle'
-import { useTranslation } from '../i18n'
+import { useLocale, useTranslation } from '../i18n'
+import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
 import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, TableProperties, X } from 'lucide-react'
 import { exportArchive, exportPageCsv, exportPageMarkdown, type ImportResult } from '../data/archive/archive'
@@ -43,9 +45,11 @@ import { useSoftwareUpdate } from '../../platform/desktop/SoftwareUpdate'
 import { WorkspaceSearch, type SearchJump, type SearchScope } from './tools/WorkspaceSearch'
 import { PageHistory } from './pages/PageHistory'
 import { PagePrint, type DocumentPrint } from './pages/PagePrint'
+import { ExtensionsPanel, loadExtensionPreferences, saveExtensionPreferences, type ExtensionId, type ExtensionPreferences } from '../extensions/Extensions'
 import './navigation/data-workspace.css'
 
 type Overlay = { kind: 'trash' | 'archive' }
+  | { kind: 'extensions'; selected?: ExtensionId }
   | { kind: 'search'; scope: SearchScope }
   | { kind: 'settings'; section: SettingsSection }
   | { kind: 'space-editor'; space?: ProjectSpace }
@@ -53,7 +57,6 @@ type Overlay = { kind: 'trash' | 'archive' }
   | { kind: 'new'; parentId: string | null } | { kind: 'move' | 'page-icon' | 'history'; pageId: string }
 type Notice = { id: string; message: string; error?: boolean }
 
-const isMacDesktop = isDesktop && /mac/i.test(navigator.platform)
 const noHeadingsFolded: ReadonlySet<string> = new Set()
 const noBlocks: Block[] = []
 
@@ -157,6 +160,24 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const [mobileOpen, setMobileOpen] = useState(false)
   const [favoritePulse, setFavoritePulse] = useState<string>()
   const [pageMenu, setPageMenu] = useState(false)
+  const [extensions, setExtensions] = useState(loadExtensionPreferences)
+  const locale = useLocale()
+  useEffect(() => {
+    if (!isMacDesktop) return
+    let active = true
+    void invoke('set_macos_calendar', { config: {
+      enabled: extensions.enabled.calendar === true, settings: extensions.calendar, locale, theme: display.theme,
+    } }).catch(() => {
+      if (active) setNotice({ id: key(), message: t('无法更新菜单栏日历，请重试'), error: true })
+    })
+    return () => { active = false }
+  }, [extensions, locale, display.theme, t])
+  useEffect(() => {
+    if (!isMacDesktop) return
+    const unlisten = getCurrentWindow().listen('motion-open-extensions', () => setOverlay({ kind: 'extensions', selected: 'calendar' }))
+    void unlisten.catch(console.error)
+    return () => { void unlisten.then(release => release(), () => undefined) }
+  }, [])
   useEffect(() => {
     // 管理页面接替导航，避免手机上出现侧栏、菜单和弹窗层层叠加。
     if (overlay) {
@@ -173,6 +194,14 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const scrollPositions = useRef(new Map<string, Map<string, { left: number; top: number }>>())
 
   const inform = (message: string, error = false) => setNotice({ id: key(), message, error })
+  function changeExtensions(value: ExtensionPreferences) {
+    try {
+      saveExtensionPreferences(value)
+      setExtensions(value)
+    } catch {
+      inform(t('无法保存，请重试'), true)
+    }
+  }
   const close = () => setOverlay(undefined)
   async function changeDisplay(next: Preferences) {
     try {
@@ -534,7 +563,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       search={() => setOverlay({ kind: 'search', scope: 'all' })} create={parentId => setOverlay({ kind: 'new', parentId })}
       move={pageId => setOverlay({ kind: 'move', pageId })} trash={trashPage} duplicate={duplicate} place={placeTreePage}
       showArchive={() => setOverlay({ kind: 'archive' })} showTrash={() => setOverlay({ kind: 'trash' })}
-      showSettings={() => setOverlay({ kind: 'settings', section: 'general' })} />
+      showSettings={() => setOverlay({ kind: 'settings', section: 'general' })}
+      showExtensions={() => setOverlay({ kind: 'extensions' })} />
     <SidebarResize workspace={layout} expanded={sidebarOpen} width={sidebarWidth}
       toggle={() => setSidebarOpen(previous => !previous)}
       change={width => { setSidebarOpen(width !== null); if (width !== null) setSidebarWidth(width) }} />
@@ -723,6 +753,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           inform(t('已移动到「{0}」', catalog.spaces.find(candidate => candidate.id === target)?.name ?? '目标空间'))
         }} />
     })()}
+    {overlay?.kind === 'extensions' && <ExtensionsPanel initial={overlay.selected} preferences={extensions} change={changeExtensions} close={close} />}
     {overlay?.kind === 'settings' && <SettingsPanel section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
       display={display} changeDisplay={changeDisplay} close={close}
       cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={() => { close(); checkForUpdates() }} showArchive={() => setOverlay({ kind: 'archive' })} />}

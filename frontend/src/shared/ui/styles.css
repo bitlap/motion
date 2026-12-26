@@ -206,7 +206,7 @@ h1, h2, p { margin: 0; }
 .sidebar-page-actions button:enabled:hover { background: var(--accent-soft); }
 .sidebar-page-actions button.danger { color: #a93452; }
 .sidebar-footer {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 34px)); gap: 4px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 34px)); gap: 4px;
   border-top: 1px solid var(--sidebar-line); padding-top: 7px; margin-top: 10px;
 }
 .sidebar-footer .icon-button { width: 100%; height: 34px; color: var(--sidebar-muted); }
@@ -1254,7 +1254,7 @@ p.markdown-paragraph { white-space: pre-line; }
 
 @media (max-width: 360px) {
   .mobile-navigation { width: 100%; border-radius: 0; }
-  .mobile-navigation .sidebar-footer { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mobile-navigation .sidebar-footer { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .mobile-navigation .sidebar-footer button { flex-direction: column; justify-content: center; min-height: 64px; padding-inline: 2px; font-size: 11px; text-align: center; }
 }
 @media (max-width: 640px) {

@@ -238,3 +238,86 @@ test('宽屏目录菜单在键盘可视区域内滚动，不撑大页面', {
   `)
   assert.deepEqual(result.failures, [])
 })
+
+test('春节调休、闰月、跨年补休和年度数据校验', async () => {
+  const { build } = await import('esbuild')
+  const { outputFiles } = await build({
+    stdin: { contents: ['calendar-labels', 'calendar-data', 'calendar-dates', 'holiday-schedules']
+      .map(name => "export * from './frontend/src/shared/extensions/" + name + "'").join('\n'), resolveDir: process.cwd() },
+    bundle: true, write: false, format: 'esm', platform: 'node',
+  })
+  const { dayInfo, lunarDayLabel, schedule, published, parseYear } =
+    await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'))
+  const info = value => {
+    const date = new Date(value + 'T12:00:00')
+    return dayInfo(date, { showLunar: true }, schedule('CN', date.getFullYear()), null, 'zh-CN', s => s)
+  }
+  assert.deepEqual(['2027-02-05', '2027-02-06', '2027-02-07', '2027-02-20', '2025-07-25'].map(d => info(d).label),
+    ['除夕', '春节', '初二', '元宵节', '闰六月'])
+  assert.deepEqual(['2027-01-31', '2027-02-13', '2027-02-14'].map(d => info(d).mark), ['work', 'off', 'work'])
+  assert.equal(info('2027-02-06').detail, '2/5 – 2/13 · 放假 9 天')
+  for (const day of ['廿三', '23']) {
+    assert.equal(lunarDayLabel(new Date(), {
+      resolvedOptions: () => ({ calendar: 'chinese' }), formatToParts: () => [{ type: 'day', value: day }],
+    }), '廿三')
+  }
+  for (const [region, date, name] of [
+    ['US', '2027-12-31', '元旦'], ['GB', '2027-12-28', 'Boxing Day'],
+    ['DE', '2027-03-26', '耶稣受难日'], ['FR', '2027-03-29', '复活节星期一'],
+  ]) assert.equal(schedule(region, 2027)[date].name, name)
+
+  // 2023 年元旦连休从上一年开始，重复或残缺的公告不能覆盖本地数据。
+  const days = Object.entries(published.CN[2023]).map(([date, item]) => ({ date, name: item.name, isOffDay: !item.work }))
+  const parse = days => parseYear('CN', 2023, { year: 2023, papers: ['https://www.gov.cn/zhengce/'], days })
+  assert.deepEqual(parse(days), published.CN[2023])
+  assert.equal(parse([...days, days[0]]), undefined)
+  assert.equal(parse(days.slice(0, 3)), undefined)
+})
+
+test('日历预览切换农历、月份和地区，保留焦点与本月字重', {
+  skip: !chrome && '需要 Chromium 运行日历预览回归。',
+}, async () => {
+  const css = await readFile('frontend/src/shared/extensions/extensions.css', 'utf8')
+  const result = await runEditorFixture(`
+    import React, { useState } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { CalendarPreferences } from './frontend/src/shared/extensions/Calendar'
+    import { setLocale } from './frontend/src/shared/i18n/locale'
+    setLocale('zh-CN')
+    window.Date = class extends Date {
+      constructor(...args) { if (args.length) super(...args); else super(2027, 1, 6, 12) }
+    }
+    document.head.appendChild(document.createElement('style')).textContent = ${JSON.stringify(css)}
+    function Preview() {
+      const [settings, change] = useState({})
+      return React.createElement(CalendarPreferences, { settings, change })
+    }
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    flushSync(() => root.render(React.createElement(Preview)))
+    const find = selector => document.querySelector(selector)
+    const toggle = name => [...document.querySelectorAll('[role=switch]')].find(el => el.labels[0].textContent === name)
+    const count = selector => document.querySelectorAll(selector).length
+    const marks = () => [count('[data-mark=off]'), count('[data-mark=work]'), count('[data-kind=solar]')]
+    const lunar = toggle('显示农历')
+    lunar.focus()
+    flushSync(() => lunar.click())
+    const focused = document.activeElement === lunar && count('.calendar-lunar') === 42
+    const styles = [...document.querySelectorAll('.calendar-label')].every(el =>
+      getComputedStyle(el).fontSize === '9px' && getComputedStyle(el).fontWeight === (el.closest('[data-other-month]') ? '400' : '600'))
+    flushSync(() => find('[aria-label=下个月]').click())
+    const next = find('.calendar-heading h2').textContent
+    flushSync(() => find('[aria-label=上个月]').click())
+    const cn = marks()
+    const select = find('.calendar-region select')
+    flushSync(() => { select.value = 'US'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+    const us = marks()
+    flushSync(() => toggle('显示节假日和调休').click())
+    const off = marks()
+    flushSync(() => toggle('显示二十四节气').click())
+    window.finishFixture({ focused, styles, next, cn, us, off, plain: marks(), disabled: select.disabled })
+  `)
+  assert.deepEqual(result, {
+    focused: true, styles: true, next: '2027年3月', cn: [9, 2, 3], us: [1, 0, 3], off: [0, 0, 3], plain: [0, 0, 0], disabled: true,
+  })
+})
