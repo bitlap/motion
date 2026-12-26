@@ -1,3 +1,5 @@
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { isMacDesktop } from '../../../platform/runtime'
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, History, Puzzle, Search, Star, X } from 'lucide-react'
@@ -38,7 +40,16 @@ export function ClipboardCards() {
     const groups = group ? [...new Set([...c.groups, group])] : c.groups.length ? [] : ['common']
     void edit({ action: 'star', id: c.id, groups }).catch(() => fail(true))
   }
-  useEffect(() => { focusTray() }, [])
+  function focusSearch() {
+    input.current?.focus()
+    input.current?.select()
+  }
+  useEffect(() => {
+    focusTray()
+    if (!isMacDesktop) return
+    const off = getCurrentWindow().listen('motion-find-clipboard', focusSearch)
+    return () => { void off.then(release => release(), console.error) }
+  }, [])
   useEffect(() => {
     row.current?.querySelector('[aria-current=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [current?.id, expanded])
@@ -53,8 +64,7 @@ export function ClipboardCards() {
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault()
-      input.current?.focus()
-      input.current?.select()
+      focusSearch()
       return
     }
     // 搜索框保留文本编辑按键，下方向键转到搜索结果。按钮的空格和回车交给浏览器。

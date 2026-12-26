@@ -24,7 +24,7 @@ export function restoreTrashedPage(workspace: Workspace, id: string, decision?: 
   const returning = accessiblePages(pages).filter(page => !visibleIds.has(page.id))
   // 页面名称只在同一父级下冲突，不干扰其他目录中合法的同名文档。
   const collisions = returning.flatMap(page => {
-    const existing = visible.filter(candidate => candidate.parentId === page.parentId && nameOf(candidate) === nameOf(page))
+    const existing = visible.filter(candidate => !!candidate.fileKind === !!page.fileKind && candidate.parentId === page.parentId && nameOf(candidate) === nameOf(page))
     return existing.length ? [{ page, existing }] : []
   })
   if (decision && decision.expected !== workspace) {

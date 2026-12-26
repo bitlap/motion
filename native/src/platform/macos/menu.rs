@@ -1,5 +1,5 @@
 use objc2_foundation::NSLocale;
-use std::{process::Command, sync::Mutex};
+use std::{collections::HashSet, process::Command, sync::Mutex};
 use tauri::{
     menu::{
         Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
@@ -14,6 +14,10 @@ const ABOUT: &str = "motion-about";
 #[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
 const CHECK_UPDATE: &str = "motion-check-update";
 const OPEN: &str = "motion-open-window";
+const WORKSPACE_COMMAND: &str = "motion-workspace-command";
+const CLOSE: &str = "motion-close";
+const CLOSE_WINDOW: &str = "motion-close-window";
+const PROJECT: &str = "motion-project";
 const FEEDBACK: &str = "motion-feedback";
 const SETTINGS: &str = "motion-settings";
 const SAVE_BEFORE_CLOSE: &str = "motion-save-before-close";
@@ -110,6 +114,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn build_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wry>> {
     let chinese = labels.chinese;
     let text = |zh, en| if chinese { zh } else { en };
+    let enabled = app.state::<WindowState>().0.lock().unwrap().enabled.clone();
+    let action = |id: &str, zh, en, shortcut: Option<&str>| {
+        MenuItem::with_id(
+            app,
+            format!("workspace-{id}"),
+            text(zh, en),
+            enabled.contains(id),
+            shortcut,
+        )
+    };
     Menu::with_items(
         app,
         &[
@@ -140,10 +154,48 @@ fn build_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wr
                 app,
                 text("文件", "File"),
                 true,
-                &[&PredefinedMenuItem::close_window(
-                    app,
-                    Some(text("关闭窗口", "Close Window")),
-                )?],
+                &[
+                    &action("new-page", "新建页面…", "New Page…", Some("Cmd+N"))?,
+                    &action("new-tab", "新建标签页", "New Tab", Some("Cmd+T"))?,
+                    &action("new-space", "新建项目空间…", "New Workspace…", None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &action(
+                        "new-folder",
+                        "新建文件夹…",
+                        "New Folder…",
+                        Some("Cmd+Shift+N"),
+                    )?,
+                    &action("import-files", "导入文件…", "Import Files…", Some("Cmd+O"))?,
+                    &action("import-folder", "导入文件夹…", "Import Folder…", None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &action("save", "保存", "Save", Some("Cmd+S"))?,
+                    &action("archive", "导入与导出…", "Import and Export…", None)?,
+                    &action("export-pdf", "导出为 PDF…", "Export as PDF…", Some("Cmd+P"))?,
+                    &action(
+                        "export-markdown",
+                        "导出为 Markdown…",
+                        "Export as Markdown…",
+                        None,
+                    )?,
+                    &action("export-csv", "导出为 CSV…", "Export as CSV…", None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &action("history", "页面历史…", "Page History…", None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(
+                        app,
+                        CLOSE,
+                        text("关闭标签页", "Close Tab"),
+                        true,
+                        Some("Cmd+W"),
+                    )?,
+                    &MenuItem::with_id(
+                        app,
+                        CLOSE_WINDOW,
+                        text("关闭窗口", "Close Window"),
+                        true,
+                        Some("Cmd+Shift+W"),
+                    )?,
+                ],
             )?,
             &Submenu::with_items(
                 app,
@@ -157,16 +209,69 @@ fn build_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wr
                     &PredefinedMenuItem::copy(app, Some(text("复制", "Copy")))?,
                     &PredefinedMenuItem::paste(app, Some(text("粘贴", "Paste")))?,
                     &PredefinedMenuItem::select_all(app, Some(text("全选", "Select All")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &action("find", "查找…", "Find…", Some("Cmd+F"))?,
+                    &action(
+                        "search",
+                        "搜索整个空间…",
+                        "Search Workspace…",
+                        Some("Cmd+Shift+F"),
+                    )?,
                 ],
             )?,
             &Submenu::with_items(
                 app,
                 text("显示", "View"),
                 true,
-                &[&PredefinedMenuItem::fullscreen(
-                    app,
-                    Some(text("切换全屏", "Toggle Full Screen")),
-                )?],
+                &[
+                    &action(
+                        "sidebar",
+                        "切换侧栏",
+                        "Toggle Sidebar",
+                        Some("Cmd+Backslash"),
+                    )?,
+                    &action("extensions", "扩展", "Extensions", Some("Cmd+Shift+X"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(
+                        app,
+                        "zoom-in",
+                        text("放大", "Zoom In"),
+                        true,
+                        Some("Cmd+Equal"),
+                    )?,
+                    &MenuItem::with_id(
+                        app,
+                        "zoom-out",
+                        text("缩小", "Zoom Out"),
+                        true,
+                        Some("Cmd+Minus"),
+                    )?,
+                    &MenuItem::with_id(
+                        app,
+                        "zoom-reset",
+                        text("实际大小", "Actual Size"),
+                        true,
+                        Some("Cmd+0"),
+                    )?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::fullscreen(
+                        app,
+                        Some(text("切换全屏", "Toggle Full Screen")),
+                    )?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                text("前往", "Go"),
+                true,
+                &[
+                    &action("back", "后退", "Back", Some("Cmd+BracketLeft"))?,
+                    &action("forward", "前进", "Forward", Some("Cmd+BracketRight"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &action("home", "工作台", "Home", Some("Cmd+Shift+H"))?,
+                    &action("files", "文件", "Files", Some("Cmd+Shift+O"))?,
+                    &action("trash", "回收站", "Trash", None)?,
+                ],
             )?,
             &Submenu::with_id_and_items(
                 app,
@@ -177,7 +282,18 @@ fn build_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wr
                     &PredefinedMenuItem::minimize(app, Some(text("最小化", "Minimize")))?,
                     &PredefinedMenuItem::maximize(app, Some(text("缩放", "Zoom")))?,
                     &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::close_window(app, Some(text("关闭窗口", "Close Window")))?,
+                    &action(
+                        "prev-tab",
+                        "上一个标签页",
+                        "Show Previous Tab",
+                        Some("Cmd+Shift+BracketLeft"),
+                    )?,
+                    &action(
+                        "next-tab",
+                        "下一个标签页",
+                        "Show Next Tab",
+                        Some("Cmd+Shift+BracketRight"),
+                    )?,
                 ],
             )?,
             &Submenu::with_id_and_items(
@@ -185,13 +301,18 @@ fn build_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::Wr
                 HELP_SUBMENU_ID,
                 text("帮助", "Help"),
                 true,
-                &[&MenuItem::with_id(
-                    app,
-                    FEEDBACK,
-                    labels.feedback,
-                    true,
-                    None::<&str>,
-                )?],
+                &[
+                    &action("help", "Motion 使用指南", "Motion Help", None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(
+                        app,
+                        PROJECT,
+                        text("在 GitHub 上查看 Motion", "Motion on GitHub"),
+                        true,
+                        None::<&str>,
+                    )?,
+                    &MenuItem::with_id(app, FEEDBACK, labels.feedback, true, None::<&str>)?,
+                ],
             )?,
         ],
     )
@@ -220,6 +341,29 @@ pub fn set_macos_language(app: AppHandle, locale: String) -> Result<(), String> 
     Ok(())
 }
 
+// 工作区只在可用操作发生变化时通知原生菜单，语言切换重建菜单时沿用当前状态。
+#[tauri::command]
+pub fn set_macos_menu_state(app: AppHandle, enabled: HashSet<String>) -> tauri::Result<()> {
+    let state = app.state::<WindowState>();
+    let previous = std::mem::replace(&mut state.0.lock().unwrap().enabled, enabled.clone());
+    if let Some(menu) = app.menu() {
+        for group in menu.items()?.iter().filter_map(|item| item.as_submenu()) {
+            for entry in group.items()? {
+                let Some(item) = entry.as_menuitem() else {
+                    continue;
+                };
+                let Some(action) = item.id().as_ref().strip_prefix("workspace-") else {
+                    continue;
+                };
+                if previous.contains(action) != enabled.contains(action) {
+                    item.set_enabled(enabled.contains(action))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn handle_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         QUIT => request_close(app, CloseAction::Quit),
@@ -237,6 +381,50 @@ pub fn handle_event(app: &AppHandle, event: MenuEvent) {
             let _ = reveal_window(app);
         }
         FEEDBACK => open_web_page(ISSUES_PAGE),
+        PROJECT => open_web_page("https://github.com/bitlap/motion"),
+        CLOSE | CLOSE_WINDOW => {
+            let Some(window) = app
+                .webview_windows()
+                .into_values()
+                .find(|w| w.is_focused().unwrap_or(false))
+            else {
+                return;
+            };
+            let state = app.state::<WindowState>();
+            let has_tabs = state.0.lock().unwrap().enabled.contains("close-tab");
+            if window.label() != "main" {
+                let _ = window.close();
+            } else if event.id().as_ref() == CLOSE && has_tabs {
+                let _ = app.emit_to("main", WORKSPACE_COMMAND, "close-tab");
+            } else {
+                request_close(app, CloseAction::Hide);
+            }
+        }
+        id @ ("zoom-in" | "zoom-out" | "zoom-reset") => {
+            if let Some(window) = app.get_webview_window("main") {
+                let state = app.state::<WindowState>();
+                let step = match id {
+                    "zoom-in" => state.0.lock().unwrap().zoom + 1,
+                    "zoom-out" => state.0.lock().unwrap().zoom - 1,
+                    _ => 0,
+                }
+                .clamp(-3, 10);
+                if window.set_zoom(1.0 + f64::from(step) / 10.0).is_ok() {
+                    state.0.lock().unwrap().zoom = step;
+                }
+            }
+        }
+        "workspace-find"
+            if app
+                .get_webview_window("motion-clipboard")
+                .is_some_and(|window| window.is_focused().unwrap_or(false)) =>
+        {
+            let _ = app.emit_to("motion-clipboard", "motion-find-clipboard", ());
+        }
+        id if id.starts_with("workspace-") => {
+            let _ = reveal_window(app);
+            let _ = app.emit_to("main", WORKSPACE_COMMAND, &id["workspace-".len()..]);
+        }
         SETTINGS => {
             let _ = reveal_window(app);
             let state = app.state::<WindowState>();
@@ -308,6 +496,8 @@ enum CloseAction {
 
 #[derive(Default)]
 struct FrontendState {
+    enabled: HashSet<String>,
+    zoom: i8,
     ready: bool,
     open_settings: bool,
     close: Option<CloseAction>,

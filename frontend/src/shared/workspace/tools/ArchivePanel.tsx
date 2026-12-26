@@ -66,7 +66,7 @@ export function ArchivePanel({ close, apply, exportBackup, workspace, repair }: 
         <option value="feishu">{t('飞书导出文件')}</option>
       </select>
     </SettingRow>
-    <input ref={input} type="file" className="visually-hidden" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,.md,.zip" aria-label={t('选择导入文件')} disabled={busy || exporting}
+    <input ref={input} type="file" className="visually-hidden" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,.md,.zip,.motion" aria-label={t('选择导入文件')} disabled={busy || exporting}
       onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void parse(file) }} />
     <button className="drop-zone" disabled={busy || exporting} onClick={() => input.current?.click()}
       onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!busy && event.dataTransfer.files[0]) void parse(event.dataTransfer.files[0]) }}>

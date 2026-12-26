@@ -11,7 +11,8 @@ import type { CloudSync } from './useCloudSync'
 
 export function CloudSyncStatus({ cloud, open }: { cloud: CloudSync; open: () => void }) {
   const t = useTranslation()
-  const status = cloud.busy ? { state: 'busy', label: t('同步中'), Icon: RefreshCw }
+  const status = cloud.busy ? { state: 'busy', label: cloud.transfer
+    ? t('同步中') + ' ' + cloud.transfer.completed + '/' + cloud.transfer.total : t('同步中'), Icon: RefreshCw }
     : !cloud.config ? { state: 'setup', label: t('配置云同步'), Icon: Cloud }
     : cloud.error || cloud.result?.errors.length ? { state: 'error', label: t('同步失败'), Icon: CloudAlert }
     : cloud.result?.conflicts.length ? { state: 'error', label: t('同步冲突'), Icon: CloudAlert }
@@ -27,7 +28,7 @@ export function CloudSyncStatus({ cloud, open }: { cloud: CloudSync; open: () =>
   ].filter(Boolean).join(' · ')
   const lastSync = syncedAt && t('上次同步 {0}', syncedAt.toLocaleString(getLocale(), { dateStyle: 'medium', timeStyle: 'medium' }))
   const description = [status.label, lastSync].filter(Boolean).join(' · ')
-  const title = [description, syncedAt && cloud.config?.provider === 'icloud' && t('已写入 iCloud 云盘，系统将在后台上传')].filter(Boolean).join('\n')
+  const title = [description, cloud.transfer?.name, syncedAt && cloud.config?.provider === 'icloud' && t('已写入 iCloud 云盘，系统将在后台上传')].filter(Boolean).join('\n')
 
   return <button type="button" className="cloud-sync-status" data-state={status.state} title={title}
     aria-label={cloud.config ? t('{0}，打开云同步设置', description) : status.label} onClick={open}>

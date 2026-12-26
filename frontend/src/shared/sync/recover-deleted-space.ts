@@ -28,7 +28,7 @@ export function recoverDeletedSpace(destination: Workspace, branches: Workspace[
     blocks: [], favorite: false, updatedAt: '2000-01-01T00:00:00.000Z' }
   const blocks = (blocks: Page['blocks']) => blocks.map(block => remapBlockPageLinks(block, mapping))
   const pages = recovered.pages.map(page => ({ ...page, id: mapping.get(page.id)!, deleted: false,
-    parentId: page.parentId && mapping.get(page.parentId) || folderId,
+    parentId: page.parentId && mapping.get(page.parentId) || (page.fileKind ? null : folderId),
     blocks: blocks(page.blocks),
     ...(page.versions ? { versions: page.versions.map(version => ({ ...version, blocks: blocks(version.blocks) })) } : {}),
     ...(page.database ? { database: { ...page.database, rows: page.database.rows.map(row => ({ ...row, pageId: mapping.get(row.pageId) ?? row.pageId })) } } : {}),

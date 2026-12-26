@@ -6,6 +6,8 @@ mod library_copy;
 mod library_migration;
 pub(crate) mod local;
 pub(crate) mod remote_image;
+#[cfg(desktop)]
+pub(crate) mod space_files;
 pub(crate) mod usage;
 pub(crate) mod workspace;
 mod workspace_store;

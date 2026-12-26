@@ -75,6 +75,8 @@ pub(crate) fn run() {
             #[cfg(target_os = "macos")]
             macos::menu::set_macos_language,
             #[cfg(target_os = "macos")]
+            macos::menu::set_macos_menu_state,
+            #[cfg(target_os = "macos")]
             macos::calendar::set_macos_calendar,
             #[cfg(target_os = "macos")]
             extensions::change_extension_directory,
@@ -106,6 +108,12 @@ pub(crate) fn run() {
             macos::chrome::macos_close_button_center,
             #[cfg(target_os = "macos")]
             macos::menu::complete_macos_close,
+            #[cfg(desktop)]
+            crate::shared::storage::space_files::pick_space_files,
+            #[cfg(desktop)]
+            crate::shared::storage::space_files::space_file_output,
+            #[cfg(desktop)]
+            crate::shared::storage::space_files::save_space_backup,
             usage::storage_usage,
             usage::clear_storage_cache,
             local::load_storage_settings,

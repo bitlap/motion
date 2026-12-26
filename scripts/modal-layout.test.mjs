@@ -443,3 +443,65 @@ test('存储统计显示分类大小，切换目录和清理缓存均需确认�
   `, { virtualTimeBudget: 10000 })
   assert.deepEqual(result, {calls:['change_extension_directory','clear_storage_cache'], rows:5, fits:true, disabled:true})
 })
+
+test('空间文件右键独立于预览，列表和网格支持多选与批量操作', { skip: !chrome }, async () => {
+  const css = (await Promise.all(['ui/styles.css', 'files/files.css'].map(path => readFile('frontend/src/shared/' + path, 'utf8')))).join('\n')
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import FileBrowser from './frontend/src/shared/files/FileBrowser'
+    import { translate as t } from './frontend/src/shared/i18n'
+    document.head.appendChild(document.createElement('style')).textContent = ${JSON.stringify(css)} + '*{animation:none!important}'
+    const file = { id:'file', title:'a.bin', fileKind:'file', blocks:[{kind:'file', text:'a.bin', asset:'h'}], parentId:null, updatedAt:'2026-01-01' }
+    const folder = { ...file, id:'dir', title:'B', fileKind:'folder', blocks:[] }
+    const last = { ...file, id:'last', title:'z.bin' }
+    let workspace = { pages:[file, folder, last], assets:{ h:{ name:'a.bin', size:1, type:'' } } }
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    const calls = []
+    const render = () => root.render(React.createElement(FileBrowser, {
+      active:file, pages:workspace.pages, workspace, commit:async fn => { workspace = fn(workspace); render() },
+      move:id => calls.push('move:' + id), trash:id => calls.push('trash:' + id), inform:msg => calls.push(msg)
+    }))
+    const find = selector => document.querySelector(selector)
+    const menu = selector => flushSync(() => find(selector).dispatchEvent(new MouseEvent('contextmenu',
+      { bubbles:true, cancelable:true, clientX:innerWidth-1, clientY:innerHeight-1 })))
+    const option = label => [...document.querySelectorAll('.sf-menu button')].find(b => b.textContent === t(label))
+    const choose = label => flushSync(() => option(label).click())
+    try {
+      flushSync(render)
+      menu('#sf-dir')
+      const box = find('.sf-menu').getBoundingClientRect()
+      const fits = box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+      choose('移动到…')
+      menu('#sf-dir'); choose('收藏')
+      menu('.sf-rows'); choose('网格视图')
+      menu('.sf-grid #sf-file')
+      const fileActions = ['预览','另存为','版本历史','重命名'].every(option)
+      flushSync(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{ key:'Escape', bubbles:true })))
+      const dismissed = !find('.sf-menu') && document.activeElement.id === 'sf-file'
+      const single = find('[aria-selected=true]').id
+      const click = (id, keys) => flushSync(() => find('#sf-' + id).dispatchEvent(new MouseEvent('click', { bubbles:true, ...keys })))
+      const selected = () => [...document.querySelectorAll('.sf-row[aria-selected=true]')].map(el => el.dataset.fileId)
+      click('dir', { metaKey:true })
+      menu('#sf-file')
+      const batch = !option('重命名') && !option('预览')
+      choose('移动到…')
+      menu('#sf-dir'); choose('收藏')
+      const favorites = workspace.pages.filter(p => p.favorite).map(p => p.id)
+      menu('#sf-file'); choose('取消收藏')
+      click('dir', { ctrlKey:true })
+      const toggled = selected()
+      menu('.sf-rows'); choose('列表视图')
+      click('dir'); click('last', { shiftKey:true })
+      const range = selected()
+      click('file', { shiftKey:true })
+      menu('#sf-dir'); choose('移入回收站')
+      const pending = calls.length === 2 && find('dialog p').textContent.includes('2')
+      flushSync(() => find('dialog .primary').click())
+      window.finishFixture({ fits, fileActions, dismissed, single, batch, favorites, toggled, range, pending, calls })
+    } catch (e) { window.finishFixture({ error:String(e), calls }) }
+  `)
+  assert.deepEqual(result, { fits:true, fileActions:true, dismissed:true, single:'sf-file', batch:true, favorites:['file','dir'],
+    toggled:['file'], range:['dir','file','last'], pending:true, calls:['move:dir','move:dir,file','trash:dir,file'] })
+})

@@ -4,8 +4,8 @@ import { House } from 'lucide-react'
 import { accessiblePages, ancestry, titleOf, type Page, type ProjectSpace, type Workspace } from '../../data/model'
 import { Modal, PageGlyph } from '../../ui/primitives'
 
-export function PageMovePanel({ page, spaces, current, workspace, load, move, close }: {
-  page: Page; spaces: ProjectSpace[]; current: string; workspace: Workspace
+export function PageMovePanel({ moving, count, spaces, current, workspace, load, move, close }: {
+  moving: Page[]; count: number; spaces: ProjectSpace[]; current: string; workspace: Workspace
   load: (id: string) => Promise<Workspace>; move: (spaceId: string, parentId: string | null) => Promise<void>; close: () => void
 }) {
   const t = useTranslation()
@@ -31,11 +31,12 @@ export function PageMovePanel({ page, spaces, current, workspace, load, move, cl
   const message = error || loadError
   const pages = target ? accessiblePages(target.pages) : []
   const filter = query.trim().toLocaleLowerCase()
-  const destinations = pages.filter(item => !item.row).map(item => ({ item, chain: ancestry(item.id, pages) }))
-    .filter(({ chain }) => spaceId !== current || !chain.some(item => item.id === page.id))
+  const ids = new Set(moving.map(p => p.id))
+  const destinations = pages.filter(item => !item.row && (moving[0].fileKind ? item.fileKind === 'folder' : !item.fileKind)).map(item => ({ item, chain: ancestry(item.id, pages) }))
+    .filter(({ chain }) => spaceId !== current || !chain.some(item => ids.has(item.id)))
     .map(({ item, chain }) => ({ item, label: chain.map(titleOf).join(' / ') }))
   const canMove = !!target && (selection === null || destinations.some(({ item }) => item.id === selection))
-    && (spaceId !== current || selection !== page.parentId)
+    && (spaceId !== current || moving.some(page => selection !== page.parentId))
 
   async function confirmMove(done: () => void) {
     if (busy || !canMove) return
@@ -46,7 +47,7 @@ export function PageMovePanel({ page, spaces, current, workspace, load, move, cl
     finally { setBusy(false) }
   }
 
-  return <Modal title={t('移动「{0}」', titleOf(page))} dismissDisabled={busy} close={close} initialFocus={select}>{dismiss => <>
+  return <Modal title={count > 1 ? t('移动 {0} 项', count) : t('移动「{0}」', titleOf(moving[0]))} dismissDisabled={busy} close={close} initialFocus={select}>{dismiss => <>
     <form className="form-stack" onSubmit={event => { event.preventDefault(); void confirmMove(dismiss) }}>
       <label>{t('项目空间')}<select ref={select} value={spaceId} disabled={busy} onChange={event => {
         setSpaceId(event.target.value); setSelection(null); setQuery(''); setError('')

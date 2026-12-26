@@ -20,6 +20,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
   const config = connections.active ? connections[connections.active] : null
   const [configError, setConfigError] = useState('')
   const [automatic, setAutomatic] = useState(false)
+  const [transfer, setTransfer] = useState<{ name: string; completed: number; total: number }>()
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<SyncResult>()
   const [lastSync, setLastSync] = useState<number>()
@@ -85,6 +86,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
     setError('')
     try {
       running.current = syncSpaces(storageSyncStore(config), repository, localStorage, storageSyncScope(config), {
+        progress: (name, completed, total) => setTransfer({ name, completed, total }),
         resolveConflicts: mode === 'resolve', restoreMissing: mode !== 'automatic',
       })
       const next = await running.current
@@ -97,6 +99,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
       setError(storageError(failure, '云同步失败'))
     } finally {
       running.current = null
+      setTransfer(undefined)
       setBusy(false)
     }
   }, [config, localVersion, repository])
@@ -121,7 +124,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
   }, [automatic, config, ready, run, installConnections])
 
   return {
-    config, connections, configError, automatic, busy, result, error, lastSync, run,
+    config, connections, configError, automatic, busy, transfer, result, error, lastSync, run,
     changingTarget, targetChange, cancelTargetChange, confirmTargetChange: () => answerTargetChange(true),
     pending: syncedVersion !== localVersion.current,
     async changeLocalSpaces(action: () => Promise<void>) {

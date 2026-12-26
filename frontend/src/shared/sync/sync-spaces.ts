@@ -1,3 +1,4 @@
+import { downloadMode, downloadParts, pendingFile, uploadParts, type TransferProgress } from './file-transfer'
 import { recoverDeletedSpace, changedAfterDeletion } from './recover-deleted-space'
 import { canonical, mergeDeletionPages, validDeletionPages } from './deletions'
 import { translate } from '../i18n'
@@ -25,7 +26,7 @@ export type SyncRepository = {
 
 type Clock = Record<string, number>
 type Ancestor = { document: string; clock: Clock }
-type Head = Ancestor & { version: 1 | 2; deleted?: SpaceDeletion; space: ProjectSpace; originDefault?: true; ancestors?: Ancestor[] }
+type Head = Ancestor & { version: 1 | 2 | 3; deleted?: SpaceDeletion; space: ProjectSpace; originDefault?: true; ancestors?: Ancestor[] }
 type Ledger = { device: string; synced: Record<string, string>; heads: Record<string, Head> }
 export type SyncResult = { uploaded: number; downloaded: number; conflicts: string[]; errors: string[]; recovered?: string[] }
 
@@ -41,8 +42,8 @@ const covers = (a: Clock, b: Clock) => Object.entries(b).every(([id, count]) => 
 function readHead(path: string, bytes: Uint8Array): Head {
   const [, identity, device] = path.match(/^([\w-]{1,64})\/devices\/([\w-]{1,64})\.json$/) ?? []
   const data = JSON.parse(decode(bytes)) as Head
-  if (!data || (data.version !== 1 && data.version !== 2) || !identity || identity === defaultSpaceId || data.space?.id !== identity || !device ||
-    (data.deleted !== undefined && (data.version !== 2 || data.originDefault || data.deleted.space?.id !== identity ||
+  if (!data || (data.version !== 1 && data.version !== 2 && data.version !== 3) || !identity || identity === defaultSpaceId || data.space?.id !== identity || !device ||
+    (data.deleted !== undefined && (data.version === 1 || data.originDefault || data.deleted.space?.id !== identity ||
       typeof data.deleted.space.name !== 'string' || !data.deleted.space.name.trim() ||
       (data.deleted.space.icon !== undefined && !validId(data.deleted.space.icon)) || !validDeletionPages(data.deleted.pages))) ||
     typeof data.space.name !== 'string' || !data.space.name.trim() ||
@@ -115,7 +116,7 @@ async function batches<T>(items: T[], action: (item: T) => Promise<void>) {
 }
 
 export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storage: Storage, target: string,
-  { resolveConflicts = false, restoreMissing = false }: { resolveConflicts?: boolean; restoreMissing?: boolean } = {},
+  { resolveConflicts = false, restoreMissing = false, progress }: { resolveConflicts?: boolean; restoreMissing?: boolean; progress?: TransferProgress } = {},
 ): Promise<SyncResult> {
   const storageKey = `motion-sync:${target}`
   const ledger = readLedger(storage, storageKey)
@@ -130,6 +131,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   const remoteSpaces = new Map<string, Head[]>()
   const missingHeads = new Map<string, Head>()
   const localAssets = new Set<string>()
+  const deferred = storage.getItem(downloadMode(target)) === 'on-demand'
 
   // 对象列表可能暂时遗漏刚写入的记录，因此直接重读已知设备的版本记录。
   await batches([...new Set([...await remote.listHeads(), ...Object.keys(ledger.heads)])], async path => {
@@ -174,8 +176,14 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     if (await hashAsset(bytes) !== head.document) throw new Error('云端页面数据校验失败')
     const workspace = readSnapshot(decode(bytes))
     await batches(Object.keys(workspace.assets), async id => {
-      if (localAssets.has(id)) return
       const metadata = workspace.assets[id]
+      if (metadata.parts) {
+        if (deferred && metadata.size > 20 * 1024 ** 2) {
+          storage.setItem(pendingFile(target, id), '1')
+        } else await downloadParts(remote, storage, target, id, metadata, progress)
+        return
+      }
+      if (localAssets.has(id)) return
       const existing = await readAsset(id).catch(() => undefined)
       if (!existing || existing.byteLength !== metadata.size || await hashAsset(existing) !== id) {
         const bytes = await remote.get(`assets/${id}`) ?? await remote.get(`${head.space.id}/assets/${id}`)
@@ -190,6 +198,11 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
 
   async function publish(space: ProjectSpace, identity: string, workspace: Workspace, bytes: Uint8Array, document: string, heads: Head[], deleted?: SpaceDeletion) {
     await batches(Object.keys(workspace.assets), async id => {
+      const asset = workspace.assets[id]
+      if (asset.parts) {
+        await uploadParts(remote, asset, progress)
+        return
+      }
       const path = `assets/${id}`
       if (!await remote.hasAsset(path)) {
         const image = await readAsset(id)
@@ -200,7 +213,9 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     await remote.put(`${identity}/workspaces/${document}`, bytes)
     const cloudSpace = { id: identity, name: space.name, icon: space.icon }
     const originDefault = !deleted && (space.id === defaultSpaceId || heads.some(head => head.originDefault))
-    const record: Head = { version: deleted || Object.keys(workspace.purgedPages ?? {}).length ? 2 : 1,
+    // 旧客户端不认识分片和目录，拒绝读取 v3 后不会回写不完整的空间。
+    const files = workspace.pages.some(page => page.fileKind) || Object.values(workspace.assets).some(asset => asset.parts)
+    const record: Head = { version: files ? 3 : deleted || Object.keys(workspace.purgedPages ?? {}).length ? 2 : 1,
       ...(deleted ? { deleted } : {}), space: cloudSpace, document, clock: advance(heads, ledger.device),
       ancestors: ancestry(heads), ...(originDefault ? { originDefault: true } : {}) }
     const path = `${identity}/devices/${ledger.device}.json`
@@ -335,6 +350,13 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
       }
 
       if (current && local && state === currentState && syncIdOf(local.space) === id) {
+        if (!deferred) {
+          for (const [hash, asset] of Object.entries(local.workspace.assets)) {
+            if (asset.parts && storage.getItem(pendingFile(target, hash))) {
+              await downloadParts(remote, storage, target, hash, asset, progress)
+            }
+          }
+        }
         ledger.synced[id] = state!
         checkpoint()
       } else if (current && (!local || pristine || state === base)) {

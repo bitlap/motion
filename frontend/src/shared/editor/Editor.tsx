@@ -96,12 +96,21 @@ const formatActions = [
 ]
 const groupedChoices = blockChoiceGroups.flatMap(({ id }) => choices.filter(choice => choice.group === id))
 
+const PreviewModal = lazy(() => import('../files/FilePreview'))
+const FilePicker = lazy(() => import('../files/FilePicker'))
+
 export function Attachment({ id, text, image, assets, imageLayout }: {
   id: string; text?: string; image?: boolean; assets: Record<string, Asset>; imageLayout?: ImageLayout
 }) {
   const t = useTranslation()
   const asset = Object.hasOwn(assets, id) ? assets[id] : undefined
-  const url = useAssetUrl(asset ? id : undefined, asset?.type)
+  const [open, setOpen] = useState(false)
+  const inline = image && !asset?.parts
+  const url = useAssetUrl(inline && asset ? id : undefined, asset?.type)
+  if (asset && !inline) return <>
+    <button className="file-link" onClick={() => setOpen(true)}><Paperclip size={15} />{text || asset.name}</button>
+    {open && <Suspense fallback={null}><PreviewModal id={id} asset={asset} name={text || asset.name} close={() => setOpen(false)} /></Suspense>}
+  </>
   if (!asset || url === '') return <span className="inline-missing">{t('附件不可用')}{text}</span>
   if (!url) return <span className="inline-missing">{t('加载附件…')}</span>
   if (image && imageLayout) {
@@ -545,7 +554,7 @@ type EditorProps = {
   history: BlockHistory
   update: (blocks: Block[]) => void; openPage: OpenPage
   readPageBlocks: () => Block[] | undefined
-  addAttachment: (file: File) => Promise<string>; report: (message: string) => void
+  addAttachment: (file: File, asFile?: boolean) => Promise<string>; report: (message: string) => void
   renderDatabase?: (item: Block, patch: (value: Partial<Block>) => void) => ReactNode
 }
 
@@ -592,6 +601,7 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
   const goalX = useRef<number>(undefined)
   const pendingCaret = useRef<{ id: string; offset: number; atEnd?: boolean; entry?: CaretEntry }>(undefined)
   const attachment = useRef<HTMLInputElement>(null)
+  const [pickFile, setPickFile] = useState(false)
   const pendingFileId = useRef<string>(undefined)
   const current = useRef(blocks)
   current.current = blocks
@@ -850,10 +860,10 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
     const attachments: Block[] = []
     let failure: string | undefined
     for (const file of files) {
-      const kind = file.type.startsWith('image/') ? 'image' : 'file'
+      const kind = file.type.startsWith('image/') && file.size <= 32 * 1024 ** 2 ? 'image' : 'file'
       const name = file.name || t(kind === 'image' ? '图片' : '附件')
       try {
-        const asset = await addAttachment(file.name ? file : new File([file], name, { type: file.type }))
+        const asset = await addAttachment(file.name ? file : new File([file], name, { type: file.type }), kind === 'file')
         attachments.push({ ...block(kind, name), asset })
       } catch (error) {
         failure ??= error instanceof Error ? error.message : t('无法保存附件')
@@ -1020,7 +1030,10 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
     }
     if (kind === 'file') {
       pendingFileId.current = withinParagraph || append ? applyChoice({ kind: 'text', text: '' }) : item.id
-      if (pendingFileId.current) attachment.current?.click()
+      if (pendingFileId.current) {
+        if (pages.some(p => p.fileKind)) setPickFile(true)
+        else attachment.current?.click()
+      }
     } else {
       applyChoice({
         kind, text,
@@ -1792,6 +1805,12 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
         insertImage({ ...block('image', file.name), asset })
       }}
       insertLink={markdown => insertImage(block('text', markdown))} />}
+    {pickFile && <Suspense fallback={null}><FilePicker pages={pages} close={() => setPickFile(false)}
+      local={() => { setPickFile(false); attachment.current?.click() }} choose={entry => {
+        const pending = pendingFileId.current
+        if (pending) change(pending, { ...entry, id: pending, target: entry.target, asset: entry.asset })
+        setPickFile(false)
+      }} /></Suspense>}
     <input type="file" ref={attachment} className="visually-hidden" tabIndex={-1} onChange={async event => {
       const file = event.target.files?.[0]
       const pending = pendingFileId.current
@@ -1799,7 +1818,7 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
       event.target.value = ''
       if (!file || !pending) return
       try {
-        const id = await addAttachment(file)
+        const id = await addAttachment(file, true)
         change(pending, { kind: 'file', asset: id, text: file.name, imageOriginal: undefined, imageCrop: undefined })
       } catch (error) { report(error instanceof Error ? error.message : t('无法保存附件')) }
     }} />

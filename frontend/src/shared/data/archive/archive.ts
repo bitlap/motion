@@ -1,3 +1,4 @@
+import { collectFile, physicalIds, validateFiles, verifyFile } from '../../files/parts'
 import { remarkMath } from '../../editor/text/remark-math'
 import { codeInfo, readCodeMeta } from '../../editor/code/code-meta'
 import { editableBlocks } from '../../editor/text/markdown-input'
@@ -127,10 +128,51 @@ type ImportedLink = { from: string; url: string; target?: string }
 export type ImportResult = {
   notion?: NotionSource
   pages: Page[]; assets: Record<string, Asset>; documents: number; warnings: string[]; snapshot?: Workspace
+  restoreFiles?: (save: (id: string, bytes: Uint8Array) => Promise<void>) => Promise<void>
   source: ImportSource; assetFiles: Map<string, Uint8Array>; localLinks: number; externalLinks: number; links: ImportedLink[]
 }
 
+// 原 ZIP 仍按原规则导入。大型桌面备份只预读清单，用户确认后逐片校验和恢复。
+async function readLargeBackup(file: File): Promise<ImportResult> {
+  const bad = () => new Error('Motion 备份内有缺失或损坏的附件')
+  const header = new DataView(await file.slice(0, 12).arrayBuffer())
+  if (header.byteLength !== 12 || await file.slice(0, 8).text() !== 'MOTION01') throw bad()
+  const length = header.getUint32(8, true)
+  if (length > limit || length + 12 > file.size) throw bad()
+  const snapshot = readSnapshot(await file.slice(12, 12 + length).text())
+  async function restoreFiles(save: (id: string, bytes: Uint8Array) => Promise<void>) {
+    const chunks = new Map<string, Blob>()
+    let offset = 12 + length
+    for (const part of [...physicalIds(snapshot)].sort()) {
+      if (offset + 8 > file.size) throw bad()
+      const size = Number(new DataView(await file.slice(offset, offset + 8).arrayBuffer()).getBigUint64(0, true))
+      offset += 8
+      if (size > limit || offset + size > file.size) throw bad()
+      chunks.set(part, file.slice(offset, offset + size))
+      offset += size
+    }
+    if (offset !== file.size) throw bad()
+    const saved = new Set<string>()
+    for (const [id, asset] of Object.entries(snapshot.assets)) {
+      await verifyFile(id, asset, async (part, size) => {
+        const chunk = chunks.get(part)
+        if (!chunk || chunk.size !== size) throw bad()
+        const bytes = new Uint8Array(await chunk.arrayBuffer())
+        if (!saved.has(part)) {
+          if (await hashAsset(bytes) !== part) throw bad()
+          await save(part, bytes)
+          saved.add(part)
+        }
+        return bytes
+      })
+    }
+  }
+  return { pages: snapshot.pages, assets: snapshot.assets, documents: snapshot.pages.length, warnings: [], snapshot,
+    source: 'standard', assetFiles: new Map(), restoreFiles, localLinks: 0, externalLinks: 0, links: [] }
+}
+
 export async function importArchive(file: File, source: ImportSource = 'standard', csvTarget: CsvTarget = 'sheet', notionHtml?: File): Promise<ImportResult> {
+  if (/\.motion$/i.test(file.name)) return readLargeBackup(file)
   if (file.size > limit) throw new Error('文件超过 256 MB，请分批导入')
   const input = new Uint8Array(await file.arrayBuffer())
   const standaloneCsv = /\.csv$/i.test(file.name)
@@ -171,12 +213,15 @@ export async function importArchive(file: File, source: ImportSource = 'standard
   const packed = files.get('motion.json')
   if (packed) {
     const snapshot = readSnapshot(strFromU8(packed))
-    const attachments = await Promise.all(Object.keys(snapshot.assets).map(async id => {
+    const attachments = await Promise.all([...physicalIds(snapshot)].map(async id => {
       const bytes = files.get(`assets/${id}`)
       if (!bytes || await hashAsset(bytes) !== id) throw new Error('Motion 备份内有缺失或损坏的附件')
       return [id, bytes] as const
     }))
     for (const [id, bytes] of attachments) assetFiles.set(id, bytes)
+    for (const [id, asset] of Object.entries(snapshot.assets)) {
+      if (asset.parts) await verifyFile(id, asset, async part => assetFiles.get(part)!)
+    }
     return { pages: snapshot.pages, assets: snapshot.assets, documents: snapshot.pages.length, warnings: [], snapshot,
       source, assetFiles, localLinks: 0, externalLinks: 0, links: [] }
   }
@@ -478,6 +523,7 @@ export function readSnapshot(contents: string): Workspace {
   }
   if (Object.keys(data.purgedPages ?? {}).some(id => ids.has(id))) throw new Error('已永久删除的页面不能重复出现在资料库中')
   if (!ids.has(data.homeId)) throw new Error('Motion 备份缺少首页')
+  validateFiles(data as Workspace)
   return data as Workspace
 }
 
@@ -615,7 +661,7 @@ export async function exportPageMarkdown(page: Page, workspace: Workspace) {
     const portableExtension = extension && (!known || types[extension.toLowerCase()] === asset.type) ? extension : known
     const suffix = portableExtension ? `.${portableExtension}` : ''
     const path = `assets/${id}${suffix}`
-    files[path] = await readAsset(id)
+    files[path] = asset.parts ? await collectFile(id, asset, limit, readAsset) : await readAsset(id)
     paths.set(id, path)
   }
   const filename = pageExportName(page)
@@ -636,7 +682,7 @@ export async function exportArchive(workspace: Workspace): Promise<Blob> {
       files[`pages/${page.id}.csv`] = strToU8(records.map(row => row.map(csvCell).join(',')).join('\r\n'))
     }
   }
-  for (const id of Object.keys(workspace.assets)) files[`assets/${id}`] = await readAsset(id)
+  for (const id of physicalIds(workspace)) files[`assets/${id}`] = await readAsset(id)
   const buffer = await zipFiles(files)
   return new Blob([blobBuffer(buffer)], { type: 'application/zip' })
 }

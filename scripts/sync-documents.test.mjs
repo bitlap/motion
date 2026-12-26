@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha2.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -11,6 +12,9 @@ const { outputFiles } = await build({
   stdin: { contents: "export * from './frontend/src/shared/sync/deletions'; export * from './frontend/src/shared/sync/recover-deleted-space'; export * from './frontend/src/shared/sync/merge-documents'; export * from './frontend/src/shared/sync/sync-spaces'", resolveDir: process.cwd() },
   bundle: true, write: false, format: 'cjs', platform: 'node',
   plugins: [{ name: 'memory-sync', setup(build) {
+    // 在宿主执行原同一实现，避免 VM 对 8 MiB 分片的逐字节跨上下文访问。
+    build.onResolve({ filter: /^@noble\/hashes\/sha2\.js$/ }, ({ path }) => ({ path, namespace: 'sha' }))
+    build.onLoad({ filter: /.*/, namespace: 'sha' }, () => ({ contents: 'export const sha256=mock.sha256' }))
     build.onResolve({ filter: /^\.\.\/(i18n|data\/(archive\/archive|model|storage))$/ }, ({ path }) => ({ path, namespace: 'fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents:
       path.endsWith('i18n') ? 'export const translate=s=>s' :
@@ -21,7 +25,7 @@ const { outputFiles } = await build({
   } }],
 })
 const module = { exports: {} }
-const mock = { hash, randomUUID, assets: new Map() }
+const mock = { sha256, hash, randomUUID, assets: new Map() }
 runInNewContext(outputFiles[0].text, { module, exports: module.exports, mock, TextEncoder, TextDecoder, Uint8Array })
 const { mergeDocuments, syncSpaces, pageFingerprint, deletedWorkspacePages, recoverDeletedSpace, changedAfterDeletion } = module.exports
 const page = (id, text, extra = {}) => ({ id, title: id, parentId: null, icon: 'file', favorite: false,
@@ -510,4 +514,77 @@ test('同步文档不会上传本机扩展配置、节假日缓存和剪贴板�
   const objects = [...remote.data].map(([key, bytes]) => key + new TextDecoder().decode(bytes)).join('\n')
   assert.match(objects, /正文测试/)
   assert.doesNotMatch(objects, /private-extension-data|extensions\/(calendar|clipboard)|history\.sqlite3/)
+})
+
+test('空间文件断点续传：中断不发布，重试只传缺片，损坏不替换本机资料', async () => {
+  const remote = remoteStore(), a = device(workspace()), b = device(workspace())
+  const sync = client => syncSpaces(remote, client.repo, client.storage, 'files')
+  await sync(a)
+  await sync(b)
+  const first = new Uint8Array(8388608).fill(42), last = encode('end')
+  const parts = [hash(first), hash(last)]
+  const id = hash(Buffer.concat([first, last]))
+  const next = workspace(page('f', '', { fileKind: 'file', blocks: [{ id: 'b', kind: 'file', asset: id, text: '' }] }))
+  next.assets[id] = { name: 'f', type: '', size: first.length + last.length, parts }
+  a.edit(next)
+  mock.assets.set(parts[0], first)
+  mock.assets.set(parts[1], last)
+  const uploaded = [], put = remote.put
+  remote.put = async (key, data) => {
+    if (key.endsWith(parts[1])) throw new Error('offline')
+    uploaded.push(key)
+    await put(key, data)
+  }
+  assert.equal((await sync(a)).errors.length, 1)
+  assert.deepEqual(uploaded, ['assets/' + parts[0]])
+  remote.put = async (key, data) => { uploaded.push(key); await put(key, data) }
+  assert.equal((await sync(a)).errors.length, 0)
+  assert.deepEqual(uploaded.filter(k => k.startsWith('assets/')), parts.map(p => 'assets/' + p))
+  assert.ok((await remote.listHeads()).some(k => JSON.parse(new TextDecoder().decode(remote.data.get(k))).version === 3))
+  mock.assets.clear()
+  const get = remote.get
+  remote.get = async key => key.endsWith(parts[1]) ? encode('bad') : get(key)
+  assert.equal((await sync(b)).errors.length, 1)
+  assert.deepEqual(b.get(), workspace())
+  assert.ok(mock.assets.has(parts[0]))
+  const downloaded = []
+  remote.get = async key => { if (key.startsWith('assets/')) downloaded.push(key); return get(key) }
+  assert.equal((await sync(b)).errors.length, 0)
+  assert.deepEqual(downloaded, ['assets/' + parts[1]])
+  assert.deepEqual(b.get(), next)
+})
+
+test('并发互移文件夹不会形成不可访问的环', () => {
+  const folders = (a, b) => workspace(...['a', 'b'].map((id, i) =>
+    page(id, '', { fileKind: 'folder', blocks: [], parentId: i ? b : a })))
+  const base = folders(null, null), left = folders('b', null), right = folders(null, 'a')
+  const result = merge([left, right], base)
+  assert.deepEqual(result, merge([right, left], base))
+  assert.equal(result.workspace.pages.filter(p => p.fileKind && !p.parentId).length, 1)
+})
+
+test('按需下载只取清单，改回全部下载后无须再编辑文档即可补齐，重复片只上传一次', async () => {
+  const remote = remoteStore(), a = device(workspace()), b = device(workspace())
+  const sync = client => syncSpaces(remote, client.repo, client.storage, 'lazy')
+  await sync(a)
+  await sync(b)
+  const bytes = new Uint8Array(8388608).fill(7)
+  const id = hash(Buffer.concat([bytes, bytes, bytes])), part = hash(bytes)
+  const next = workspace(page('f', 'file', { fileKind: 'file', blocks: [{ id: 'b', kind: 'file', asset: id, text: '' }] }))
+  next.assets[id] = { name: 'f.bin', type: '', size: bytes.length * 3, parts: [part, part, part] }
+  mock.assets.set(part, bytes)
+  a.edit(next)
+  let uploads = 0
+  const put = remote.put
+  remote.put = async (key, bytes) => { if (key.startsWith('assets/')) uploads++; await put(key, bytes) }
+  await sync(a)
+  assert.equal(uploads, 1)
+  mock.assets.clear()
+  b.storage.setItem('motion-files-mode:lazy', 'on-demand')
+  assert.equal((await sync(b)).errors.length, 0)
+  assert.deepEqual(b.get(), next)
+  assert.equal(mock.assets.size, 0)
+  b.storage.setItem('motion-files-mode:lazy', 'all')
+  assert.equal((await sync(b)).errors.length, 0)
+  assert.equal(hash(mock.assets.get(part)), part)
 })

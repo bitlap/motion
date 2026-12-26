@@ -141,9 +141,28 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { w
   const byId = new Map(pages.map(page => [page.id, page]))
   // 删除了祖先但同时编辑了后代时，保留下来的文档必须仍可访问。
   for (const page of pages) if (!page.deleted && page.parentId && (!byId.has(page.parentId) || byId.get(page.parentId)?.deleted)) page.parentId = null
+  // 两台离线设备可能分别把 A 移进 B、B 移进 A。按 ID 确定地断开一条边。
+  const checked = new Set<string>()
+  for (const page of pages) {
+    if (!page.fileKind || checked.has(page.id)) continue
+    let current: Page | undefined = page
+    const path = new Set<string>()
+    while (current?.parentId && !checked.has(current.id)) {
+      if (path.has(current.id)) {
+        const ids = [...path]
+        byId.get(ids.slice(ids.indexOf(current.id)).sort()[0])!.parentId = null
+        break
+      }
+      path.add(current.id)
+      const parent: Page | undefined = byId.get(current.parentId)
+      if (parent?.fileKind !== 'folder') { current.parentId = null; break }
+      current = parent
+    }
+    for (const id of path) checked.add(id)
+  }
   const homeId = branches.map(workspace => workspace.homeId).find(id => byId.has(id) && !byId.get(id)?.deleted)
     ?? pages.find(page => !page.deleted)?.id ?? pages[0]?.id ?? branches[0].homeId
   const assets = Object.fromEntries(branches.flatMap(workspace => Object.entries(workspace.assets))
-    .sort(([a, av], [b, bv]) => compare(a, b) || compare(canonical(av), canonical(bv))))
+    .sort(([a, av], [b, bv]) => compare(a, b) || Number(!!bv.parts) - Number(!!av.parts) || compare(canonical(av), canonical(bv))))
   return { workspace: { version: 1, pages, assets, homeId, ...(Object.keys(purgedPages).length ? { purgedPages } : {}) }, conflicts }
 }

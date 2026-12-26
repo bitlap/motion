@@ -52,6 +52,7 @@ export type Row = { pageId: string; values: Record<string, Cell> }
 export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[]; titleFormat?: CellFormat }
 export type PageVersion = { id: string; capturedAt: string; title: string; blocks: Block[] }
 export type Page = {
+  fileKind?: 'file' | 'folder'
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
   favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; coverUrl?: string; coverAsset?: string; fullWidth?: boolean
   font?: PageFont; textSize?: PageTextSize; showOutline?: boolean; outlineSide?: OutlineSide; revision?: number
@@ -61,7 +62,7 @@ export type Page = {
 export type PageAppearance = Pick<Page, 'font' | 'textSize' | 'fullWidth' | 'showOutline' | 'outlineSide'>
 export const pageTextSize = (page: Page): PageTextSize => page.textSize === 'small' || page.textSize === 'large' ? page.textSize : 'default'
 export const pageOutlineSide = (page: Page): OutlineSide => page.outlineSide === 'right' ? 'right' : 'left'
-export type Asset = { name: string; type: string; size: number }
+export type Asset = { parts?: string[]; name: string; type: string; size: number }
 export type Workspace = { version: 1; pages: Page[]; assets: Record<string, Asset>; homeId: string; starter?: boolean; purgedPages?: Record<string, string[]> }
 export type ProjectSpace = { id: string; name: string; icon?: PageIcon; syncId?: string }
 export type SpaceDetails = Pick<ProjectSpace, 'name' | 'icon'>

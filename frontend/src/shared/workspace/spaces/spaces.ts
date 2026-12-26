@@ -123,7 +123,7 @@ export async function installSyncedWorkspace(session: ProjectSession, workspace:
   } finally { reservation.release() }
 }
 
-export async function moveBetweenProjects(source: ProjectSession, destination: ProjectSession, pageId: string, parentId: string | null) {
+export async function moveBetweenProjects(source: ProjectSession, destination: ProjectSession, pageIds: string[], parentId: string | null) {
   const from = source.reserve()
   try {
     const to = destination.reserve()
@@ -131,7 +131,7 @@ export async function moveBetweenProjects(source: ProjectSession, destination: P
       await Promise.all([source.flush(), destination.flush()])
       const previousSource = source.snapshot().workspace
       const previousDestination = destination.snapshot().workspace
-      const moved = transferPages(previousSource, previousDestination, pageId, parentId)
+      const moved = transferPages(previousSource, previousDestination, pageIds, parentId)
       await saveWorkspacePair([
         { spaceId: destination.spaceId, previous: previousDestination, workspace: moved.destination },
         { spaceId: source.spaceId, previous: previousSource, workspace: moved.source },

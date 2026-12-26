@@ -8,7 +8,8 @@ export function canPlace(pageId: string, placement: Placement, pages: Page[], ho
   if (pageId === placement.siblingId || (pageId === homeId && placement.parentId !== null)) return false
   if (placement.parentId === null) return true
   const parent = pages.find(page => page.id === placement.parentId && !page.row)
-  return !!parent && !ancestry(parent.id, pages).some(page => page.id === pageId)
+  const source = pages.find(page => page.id === pageId)
+  return !!parent && (source?.fileKind ? parent.fileKind === 'folder' : !parent.fileKind) && !ancestry(parent.id, pages).some(page => page.id === pageId)
 }
 
 function insertPage(pages: Page[], page: Page, placement: Placement) {
@@ -27,6 +28,57 @@ export function placePage(workspace: Workspace, pageId: string, placement: Place
   const moved = page.parentId === placement.parentId ? page : revisePage(page, { ...page, parentId: placement.parentId })
   const pages = insertPage(workspace.pages.filter(item => item.id !== pageId), moved, placement)
   return { ...workspace, pages }
+}
+
+// 搜索和收藏中可能同时选到目录及其后代。移动或删除只操作最外层，保留内部层级。
+export function selectionRoots(visible: Page[], ids: string[]) {
+  const selected = new Set(ids)
+  const byId = new Map(visible.map(page => [page.id, page]))
+  const pages = visible.filter(page => selected.has(page.id))
+  if (!pages.length || pages.length !== selected.size) return []
+  return pages.filter(page => {
+    let parent = page.parentId
+    while (parent) {
+      if (selected.has(parent)) return false
+      parent = byId.get(parent)?.parentId ?? null
+    }
+    return true
+  })
+}
+
+export function trashSelectedPages(workspace: Workspace, ids: string[]) {
+  const roots = selectionRoots(accessiblePages(workspace.pages), ids)
+  if (!roots.length || ids.includes(workspace.homeId)) throw new Error('资料库已变化，请重新选择')
+  const removed = new Set(roots.map(p => p.id))
+  return { ...workspace, pages: workspace.pages.map(page => removed.has(page.id)
+    ? revisePage(page, { ...page, deleted: true }) : page) }
+}
+
+function checkFileDestination(visible: Page[], roots: Page[], parentId: string | null) {
+  const names = new Set<string>()
+  const normalized = (page: Page) => page.title.normalize('NFC').toLowerCase()
+  for (const page of visible) {
+    if (page.fileKind && page.parentId === parentId) names.add(normalized(page))
+  }
+  for (const root of roots) {
+    const name = normalized(root)
+    if (names.has(name)) throw new Error('已存在同名文件或文件夹')
+    names.add(name)
+  }
+}
+
+export function placeFiles(workspace: Workspace, ids: string[], parentId: string | null): Workspace {
+  const visible = accessiblePages(workspace.pages)
+  const roots = selectionRoots(visible, ids)
+  const moving = new Set(roots.filter(p => p.parentId !== parentId).map(p => p.id))
+  if (!roots.length || roots.some(p => !p.fileKind) || (parentId !== null && (
+    !visible.some(p => p.id === parentId && p.fileKind === 'folder') ||
+    ancestry(parentId, visible).some(p => moving.has(p.id))
+  ))) throw new Error('无法移动到这个位置')
+  if (!moving.size) return workspace
+  checkFileDestination(visible, roots.filter(p => moving.has(p.id)), parentId)
+  return { ...workspace, pages: workspace.pages.map(page => moving.has(page.id)
+    ? revisePage(page, { ...page, parentId }) : page) }
 }
 
 function attachmentIds(pages: Page[]) {
@@ -71,14 +123,18 @@ export function purgeTrashedPages(workspace: Workspace, ids: string[]): Workspac
   return { ...workspace, pages, assets, purgedPages }
 }
 
-export function transferPages(source: Workspace, destination: Workspace, pageId: string, parentId: string | null) {
-  const root = accessiblePages(source.pages).find(page => page.id === pageId && !page.row)
-  if (!root || root.id === source.homeId) throw new Error('无法移动这个页面')
-  if (parentId !== null && !accessiblePages(destination.pages).some(page => page.id === parentId && !page.row)) {
+export function transferPages(source: Workspace, destination: Workspace, ids: string | string[], parentId: string | null) {
+  const roots = selectionRoots(accessiblePages(source.pages), typeof ids === 'string' ? [ids] : ids)
+  if (!roots.length || roots.some(p => p.row || p.id === source.homeId || (roots.length > 1 && !p.fileKind))) {
+    throw new Error('无法移动这个页面')
+  }
+  const visible = accessiblePages(destination.pages)
+  if (parentId !== null && !visible.some(page => page.id === parentId && !page.row && (roots[0].fileKind ? page.fileKind === 'folder' : !page.fileKind))) {
     throw new Error('目标页面已不存在')
   }
-
-  const movedIds = subtreeIds(source.pages, [pageId])
+  if (roots[0].fileKind) checkFileDestination(visible, roots, parentId)
+  const rootIds = new Set(roots.map(page => page.id))
+  const movedIds = subtreeIds(source.pages, [...rootIds])
   if (destination.pages.some(page => movedIds.has(page.id))) throw new Error('目标空间已包含同一页面，无法合并移动')
   // 明确永久删除过的身份不能通过移动复活，也不能写出页面与删除记录重叠的快照。
   if ([...movedIds].some(id => Object.hasOwn(destination.purgedPages ?? {}, id))) {
@@ -100,6 +156,6 @@ export function transferPages(source: Workspace, destination: Workspace, pageId:
     // 移动保留页面身份且允许移回，不能把可逆的位置变更记成永久删除。
     source: { ...source, starter: undefined, pages: remaining, assets: sourceAssets },
     destination: { ...destination, starter: undefined, assets: destinationAssets,
-      pages: [...destination.pages, ...subtree.map(page => page.id === pageId ? revisePage(page, { ...page, parentId }) : page)] },
+      pages: [...destination.pages, ...subtree.map(page => rootIds.has(page.id) ? revisePage(page, { ...page, parentId }) : page)] },
   }
 }
