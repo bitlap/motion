@@ -1,53 +1,72 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useState } from 'react'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { CalendarMonth } from '../../shared/extensions/Calendar'
 import type { CalendarSettings } from '../../shared/extensions/calendar-settings'
-import { useTranslation, type Locale } from '../../shared/i18n'
+import type { Locale } from '../../shared/i18n'
 import { applyTheme, systemTheme, type Theme } from '../../shared/ui/preferences'
+import '../../shared/extensions/extensions.css'
+import '../../shared/ui/styles.css'
+import '../../shared/ui/theme.css'
 
 type CalendarView = { locale: Locale; theme: Theme; settings: CalendarSettings }
+type Opening = [number, CalendarView]
+
+function close(openSettings = false) {
+  void invoke('close_macos_calendar', { openSettings }).catch(console.error)
+}
 
 export function CalendarWindow() {
-  const t = useTranslation()
-  const [view, setView] = useState<CalendarView>()
-  const [failed, setFailed] = useState(false)
-  function close(openSettings = false) {
-    void invoke('close_macos_calendar', { openSettings }).catch(console.error)
-  }
-
+  const [opening, setOpening] = useState<Opening>()
   useEffect(() => {
     let active = true
-    void invoke<CalendarView>('get_macos_calendar').then(config => {
-      if (active) setView(config)
-    }).catch(error => {
-      console.error(error)
-      if (active) setFailed(true)
+    const listener = getCurrentWebviewWindow().listen<Opening>('motion-calendar-open', ({ payload }) => {
+      if (active) setOpening(payload)
     })
+    void listener.then(() => {
+      if (active) return invoke('macos_calendar_ready', { number: null })
+    }).catch(console.error)
     const escape = (event: KeyboardEvent) => {
-      if (event.isComposing || event.key !== 'Escape') return
-      event.preventDefault()
-      close()
+      if (!event.isComposing && event.key === 'Escape') {
+        event.preventDefault()
+        close()
+      }
     }
     window.addEventListener('keydown', escape)
     return () => {
       active = false
       window.removeEventListener('keydown', escape)
+      void listener.then(off => off(), () => undefined)
     }
   }, [])
 
-  useEffect(() => {
-    if (!view) return
+  useLayoutEffect(() => {
+    if (!opening) return
+    const [number, view] = opening
     document.documentElement.lang = view.locale
     const media = systemTheme()
     const update = () => applyTheme(view.theme, media.matches)
     update()
-    if (view.theme !== 'system') return
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [view])
+    if (view.theme === 'system') media.addEventListener('change', update)
+    // 让 WebKit 先合成一次带主题的月历。不可见窗口可能暂停帧回调，保留超时兜底。
+    let done = false
+    const reveal = () => {
+      if (done) return
+      done = true
+      void invoke('macos_calendar_ready', { number }).catch(console.error)
+    }
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(reveal) })
+    const timer = setTimeout(reveal, 180)
+    return () => {
+      clearTimeout(timer)
+      cancelAnimationFrame(frame)
+      media.removeEventListener('change', update)
+    }
+  }, [opening])
 
-  return <div className="calendar-window-root">
-    {view && <CalendarMonth locale={view.locale} settings={view.settings} openSettings={() => close(true)} />}
-    {failed && <p className="calendar-window-error">{t('无法打开月历')}</p>}
+  if (!opening) return null
+  const [number, view] = opening
+  return <div className="calendar-window-root" key={number}>
+    <CalendarMonth locale={view.locale} settings={view.settings} openSettings={() => close(true)} />
   </div>
 }

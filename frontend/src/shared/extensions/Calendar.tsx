@@ -6,7 +6,7 @@ import { addCalendarDays, calendarDateKey, calendarWeeks, isoWeek, shiftCalendar
 import { invoke } from '@tauri-apps/api/core'
 import { isMacDesktop } from '../../platform/runtime'
 import { dayInfo } from './calendar-labels'
-import { schedule, updateSchedules } from './holiday-schedules'
+import { loadSchedules, schedule, updateSchedules } from './holiday-schedules'
 import { calendarOptions, holidayRegions, type HolidayRegion, type CalendarSettings } from './calendar-settings'
 
 const groups = [
@@ -96,6 +96,13 @@ export function CalendarMonth({ locale, settings, openSettings }: {
   const year = selected.getFullYear()
   const [revision, setRevision] = useState(0)
   const days = useMemo(() => schedule(region, year), [region, year, revision])
+  useEffect(() => {
+    if (!isMacDesktop || settings.showHolidays === false) return
+    let active = true
+    void loadSchedules(region, year)
+      .then(changed => { if (active && changed) setRevision(n => n + 1) })
+    return () => { active = false }
+  }, [region, settings.showHolidays, year])
   useEffect(() => {
     if (!isMacDesktop || settings.showHolidays === false) return
     let active = true

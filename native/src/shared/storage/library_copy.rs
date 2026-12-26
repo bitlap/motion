@@ -161,10 +161,10 @@ fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 // 完整库复制包含所有条目；早期平铺目录只导入约定资料，避免复制配置或递归进入新库。
-fn copy(source: &Path, base: &Path, legacy: bool) -> Result<(), String> {
+fn copy(source: &Path, base: &Path, name: &str, legacy: bool) -> Result<(), String> {
     let error = |error: io::Error| error.to_string();
-    if exists(&base.join(LIBRARY)).map_err(error)? {
-        return Err("目标目录已有 library，请选择其他文件夹".into());
+    if exists(&base.join(name)).map_err(error)? {
+        return Err(format!("目标目录已有 {name}，请选择其他文件夹"));
     }
     if legacy {
         for item in LEGACY_ITEMS {
@@ -180,6 +180,11 @@ fn copy(source: &Path, base: &Path, legacy: bool) -> Result<(), String> {
         .prefix(".motion-library-")
         .tempdir_in(base)
         .map_err(error)?;
+    #[cfg(unix)]
+    if name == "extensions" {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(stage.path(), fs::Permissions::from_mode(0o700)).map_err(error)?;
+    }
     if legacy {
         for item in LEGACY_ITEMS {
             let path = source.join(item);
@@ -207,17 +212,22 @@ fn copy(source: &Path, base: &Path, legacy: bool) -> Result<(), String> {
         }
     }
     sync_directory(stage.path()).map_err(error)?;
-    if exists(&base.join(LIBRARY)).map_err(error)? {
-        return Err("目标目录已有 library，请选择其他文件夹".into());
+    if exists(&base.join(name)).map_err(error)? {
+        return Err(format!("目标目录已有 {name}，请选择其他文件夹"));
     }
-    fs::rename(stage.path(), base.join(LIBRARY)).map_err(error)?;
+    fs::rename(stage.path(), base.join(name)).map_err(error)?;
     sync_directory(base).map_err(error)
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn copy_extensions(source: &Path, base: &Path) -> Result<(), String> {
+    copy(source, base, "extensions", false)
+}
+
 pub(super) fn copy_library(source: &Path, base: &Path) -> Result<(), String> {
-    copy(source, base, false)
+    copy(source, base, LIBRARY, false)
 }
 
 pub(super) fn import_legacy_library(source: &Path, base: &Path) -> Result<(), String> {
-    copy(source, base, true)
+    copy(source, base, LIBRARY, true)
 }

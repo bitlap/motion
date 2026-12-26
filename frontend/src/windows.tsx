@@ -1,0 +1,5 @@
+export { default as App } from './shared/workspace/App'
+export { About } from './platform/desktop/About'
+import './platform/mobile/styles.css'
+import './shared/ui/styles.css'
+import './shared/ui/theme.css'

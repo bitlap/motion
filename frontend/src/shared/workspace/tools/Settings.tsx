@@ -9,6 +9,7 @@ import type { CloudSync } from '../../sync/useCloudSync'
 import type { Preferences, Theme } from '../../ui/preferences'
 import { chooseDataDirectory, isNative, isMobile, type NativeStorageSettings } from '../../data/storage'
 import { Modal } from '../../ui/primitives'
+import { StorageUsage } from './StorageUsage'
 import { SettingRow } from '../../ui/SettingRow'
 
 const themes = [
@@ -29,7 +30,8 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
   const selectedItem = useRef<HTMLButtonElement>(null)
   const title = section === 'general' ? t('通用') : section === 'sync' ? t('云同步') : section === 'help' ? t('使用帮助') : t('关于 Motion')
   const [moving, setMoving] = useState(false)
-  const blocked = moving || cloud.changingTarget
+  const [managing, setManaging] = useState(false)
+  const blocked = moving || managing || cloud.changingTarget
   const [savingTheme, setSavingTheme] = useState(false)
   const [storageError, setStorageError] = useState('')
   const [languageError, setLanguageError] = useState(false)
@@ -85,7 +87,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
         </SettingRow>
         <SettingRow label={t('主题')} htmlFor="settings-theme">
           <div className="settings-select">
-            <select id="settings-theme" value={display.theme} disabled={savingTheme || moving}
+            <select id="settings-theme" value={display.theme} disabled={savingTheme || blocked}
               onChange={async event => {
                 const theme = event.currentTarget.value as Theme
                 setSavingTheme(true)
@@ -124,7 +126,7 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
             {storage.dataDirectory}
           </span>}>
             <button type="button" className="soft-button" title={t('将资料复制到新目录，原目录保留副本')}
-              disabled={moving} onClick={() => void chooseDirectory(storage.dataDirectory)}>
+              disabled={blocked} onClick={() => void chooseDirectory(storage.dataDirectory)}>
               {moving ? t('正在处理…') : t('更改目录')}
             </button>
           </SettingRow>
@@ -132,9 +134,11 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
           {moving && <p className="settings-feedback" role="status">{t('将资料复制到新目录，原目录保留副本。')}</p>}
           {storageError && <p className="settings-feedback form-error" role="alert">{t(storageError)}</p>}
         </>}
+        {storage && <StorageUsage key={storage.dataDirectory} blocked={blocked} busy={setManaging} />}
+        {managing && <p role="status" className="settings-feedback">{t('正在处理…')}</p>}
         {isMacAppStore && <SettingRow label={t('软件更新')} description={t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>}
         {supportsUpdater && <SettingRow label={t('软件更新')}>
-          <button type="button" className="soft-button" disabled={moving} onClick={checkForUpdates}>{t('检查更新…')}</button>
+          <button type="button" className="soft-button" disabled={blocked} onClick={checkForUpdates}>{t('检查更新…')}</button>
         </SettingRow>}
       </> : section === 'sync' ? <CloudSyncSettings cloud={cloud} /> : section === 'help' ? <HelpGuide /> : <AppInformation />}
     </section>

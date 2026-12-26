@@ -1,0 +1,5 @@
+export { ClipboardCards } from '../../shared/extensions/clipboard/Cards'
+import '../../shared/extensions/extensions.css'
+import '../../shared/extensions/clipboard/clipboard.css'
+import '../../shared/ui/styles.css'
+import '../../shared/ui/theme.css'

@@ -39,7 +39,10 @@ time = "0.3"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSDate", "NSDateFormatter", "NSFormatter", "NSRunLoop", "NSTimeZone"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFString"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSButton", "NSColor", "NSPanel", "NSGraphics", "NSScreen", "NSEvent", "NSView", "NSWindow", "objc2-quartz-core"] }
+rusqlite = "0.38"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tauri-plugin-global-shortcut = "2"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSImage", "NSPasteboard", "NSWorkspace", "NSRunningApplication", "NSBitmapImageRep", "NSImageRep", "NSButton", "NSColor", "NSPanel", "NSGraphics", "NSScreen", "NSEvent", "NSView", "NSWindow", "objc2-quartz-core"] }
 
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 

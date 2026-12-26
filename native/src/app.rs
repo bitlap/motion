@@ -3,12 +3,12 @@
 use crate::platform::apple::icloud;
 #[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
 use crate::platform::desktop::update as app_update;
-#[cfg(target_os = "macos")]
-use crate::platform::macos;
 use crate::shared::{
-    storage::{local, workspace},
+    storage::{local, usage, workspace},
     sync::object_storage,
 };
+#[cfg(target_os = "macos")]
+use crate::{platform::macos, shared::storage::extensions};
 
 #[cfg(target_os = "android")]
 #[tauri::command]
@@ -27,11 +27,14 @@ pub(crate) fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder
         .manage(macos::menu::WindowState::default())
+        .manage(macos::clipboard::Service::default())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(macos::calendar::CalendarState::default())
         .menu(macos::menu::build)
         .setup(|app| {
             macos::menu::build_status_item(app.handle())?;
             macos::calendar::start_clock(app.handle().clone());
+            macos::clipboard::start(app.handle().clone());
             Ok(())
         })
         .on_menu_event(macos::menu::handle_event)
@@ -74,15 +77,37 @@ pub(crate) fn run() {
             #[cfg(target_os = "macos")]
             macos::calendar::set_macos_calendar,
             #[cfg(target_os = "macos")]
+            extensions::change_extension_directory,
+            #[cfg(target_os = "macos")]
+            extensions::extension_settings,
+            #[cfg(target_os = "macos")]
+            extensions::save_calendar_settings,
+            #[cfg(target_os = "macos")]
+            extensions::holiday_cache,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::clipboard_configure,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::clipboard_history,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::clipboard_body,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::clipboard_edit,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::clipboard_copy,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::clipboard_panel,
+            #[cfg(target_os = "macos")]
             macos::calendar::fetch_macos_holidays,
             #[cfg(target_os = "macos")]
-            macos::calendar::get_macos_calendar,
+            macos::calendar::macos_calendar_ready,
             #[cfg(target_os = "macos")]
             macos::calendar::close_macos_calendar,
             #[cfg(target_os = "macos")]
             macos::chrome::macos_close_button_center,
             #[cfg(target_os = "macos")]
             macos::menu::complete_macos_close,
+            usage::storage_usage,
+            usage::clear_storage_cache,
             local::load_storage_settings,
             local::save_theme,
             local::change_data_directory,

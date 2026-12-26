@@ -321,3 +321,125 @@ test('日历预览切换农历、月份和地区，保留焦点与本月字重',
     focused: true, styles: true, next: '2027年3月', cn: [9, 2, 3], us: [1, 0, 3], off: [0, 0, 3], plain: [0, 0, 0], disabled: true,
   })
 })
+
+test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原文', {
+  skip: !chrome && '需要 Chromium 运行卡片交互回归。',
+}, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { ClipboardCards } from './frontend/src/shared/extensions/clipboard/Cards'
+    const items = [1, 2].map(id => ({id, kind:'text', summary:'记录'+id, source:'Motion', groups:[], stamp:0}))
+    window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+      if (cmd === 'extension_settings') return {boards: ['自定义分组']}
+      if (cmd === 'clipboard_history') return {items, matched:2, limit:48, page:0, icons:{}}
+      return new TextEncoder().encode('原文'+args.id).buffer
+    }}
+    const find = selector => document.querySelector(selector)
+    const wait = async ready => {
+      for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 20))
+      if (!ready()) throw new Error('等待卡片或原文超时')
+    }
+    const key = key => flushSync(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles:true })))
+    flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(React.createElement(ClipboardCards)))
+    const input = find('input')
+    const initial = document.activeElement !== input
+    input.focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '记录')
+    input.dispatchEvent(new Event('input', {bubbles:true}))
+    ;(async () => {
+      await wait(() => document.querySelectorAll('.clip-card')[1] && find('.clip-boards')?.textContent.includes('自定义分组'))
+      flushSync(() => document.querySelectorAll('.clip-card')[1].click())
+      const selected = document.activeElement !== input && input.value === '记录'
+      key(' ')
+      await wait(() => find('.clip-expanded')?.textContent === '原文2')
+      const preview = find('.clip-expanded')?.textContent
+      key('ArrowLeft')
+      await wait(() => find('.clip-expanded')?.textContent === '原文1')
+      const previous = find('.clip-expanded')?.textContent
+      key('Escape')
+      const restored = !!find('.clip-track') && document.activeElement !== input
+      flushSync(() => find('.clip-bottom button[aria-expanded]').click())
+      window.finishFixture({initial, selected, preview, previous, restored, reopened:!!find('.clip-expanded')})
+    })().catch(e => window.finishFixture({error: e.message}))
+  `, { virtualTimeBudget: 7500 })
+  assert.deepEqual(result, {initial:true, selected:true, preview:'原文2', previous:'原文1', restored:true, reopened:true})
+})
+
+test('扩展只读取独立配置，忽略旧键且默认停用', {
+  skip: !chrome && '需要 Chromium 运行扩展设置回归。',
+}, async () => {
+  const result = await runEditorFixture(`
+    import { loadExtensionPreferences } from './frontend/src/shared/extensions/preferences'
+    const key = 'motion-extensions'
+    const legacy = JSON.stringify({ enabled: { calendar: true, clipboard: true }, clipboard: {days: 7} })
+    localStorage.setItem(key, legacy)
+    const calls = []
+    const files = {}
+    window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+      calls.push([cmd, args])
+      return files[args.plugin] ?? null
+    }}
+    ;(async () => {
+      const first = await loadExtensionPreferences()
+      files.calendar = { enabled: true, showLunar: true }
+      files.clipboard = { enabled: true, days: 0, protect: false, boards: ['代码'], shortcut: 'Super+KeyM' }
+      const second = await loadExtensionPreferences()
+      window.finishFixture({ calls, untouched: localStorage.getItem(key) === legacy,
+        disabled: !first.enabled.calendar && !first.enabled.clipboard && !Object.keys(first.errors).length,
+        days: first.clipboard.days, lunar: second.calendar.showLunar, config: second.clipboard, enabled: second.enabled })
+    })()
+  `)
+  const reads = ['calendar', 'clipboard'].map(plugin => ['extension_settings', { plugin }])
+  assert.deepEqual(result, { calls: [...reads, ...reads], untouched: true, disabled: true, days: 365, lunar: true,
+    config: { days: 0, protect: false, boards: ['代码'], shortcut: 'Super+KeyM' }, enabled: { calendar: true, clipboard: true } })
+})
+
+test('存储统计显示分类大小，切换目录和清理缓存均需确认，操作后重新统计', {
+  skip: !chrome && '需要 Chromium 运行存储设置回归。',
+}, async () => {
+  const css = (await Promise.all(['ui/styles.css', 'workspace/tools/storage-usage.css']
+    .map(file => readFile('frontend/src/shared/' + file, 'utf8')))).join('\n')
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { StorageUsage } from './frontend/src/shared/workspace/tools/StorageUsage'
+    import { setLocale } from './frontend/src/shared/i18n/locale'
+    setLocale('zh-CN')
+    document.head.appendChild(document.createElement('style')).textContent = ${JSON.stringify(css)}
+    const host = document.body.appendChild(document.createElement('div'))
+    host.className = 'settings-content'
+    host.style.width = '332px'
+    const stats = { documents:1024, assets:1024, extensions:512, clipboard:1024, cache:512, extensionDirectory:'/initial/extensions' }
+    const calls = []
+    window.__TAURI_INTERNALS__ = { invoke:async (cmd, args) => {
+      if (cmd === 'storage_usage') return {...stats}
+      if (cmd === 'plugin:dialog|open') return '/chosen/' + 'notes'.repeat(20)
+      calls.push(cmd)
+      if (cmd === 'clear_storage_cache') { stats.cache = 0; return 512 }
+      if (cmd === 'change_extension_directory') stats.extensionDirectory = args.directory + '/extensions'
+    }}
+    const wait = async ready => {
+      for (let i=0; i<150 && !ready(); i++) await new Promise(r => setTimeout(r,20))
+      if (!ready()) throw Error(host.textContent)
+    }
+    const button = name => [...host.querySelectorAll('button')].find(el => el.textContent === name)
+    const click = async name => { await wait(() => button(name) && !button(name).disabled); button(name).click() }
+    createRoot(host).render(React.createElement(StorageUsage, {busy:()=>{}, blocked:false}))
+    ;(async () => {
+      await wait(() => host.textContent.includes('4 KB'))
+      const rows = host.querySelectorAll('li').length
+      await click('清理缓存')
+      await click('取消')
+      await click('更改目录')
+      await click('复制并切换')
+      await wait(() => host.querySelector('.settings-value')?.title.startsWith('/chosen/'))
+      await click('清理缓存')
+      await click('确认清理')
+      await wait(() => host.textContent.includes('3.5 KB') && host.textContent.includes('已清理 512 B'))
+      window.finishFixture({calls, rows, fits:host.scrollWidth <= host.clientWidth + 1, disabled:button('清理缓存').disabled})
+    })().catch(error => window.finishFixture({error:error.message}))
+  `, { virtualTimeBudget: 10000 })
+  assert.deepEqual(result, {calls:['change_extension_directory','clear_storage_cache'], rows:5, fits:true, disabled:true})
+})

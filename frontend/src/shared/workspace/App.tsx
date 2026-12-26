@@ -1,4 +1,5 @@
 import { recordBlocks } from '../editor/blocks/block-history'
+import { configureClipboard } from '../extensions/clipboard/history'
 import { editableBlocks } from '../editor/text/markdown-input'
 import { isMacAppStore, isMacDesktop } from '../../platform/runtime'
 import { reauthorizeStoreDirectory } from '../data/storage'
@@ -45,7 +46,8 @@ import { useSoftwareUpdate } from '../../platform/desktop/SoftwareUpdate'
 import { WorkspaceSearch, type SearchJump, type SearchScope } from './tools/WorkspaceSearch'
 import { PageHistory } from './pages/PageHistory'
 import { PagePrint, type DocumentPrint } from './pages/PagePrint'
-import { ExtensionsPanel, loadExtensionPreferences, saveExtensionPreferences, type ExtensionId, type ExtensionPreferences } from '../extensions/Extensions'
+import { ExtensionsPanel } from '../extensions/Extensions'
+import { defaults, loadExtensionPreferences, type ExtensionPreferences, type ExtensionId } from '../extensions/preferences'
 import './navigation/data-workspace.css'
 
 type Overlay = { kind: 'trash' | 'archive' }
@@ -160,10 +162,10 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const [mobileOpen, setMobileOpen] = useState(false)
   const [favoritePulse, setFavoritePulse] = useState<string>()
   const [pageMenu, setPageMenu] = useState(false)
-  const [extensions, setExtensions] = useState(loadExtensionPreferences)
+  const [extensions, setExtensions] = useState<ExtensionPreferences | undefined>(() => isMacDesktop ? undefined : defaults())
   const locale = useLocale()
   useEffect(() => {
-    if (!isMacDesktop) return
+    if (!isMacDesktop || !extensions || extensions.errors.calendar) return
     let active = true
     void invoke('set_macos_calendar', { config: {
       enabled: extensions.enabled.calendar === true, settings: extensions.calendar, locale, theme: display.theme,
@@ -174,9 +176,30 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   }, [extensions, locale, display.theme, t])
   useEffect(() => {
     if (!isMacDesktop) return
-    const unlisten = getCurrentWindow().listen('motion-open-extensions', () => setOverlay({ kind: 'extensions', selected: 'calendar' }))
+    let active = true
+    const showError = () => setNotice({ id: key(), message: '无法更新剪贴板历史', error: true })
+    void loadExtensionPreferences().then(prefs => {
+      if (!active) return
+      setExtensions(prefs)
+      const problem = prefs.errors.clipboard || prefs.errors.calendar
+      if (problem) setNotice({ id: key(), message: problem, error: true })
+      if (prefs.errors.clipboard) return
+      const { clipboard, enabled } = prefs
+      void configureClipboard(clipboard, !!enabled.clipboard).catch(e => {
+        if (e !== 'shortcut') return showError()
+        setNotice({ id: key(), message: '快捷键不可用，请换一个组合', error: true })
+        void configureClipboard({ ...clipboard, shortcut: '' }, !!enabled.clipboard).catch(showError)
+      })
+    })
+    const failure = getCurrentWindow().listen('clipboard-error', showError)
+    const unlisten = getCurrentWindow().listen<string>('motion-open-extensions', event =>
+      setOverlay({ kind: 'extensions', selected: event.payload === 'clipboard' ? 'clipboard' : 'calendar' }))
     void unlisten.catch(console.error)
-    return () => { void unlisten.then(release => release(), () => undefined) }
+    return () => {
+      active = false
+      void unlisten.then(release => release(), () => undefined)
+      void failure.then(release => release(), () => undefined)
+    }
   }, [])
   useEffect(() => {
     // 管理页面接替导航，避免手机上出现侧栏、菜单和弹窗层层叠加。
@@ -194,14 +217,6 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const scrollPositions = useRef(new Map<string, Map<string, { left: number; top: number }>>())
 
   const inform = (message: string, error = false) => setNotice({ id: key(), message, error })
-  function changeExtensions(value: ExtensionPreferences) {
-    try {
-      saveExtensionPreferences(value)
-      setExtensions(value)
-    } catch {
-      inform(t('无法保存，请重试'), true)
-    }
-  }
   const close = () => setOverlay(undefined)
   async function changeDisplay(next: Preferences) {
     try {
@@ -753,7 +768,22 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           inform(t('已移动到「{0}」', catalog.spaces.find(candidate => candidate.id === target)?.name ?? '目标空间'))
         }} />
     })()}
-    {overlay?.kind === 'extensions' && <ExtensionsPanel initial={overlay.selected} preferences={extensions} change={changeExtensions} close={close} />}
+    {overlay?.kind === 'extensions' && extensions && <ExtensionsPanel initial={overlay.selected} preferences={extensions} change={setExtensions} close={close}
+      insert={page && !dataPage ? async (item, bytes) => {
+        const image = item.kind === 'image'
+        const code = item.kind === 'code'
+        const entry: Block = { id: key(), kind: image ? 'image' : code ? 'code' : 'text', text: image ? '' : new TextDecoder().decode(bytes) }
+        if (image) entry.asset = await addAttachment(new File([bytes], 'clipboard.png', { type: 'image/png' }))
+        if (code) entry.extra = item.format === 'Shell' ? 'bash' : item.format.toLowerCase()
+        // 写入附件期间页面可能已变化，不能用旧的块列表覆盖最新正文。
+        if (session.snapshot().workspace.pages.find(value => value.id === page.id)?.blocks !== page.blocks) throw new Error()
+        const next = blocks.length === 1 && blocks[0].kind === 'text' && !blocks[0].text ? [entry] : [...blocks, entry]
+        recordBlocks(blockHistory, { blocks }, next)
+        session.editHistory.set(page.id, blockHistory)
+        await patchPage(page.id, value => ({ ...value, blocks: next }))
+        close()
+        requestAnimationFrame(() => document.getElementById('block-' + entry.id)?.scrollIntoView({ block: 'center' }))
+      } : undefined} />}
     {overlay?.kind === 'settings' && <SettingsPanel section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
       display={display} changeDisplay={changeDisplay} close={close}
       cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={() => { close(); checkForUpdates() }} showArchive={() => setOverlay({ kind: 'archive' })} />}

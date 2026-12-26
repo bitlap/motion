@@ -269,8 +269,8 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
       <div className="sidebar-footer" role="group" aria-label={t('侧栏工具')}>
         <button type="button" className="icon-button" title={t('导入与导出')} aria-label={t('导入与导出')} onClick={showArchive}><ArrowUpDown size={16} />{compact && <span>{t('导入与导出')}</span>}</button>
         <button type="button" className="icon-button" title={t('回收站')} aria-label={t('回收站')} onClick={showTrash}><Trash2 size={16} />{compact && <span>{t('回收站')}</span>}</button>
-        <button type="button" className="icon-button" title={t('设置')} aria-label={t('设置')} onClick={showSettings}><Settings size={17} />{compact && <span>{t('设置')}</span>}</button>
         <button type="button" className="icon-button" title={t('扩展')} aria-label={t('扩展')} onClick={showExtensions}><Puzzle size={17} />{compact && <span>{t('扩展')}</span>}</button>
+        <button type="button" className="icon-button" title={t('设置')} aria-label={t('设置')} onClick={showSettings}><Settings size={17} />{compact && <span>{t('设置')}</span>}</button>
       </div>
     </aside>
   return <>

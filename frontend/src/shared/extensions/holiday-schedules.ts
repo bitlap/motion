@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { addCalendarDays, calendarDay } from './calendar-dates'
 import { published, type HolidayYear } from './calendar-data'
 import type { HolidayRegion } from './calendar-settings'
@@ -66,7 +67,7 @@ function nationalHolidays(region: 'US' | 'FR' | 'DE', year: number) {
 }
 
 type PublishedRegion = keyof typeof published
-const storageKey = (region: PublishedRegion, year: number) => 'motion-holidays-v1-' + region + '-' + year
+const storageKey = (region: PublishedRegion, year: number) => region + '-' + year
 
 // 只有完整的年度公告才能替代缺少的年份。不能用预测的周末推算中国调休。
 export function parseYear(region: PublishedRegion, year: number, raw: unknown): HolidayYear | undefined {
@@ -95,12 +96,31 @@ export function parseYear(region: PublishedRegion, year: number, raw: unknown): 
   if (off.length >= (cn ? 15 : 8) && off.length <= 60) return days
 }
 
+const cached = new Map<string, HolidayYear>()
+export const clearHolidayMemory = () => cached.clear()
+type Cache = { data?: unknown; attempt?: string }
+
 function savedYear(region: PublishedRegion, year: number) {
-  const builtIn = published[region][year]
-  if (builtIn) return builtIn
-  try {
-    return parseYear(region, year, JSON.parse(localStorage.getItem(storageKey(region, year)) ?? 'null'))
-  } catch { return undefined }
+  return published[region][year] || cached.get(storageKey(region, year))
+}
+
+function cache(region: PublishedRegion, year: number, entry: Cache = {}) {
+  return invoke<Cache>('holiday_cache', { region, year, ...entry })
+}
+
+export async function loadSchedules(region: HolidayRegion, year: number) {
+  if (region !== 'CN' && region !== 'GB') return false
+  let changed = false
+  for (const y of [year - 1, year, year + 1]) {
+    if (savedYear(region, y) || y < 2022 || y > 2100) continue
+    const entry = await cache(region, y).catch(() => undefined)
+    const days = parseYear(region, y, entry?.data)
+    if (days) {
+      cached.set(storageKey(region, y), days)
+      changed = true
+    }
+  }
+  return changed
 }
 
 export function schedule(region: HolidayRegion, year: number) {
@@ -121,11 +141,20 @@ export async function updateSchedules(region: HolidayRegion, now: Date, fetchYea
     const key = storageKey(region, year)
     try {
       // 离线或公告尚未发布时每天只重试一次，不阻塞日历打开。
-      if (localStorage.getItem(key + '-attempt') === dateId(now)) continue
-      localStorage.setItem(key + '-attempt', dateId(now))
+      const entry = await cache(region, year)
+      const existing = parseYear(region, year, entry.data)
+      if (existing) {
+        cached.set(key, existing)
+        changed = true
+        continue
+      }
+      if (entry.attempt === dateId(now)) continue
+      await cache(region, year, { attempt: dateId(now) })
       const data = await fetchYear(year)
-      if (!parseYear(region, year, data)) continue
-      localStorage.setItem(key, JSON.stringify(data))
+      const days = parseYear(region, year, data)
+      if (!days) continue
+      await cache(region, year, { data })
+      cached.set(key, days)
       changed = true
     } catch { /* 缓存不可用或网络中断时继续使用本地数据。 */ }
   }

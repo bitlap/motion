@@ -1,32 +1,21 @@
 //! 菜单栏时钟独立于主窗口的 WebView，收起主窗口后仍更新。
 use super::menu::STATUS_ITEM_ID;
-use objc2::{
-    define_class, msg_send, rc::autoreleasepool, rc::Retained, runtime::AnyObject, sel, AnyThread,
-    MainThreadMarker, MainThreadOnly,
-};
-use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSScreen, NSStatusWindowLevel, NSView, NSWindow,
-    NSWindowCollectionBehavior as Behavior, NSWindowStyleMask,
-};
+use objc2::{rc::autoreleasepool, AnyThread, MainThreadMarker};
 use objc2_foundation::{
-    NSDate, NSDateFormatter, NSLocale, NSObjectNSDelayedPerforming, NSPoint, NSRect, NSSize,
-    NSString, NSTimeZone,
+    NSDate, NSDateFormatter, NSLocale, NSPoint, NSRect, NSSize, NSString, NSTimeZone,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    cell::RefCell,
     sync::{Condvar, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, WebviewWindow, Wry,
 };
 
-const ID: &str = "motion-calendar";
+pub(super) const ID: &str = "motion-calendar";
 const WIDTH: f64 = 300.0;
-const CORNER_RADIUS: f64 = 13.0;
 
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -156,8 +145,26 @@ pub fn set_macos_calendar(window: WebviewWindow, config: Config) -> Result<(), S
     let app = window.app_handle();
     update_tray(app, &config).map_err(|error| error.to_string())?;
     let state = app.state::<CalendarState>();
-    *state.config.lock().unwrap() = config;
+    let previous = std::mem::replace(&mut *state.config.lock().unwrap(), config.clone());
     state.changed.notify_one();
+    if previous.enabled != config.enabled {
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            if config.enabled {
+                // 提前加载月历代码，预加载失败时仍可在点击时创建。
+                if let Err(error) = super::panel::prepare(&handle, ID, config.title(), WIDTH, 298.)
+                {
+                    eprintln!("Could not prepare calendar: {error}");
+                }
+            } else {
+                super::panel::close(ID);
+                if let Some(host) = handle.get_webview_window(ID) {
+                    let _ = host.destroy();
+                }
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    }
     Ok(())
 }
 
@@ -165,9 +172,6 @@ fn update_tray(app: &AppHandle, config: &Config) -> tauri::Result<()> {
     if let Some(tray) = app.tray_by_id(STATUS_ITEM_ID) {
         tray.set_title(config.enabled.then(|| config.clock()))?;
         tray.set_show_menu_on_left_click(!config.enabled)?;
-    }
-    if !config.enabled {
-        app.run_on_main_thread(dismiss)?;
     }
     Ok(())
 }
@@ -232,72 +236,6 @@ pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
     }
 }
 
-// Tauri 普通窗口即使 isVisible 为真，也可能仍在其他应用全屏桌面之后。
-// 由不激活主应用的 NSPanel 展示内容，隐藏的宿主只负责 WebView 和 IPC 生命周期。
-define_class!(
-    #[unsafe(super(NSPanel))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "MotionCalendarPanel"]
-    struct CalendarPanel;
-
-    impl CalendarPanel {
-        #[unsafe(method(canBecomeKeyWindow))]
-        fn accepts_key(&self) -> bool {
-            true
-        }
-
-        #[unsafe(method(resignKeyWindow))]
-        fn resign_key(&self) {
-            // 等 AppKit 完成焦点交接再拆除视图。延迟回调只关闭原面板。
-            unsafe {
-                let _: () = msg_send![super(self), resignKeyWindow];
-                self.performSelector_withObject_afterDelay(sel!(dismissIfInactive:), None, 0.0);
-            }
-        }
-
-        #[unsafe(method(dismissIfInactive:))]
-        fn dismiss_if_inactive(&self, _sender: Option<&AnyObject>) {
-            let is_current = ACTIVE.with_borrow(|item| {
-                item.as_ref().is_some_and(|p| std::ptr::eq(&*p.window, self))
-            });
-            if is_current && !self.isKeyWindow() {
-                dismiss();
-            }
-        }
-    }
-);
-
-struct Presentation {
-    window: Retained<CalendarPanel>,
-    host: WebviewWindow,
-    native_host: Retained<NSWindow>,
-}
-
-thread_local! {
-    static ACTIVE: RefCell<Option<Presentation>> = const { RefCell::new(None) };
-}
-
-fn dismiss() {
-    let Some(panel) = ACTIVE.take() else {
-        return;
-    };
-    panel.window.orderOut(None);
-    // 将内容交还给原窗口再销毁，让 Tauri 按正常顺序释放 WebView。
-    let content = panel.window.contentView();
-    panel.window.setContentView(None);
-    panel.native_host.setContentView(content.as_deref());
-    if let Err(error) = panel.host.destroy() {
-        eprintln!("Could not close calendar: {error}");
-    }
-}
-
-fn contains(frame: NSRect, point: NSPoint) -> bool {
-    (frame.origin.x..frame.origin.x + frame.size.width).contains(&point.x)
-        // AppKit 纵轴朝上，鼠标贴在菜单栏最上边时也属于这个屏幕。
-        && point.y > frame.origin.y
-        && point.y <= frame.origin.y + frame.size.height
-}
-
 fn panel_frame(screen: NSRect, work: NSRect, clock: Rect, scale: f64, height: f64) -> NSRect {
     let origin = clock.position.to_logical::<f64>(scale);
     let size = clock.size.to_logical::<f64>(scale);
@@ -314,16 +252,10 @@ fn panel_frame(screen: NSRect, work: NSRect, clock: Rect, scale: f64, height: f6
 }
 
 fn toggle_panel(app: &AppHandle, clock: Rect) -> tauri::Result<()> {
-    let mtm = MainThreadMarker::new().expect("菜单栏事件必须在主线程处理");
-    // 自动隐藏的菜单栏在滑入时可能越过屏幕边缘。用鼠标所在的屏幕取缩放和可用区域。
-    let mouse = NSEvent::mouseLocation();
-    let Some(screen) = NSScreen::screens(mtm)
-        .iter()
-        .find(|s| contains(s.frame(), mouse))
-    else {
-        return Ok(());
-    };
     let config = app.state::<CalendarState>().config.lock().unwrap().clone();
+    if !config.enabled {
+        return Ok(());
+    }
     let options = &config.settings;
     let height = if options.show_lunar
         || options.show_holidays.unwrap_or(true)
@@ -333,96 +265,15 @@ fn toggle_panel(app: &AppHandle, clock: Rect) -> tauri::Result<()> {
     } else {
         268.0
     };
-    let frame = panel_frame(
-        screen.frame(),
-        screen.visibleFrame(),
-        clock,
-        screen.backingScaleFactor(),
-        height,
-    );
-    if let Some(window) = ACTIVE.with_borrow(|a| a.as_ref().map(|p| p.window.clone())) {
-        if window.isOnActiveSpace()
-            && window.isVisible()
-            && contains(screen.frame(), window.frame().origin)
-        {
-            dismiss();
-            return Ok(());
-        }
-        window.setFrame_display(frame, true);
-        window.makeKeyAndOrderFront(None);
-        return Ok(());
-    }
-    let host = WebviewWindowBuilder::new(app, ID, WebviewUrl::App("index.html".into()))
-        .title(config.title())
-        .inner_size(WIDTH, height)
-        .decorations(false)
-        .resizable(false)
-        .skip_taskbar(true)
-        .visible(false)
-        .focused(false)
-        .build()?;
-    let owner = host.clone();
-    let result = host.with_webview(move |webview| {
-        // Tauri 在主线程提供有效的 NSWindow 和 WKWebView。只在回调期间借用视图，
-        // 面板持有宿主窗口，关闭时再交还内容。
-        let native_host = unsafe { Retained::retain(webview.ns_window().cast::<NSWindow>()) };
-        let view = unsafe { webview.inner().cast::<NSView>().as_ref() };
-        if let (Some(native_host), Some(view)) = (native_host, view) {
-            if let Some(content) = native_host.contentView() {
-                let window = create_panel(MainThreadMarker::from(view), frame);
-                window.setTitle(&native_host.title());
-                native_host.setContentView(None);
-                window.setContentView(Some(&content));
-                content.setWantsLayer(true);
-                if let Some(layer) = content.layer() {
-                    window.setOpaque(false);
-                    window.setBackgroundColor(Some(&NSColor::clearColor()));
-                    layer.setCornerRadius(CORNER_RADIUS);
-                    layer.setMasksToBounds(true);
-                    window.invalidateShadow();
-                }
-                ACTIVE.set(Some(Presentation {
-                    window: window.clone(),
-                    native_host,
-                    host: owner,
-                }));
-                window.makeKeyAndOrderFront(None);
-                window.makeFirstResponder(Some(view));
-                return;
-            }
-        }
-        eprintln!("Calendar WebView is unavailable");
-        let _ = owner.destroy();
-    });
-    if result.is_err() {
-        let _ = host.destroy();
-    }
-    result
-}
-
-fn create_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<CalendarPanel> {
-    // 无边框面板只接收自身的键盘事件，不激活或切换主窗口所在的桌面。
-    let window: Retained<CalendarPanel> = unsafe {
-        msg_send![
-            CalendarPanel::alloc(mtm),
-            initWithContentRect: frame,
-            styleMask: NSWindowStyleMask::NonactivatingPanel,
-            backing: NSBackingStoreType::Buffered,
-            defer: false
-        ]
-    };
-    // 所有权由 Retained 管理，关闭时 AppKit 不再额外释放。
-    unsafe { window.setReleasedWhenClosed(false) };
-    window.setCollectionBehavior(
-        Behavior::CanJoinAllSpaces
-            | Behavior::FullScreenAuxiliary
-            | Behavior::Transient
-            | Behavior::IgnoresCycle
-            | Behavior::CanJoinAllApplications,
-    );
-    window.setLevel(NSStatusWindowLevel);
-    window.setHidesOnDeactivate(false);
-    window
+    super::panel::toggle(app, ID, config.title(), |screen| {
+        panel_frame(
+            screen.frame(),
+            screen.visibleFrame(),
+            clock,
+            screen.backingScaleFactor(),
+            height,
+        )
+    })
 }
 
 // 只允许拉取两个固定来源的公开年度数据。返回前限制大小，前端再校验日期和节名。
@@ -463,17 +314,25 @@ pub async fn fetch_macos_holidays(
     serde_json::from_slice(&data).map_err(|_| ())
 }
 
+pub(super) fn refresh(host: &WebviewWindow, number: isize) {
+    let config = host.state::<CalendarState>().config.lock().unwrap().clone();
+    if let Err(err) = host.emit_to(ID, "motion-calendar-open", (number, config)) {
+        eprintln!("Could not refresh calendar: {err}");
+    }
+}
+
 #[tauri::command]
-pub fn get_macos_calendar(window: WebviewWindow) -> Result<Config, String> {
+pub fn macos_calendar_ready(window: WebviewWindow, number: Option<isize>) -> Result<(), String> {
     if window.label() != ID {
         return Err("Not the calendar window".into());
     }
-    Ok(window
-        .state::<CalendarState>()
-        .config
-        .lock()
-        .unwrap()
-        .clone())
+    // 点击早于脚本加载时补发打开事件。首帧绘制完成后再显示对应的浮窗。
+    window
+        .run_on_main_thread(move || match number {
+            None => super::panel::refresh_calendar(),
+            Some(number) => super::panel::reveal_calendar(number),
+        })
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -483,7 +342,7 @@ pub fn close_macos_calendar(window: WebviewWindow, open_settings: bool) -> Resul
     }
     let app = window.app_handle().clone();
     window
-        .run_on_main_thread(dismiss)
+        .run_on_main_thread(|| super::panel::close(ID))
         .map_err(|error| error.to_string())?;
     if open_settings {
         super::menu::reveal_window(&app).map_err(|error| error.to_string())?;
@@ -520,9 +379,15 @@ mod tests {
         };
         let frame = panel_frame(screen, screen, clock, 2., 298.);
         assert_eq!(frame.origin, NSPoint::new(880., 1861.));
-        assert!(contains(screen, NSPoint::new(1060., 2197.)));
-        assert!(!contains(screen, NSPoint::new(1060., 1117.)));
-        assert!(contains(screen, frame.origin));
+        assert!(super::super::panel::contains(
+            screen,
+            NSPoint::new(1060., 2197.)
+        ));
+        assert!(!super::super::panel::contains(
+            screen,
+            NSPoint::new(1060., 1117.)
+        ));
+        assert!(super::super::panel::contains(screen, frame.origin));
     }
 
     #[test]

@@ -500,3 +500,14 @@ test('多个设备同时删除不同版本和名称时，删除指纹并集及�
   assert.equal(a.catalog().spaceDeletions.custom.pages.a.length, 2)
   assert.equal(a.get('default').pages.length, 1)
 })
+
+test('同步文档不会上传本机扩展配置、节假日缓存和剪贴板历史', async () => {
+  const remote = remoteStore(), client = device(workspace(page('a', '正文测试')))
+  for (const key of ['extensions/calendar/settings.json', 'extensions/calendar/holidays/CN-2030.json', 'extensions/clipboard/history.sqlite3']) {
+    client.storage.setItem(key, 'private-extension-data')
+  }
+  assert.equal((await syncSpaces(remote, client.repo, client.storage, 'target')).errors.length, 0)
+  const objects = [...remote.data].map(([key, bytes]) => key + new TextDecoder().decode(bytes)).join('\n')
+  assert.match(objects, /正文测试/)
+  assert.doesNotMatch(objects, /private-extension-data|extensions\/(calendar|clipboard)|history\.sqlite3/)
+})

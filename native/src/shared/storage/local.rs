@@ -165,6 +165,14 @@ fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
     })
 }
 
+pub(crate) fn config_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(paths(app)?
+        .settings_file
+        .parent()
+        .ok_or("配置目录无效")?
+        .to_owned())
+}
+
 impl StoragePaths {
     fn save(&self, settings: &StorageSettings) -> Result<(), String> {
         save_document_durable(
@@ -316,6 +324,8 @@ impl StoragePaths {
         {
             return Err("请选择与当前资料库和配置目录分开的文件夹".into());
         }
+        #[cfg(target_os = "macos")]
+        super::extensions::check_library_destination(&config, &destination)?;
         if exists(&destination).map_err(error)? {
             return Err("目标目录已有 library，请选择其他文件夹".into());
         }

@@ -6,3 +6,6 @@ pub(crate) mod shared_profile;
 
 #[cfg(feature = "macos-app-store")]
 pub(crate) mod sandbox;
+
+pub(crate) mod clipboard;
+mod panel;
