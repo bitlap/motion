@@ -1,0 +1,86 @@
+.doc-file {
+  position: relative;
+  width: min(100%, 404px);
+  margin: 5px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  transition: border-color .15s, background .15s;
+}
+.doc-file[data-display="name"] { border: 0; width: fit-content; max-width: 100%; margin: 0; color: var(--accent); }
+.doc-file[data-display="preview"] { width: min(100%, 760px); }
+.doc-file:is(:hover, :focus-within) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.doc-file-header, .file-mention-tip > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 15px;
+  border-radius: inherit;
+  font-size: calc(14px * var(--document-text-scale, 1));
+  line-height: 1.4;
+}
+.doc-file:not([data-display="name"]) .doc-file-header { container-type: inline-size; }
+.doc-file-header .doc-file-meta strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+@container (max-width: 205px) {
+  .doc-file-header > svg:last-child { display: none; }
+  .doc-file-header .doc-file-badge { width: 26px; height: 32px; }
+}
+.doc-file-header:hover { background: color-mix(in srgb, var(--muted) 6%, transparent); }
+.doc-file-header > svg { color: var(--muted); flex: none; }
+.doc-file-header:hover > svg { color: var(--accent); }
+.doc-file-badge { display: grid; place-items: center; flex: none; width: 34px; height: 40px; border-radius: 6px; color: white; background: #8992a5; }
+.doc-file-badge[data-tone="gold"] { background: #efa714; }
+.doc-file-badge[data-tone="blue"] { background: #4381e1; }
+.doc-file-badge[data-tone="green"] { background: #22a57b; }
+.doc-file-badge[data-tone="purple"] { background: #9169e6; }
+.doc-file-badge[data-tone="red"] { background: #e65a52; }
+.doc-file-meta { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.doc-file-meta strong { font-weight: 500; overflow-wrap: anywhere; }
+.doc-file-meta small, .doc-file-path { color: var(--muted); font-size: 12px; }
+.doc-file[data-display="name"] .doc-file-header { padding: 4px 2px; gap: 6px; text-decoration: underline; text-underline-offset: 3px; }
+.doc-file-tools {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 4px 18px #11182e22;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity .13s, transform .13s;
+}
+.doc-file-tools::after { content: ""; position: absolute; inset: 100% 0 -8px; }
+.doc-file-tools[data-below] { bottom: auto; }
+.doc-file-tools[data-below]::after { inset: -8px 0 100%; }
+.doc-file:is(:hover, :focus-within) .doc-file-tools { opacity: 1; transform: none; pointer-events: auto; }
+.doc-file-tools button { display: grid; place-items: center; width: 30px; height: 29px; border-radius: 5px; }
+.doc-file-tools button:hover { background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.doc-file-tools button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.doc-file-embedded { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: clamp(180px, 38vh, 360px); border-top: 1px solid var(--line); overflow: hidden; border-radius: 0 0 9px 9px; }
+.doc-file-embedded .space-preview { width: 100%; height: 100%; min-height: 0; }
+.doc-file-embedded .sf-content { border: none; border-radius: 0; }
+.editor [data-file-mention] { display: inline; color: var(--accent); font: inherit; padding: 1px 3px; border-radius: 4px; text-decoration: none; background: color-mix(in srgb, var(--accent) 9%, transparent); cursor: pointer; overflow-wrap: anywhere; }
+.editor [data-file-mention]:hover { background: var(--accent-soft); }
+.file-mention-tip.block-popover { width: min(320px, calc(100vw - 16px)); padding: 0; pointer-events: none; }
+.file-mention-tip > div { flex-wrap: wrap; }
+.doc-file-path { display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--line); padding-top: 9px; width: 100%; overflow-wrap: anywhere; }
+.doc-file-path svg { flex: none; }
+.suggestion-label small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .doc-file, .doc-file-tools { transition: none; } }
+@media print { .doc-file-tools, .file-mention-tip { display: none; } }

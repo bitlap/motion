@@ -317,3 +317,75 @@ test('代码块原位命名、折叠复制、撤销及嵌套 Markdown 编辑', {
   assert.deepEqual(result, { folded:true, title:'示例', copied:'hello()', restored:true, cleared:true,
     markdown:'~~~js linenos title="入口" motion-collapsed\nrun()\n~~~', embedded:true })
 })
+
+test('文件提及保留正文，独立文件块可切换视图、预览和跟随改名', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { Editor } from './frontend/src/shared/editor/Editor'
+    import { documentLayout } from './frontend/src/shared/editor/sections/section-layout'
+    import { readBlockField } from './frontend/src/shared/editor/text/InlineBlockInput'
+    import { translate as t } from './frontend/src/shared/i18n'
+    import { storeFile } from './frontend/src/shared/files/storage'
+    import { block, newPage } from './frontend/src/shared/data/model'
+    async function run() {
+      const { id, asset } = await storeFile(new File(['sample text'], 'report.txt'))
+      const dir = { ...newPage(null, 'Demo'), fileKind:'folder', blocks:[] }
+      const file = { ...newPage(dir.id, asset.name), fileKind:'file', blocks:[{ ...block('file'), asset:id }] }
+      const root = createRoot(document.body.appendChild(document.createElement('main')))
+      let blocks = [block(), block()]
+      const history = { past:[], future:[] }
+      const opened = []
+      const render = () => root.render(React.createElement(Editor, {
+        blocks, pages:[dir, file], assets:{ [id]:asset }, sections:documentLayout(blocks), folded:new Set(), history,
+        openPage:id => opened.push(id), readPageBlocks:() => blocks, update:next => { blocks = next; render() },
+      }))
+      const get = s => document.querySelector(s)
+      const click = s => flushSync(() => get(s).click())
+      const wait = async s => {
+        for (let i = 0; i < 100; i++) {
+          if (get(s)) return get(s)
+          await new Promise(r => setTimeout(r, 25))
+        }
+        throw Error(s)
+      }
+      const type = text => flushSync(() => {
+        const field = document.activeElement
+        field.textContent = text
+        getSelection().collapse(field.firstChild, text.length)
+        field.dispatchEvent(new Event('input', { bubbles:true }))
+      })
+      flushSync(render)
+      click('.block-content')
+      type('See @report')
+      click('[role=option]')
+      const mention = get('.inline-block-input [data-file-mention]')
+      const intact = readBlockField(document.activeElement).value === 'See [@report.txt](motion-page:' + file.id + ') '
+      mention.dispatchEvent(new MouseEvent('mouseover', { bubbles:true }))
+      const path = (await wait('.file-mention-tip')).textContent.includes('Demo')
+      mention.click()
+      flushSync(() => get('[data-editor-entry] .inline-block-input').focus())
+      type('/file')
+      click('[role=option]')
+      await wait('.sf-picker button')
+      click('.sf-picker button:last-child')
+      const card = get('.doc-file').dataset.display
+      click('.doc-file-tools [title="' + t('仅文件名') + '"]')
+      const name = blocks[1].fileDisplay
+      click('.doc-file-tools [title="' + t('文件名和预览') + '"]')
+      const preview = blocks[1].fileDisplay
+      file.title = 'revised.txt'
+      flushSync(render)
+      const renamed = get('.doc-file-meta strong').textContent
+      const label = get('.block-content [data-file-mention]').textContent
+      click('.block-content [data-file-mention]')
+      const linked = opened.length === 2 && opened.every(id => id === file.id)
+      click('.doc-file-header')
+      const content = (await wait('.sf-modal pre')).textContent
+      window.finishFixture({ intact, path, linked, card, name, preview, renamed, label, content })
+    }
+    run().catch(e => window.finishFixture({ error:String(e), trace:String(e.stack).slice(0,180), body:document.body.innerText.slice(-165) }))
+  `, { virtualTimeBudget: 9000 })
+  assert.deepEqual(result, { intact:true, path:true, linked:true, card:'card', name:'name', preview:'preview', renamed:'revised.txt', label:'@revised.txt', content:'sample text' })
+})

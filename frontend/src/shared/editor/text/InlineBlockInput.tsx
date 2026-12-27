@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { PhrasingContent } from 'mdast'
-import { isTextColor, type ColorRange } from '../../data/model'
+import { isTextColor, titleOf, type Page, type ColorRange } from '../../data/model'
 import { inlineMarkdown } from './markdown-input'
 
 export type BlockField = HTMLTextAreaElement | HTMLDivElement
@@ -24,7 +24,7 @@ function coloredText(value: string, start: number, colors: ColorRange[]) {
   return fragment
 }
 
-function inlineNode(node: PhrasingContent, source: string, colors: ColorRange[]): Node {
+function inlineNode(node: PhrasingContent, source: string, colors: ColorRange[], pages?: Page[]): Node {
   const start = node.position?.start.offset
   const end = node.position?.end.offset
   const raw = start === undefined || end === undefined ? '' : source.slice(start, end)
@@ -47,13 +47,22 @@ function inlineNode(node: PhrasingContent, source: string, colors: ColorRange[])
   if (node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete' || node.type === 'link') {
     const element = document.createElement(node.data?.hName === 'u' ? 'u' : node.type === 'emphasis' ? 'em' : node.type === 'delete' ? 'del' : node.type === 'link' ? 'a' : 'strong')
     if (node.type === 'link') {
+      const target = node.url.startsWith('motion-page:') && pages?.find(page => page.fileKind && page.id === node.url.slice(12))
+      if (target && raw.startsWith('[@')) {
+        // 文件提及按整体编辑。改名只影响显示，输入相邻文字时保留原引用和源偏移。
+        element.contentEditable = 'false'
+        element.dataset.markdown = raw
+        element.dataset.fileMention = target.id
+        element.textContent = '@' + titleOf(target)
+        return element
+      }
       const [label] = node.children
       const bareLink = node.children.length === 1 && label.type === 'text' && raw === label.value
       // Keep auto-linked text in its original form so source offsets stay valid while typing.
       if (!bareLink) element.dataset.link = node.url
       if (node.title) element.dataset.linkTitle = node.title
     }
-    element.append(...node.children.map(child => inlineNode(child, source, colors)))
+    element.append(...node.children.map(child => inlineNode(child, source, colors, pages)))
     return element
   }
   const opaque = document.createElement('span')
@@ -191,7 +200,7 @@ export function splitBlockField(field: BlockField) {
   })
 }
 
-export function inlineContent(source: string, colors?: ColorRange[]) {
+export function inlineContent(source: string, colors?: ColorRange[], pages?: Page[]) {
   const parsed = inlineMarkdown(source)
   const next = document.createElement('div')
   if (parsed) {
@@ -199,7 +208,7 @@ export function inlineContent(source: string, colors?: ColorRange[]) {
     for (const paragraph of parsed) {
       const start = paragraph.position?.start.offset ?? offset
       if (start > offset) next.append(source.slice(offset, start))
-      next.append(...paragraph.children.map(node => inlineNode(node, source, colors ?? [])))
+      next.append(...paragraph.children.map(node => inlineNode(node, source, colors ?? [], pages)))
       offset = paragraph.position?.end.offset ?? source.length
       const contentEnd = paragraph.children.at(-1)?.position?.end.offset ?? offset
       const spacing = source.slice(contentEnd, offset)
@@ -235,6 +244,7 @@ export function inlineSourceOffset(field: HTMLElement, node: Node, offset: numbe
 }
 
 type Props = {
+  pages?: Page[]
   field?: RefObject<BlockField | null>
   source: string
   colors?: ColorRange[]
@@ -252,7 +262,7 @@ type Props = {
 }
 
 export function InlineBlockInput({
-  field, source, colors, label, placeholder, controls, activeDescendant, change, onFocus, onKeyDown, onPaste, onBlur,
+  pages, field, source, colors, label, placeholder, controls, activeDescendant, change, onFocus, onKeyDown, onPaste, onBlur,
   onCompositionStart, onCompositionEnd,
 }: Props) {
   const own = useRef<HTMLDivElement>(null)
@@ -272,13 +282,13 @@ export function InlineBlockInput({
   useLayoutEffect(() => {
     const element = own.current
     if (!element || composing.current) return
-    const next = inlineContent(source, colors)
+    const next = inlineContent(source, colors, pages)
     if (element.innerHTML === next.innerHTML) return
     const focused = document.activeElement === element
     const selection = focused ? readBlockField(element) : undefined
     element.replaceChildren(...next.childNodes)
     if (selection) selectBlockField(element, selection.start, selection.end)
-  }, [source, colors])
+  }, [source, colors, pages])
 
   return <div ref={own} className="inline-block-input"
     role="textbox" aria-multiline="true" aria-label={label} aria-placeholder={placeholder} data-placeholder={placeholder}

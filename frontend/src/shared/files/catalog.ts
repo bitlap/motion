@@ -1,3 +1,4 @@
+import { selectionRoots } from '../workspace/navigation/page-tree'
 import { accessiblePages, block, blockAssetIds, newPage, revisePage, type Asset, type Page, type Workspace } from '../data/model'
 import { savePageVersion } from '../data/page-versions'
 import { MAX_FILE } from './parts'
@@ -7,6 +8,18 @@ const normalized = (name: string) => name.normalize('NFC').toLowerCase()
 export function filename(value: string) {
   const name = value.trim()
   if (!name || name === '.' || name === '..' || /[\x00-\x1f/\\]/.test(name)) throw new Error('文件名无效')
+  return name
+}
+
+function uniqueName(names: Set<string>, parentId: string | null, original: string, dir: boolean) {
+  const dot = dir ? -1 : original.lastIndexOf('.')
+  let name = original
+  let counter = 1
+  while (names.has(JSON.stringify([parentId, normalized(name)]))) {
+    const suffix = ' (' + ++counter + ')'
+    name = dot > 0 ? original.slice(0, dot) + suffix + original.slice(dot) : original + suffix
+  }
+  names.add(JSON.stringify([parentId, normalized(name)]))
   return name
 }
 
@@ -25,14 +38,7 @@ export function insertFiles(workspace: Workspace, parent: string | null, entries
       const path = JSON.stringify(entry.path.slice(0, i + 1))
       if (dir && dirs.has(path)) { parentId = dirs.get(path)!; continue }
       const original = filename(part)
-      const dot = dir ? -1 : original.lastIndexOf('.')
-      let name = original
-      let counter = 1
-      while (names.has(JSON.stringify([parentId, normalized(name)]))) {
-        const suffix = ' (' + ++counter + ')'
-        name = dot > 0 ? original.slice(0, dot) + suffix + original.slice(dot) : original + suffix
-      }
-      names.add(JSON.stringify([parentId, normalized(name)]))
+      const name = uniqueName(names, parentId, original, dir)
       const page = newPage(parentId, name, dir ? 'folder' : 'attachment')
       page.fileKind = dir ? 'folder' : 'file'
       page.blocks = []
@@ -76,7 +82,7 @@ export function favoriteFiles(workspace: Workspace, ids: string[], favorite: boo
 export function reference(page: Page, fixed: boolean) {
   return fixed && page.fileKind === 'file'
     ? { ...block('file', page.title), asset: page.blocks[0].asset }
-    : { ...block('page', page.title), target: page.id }
+    : { ...block('page', page.title), target: page.id, ...(page.fileKind === 'file' && { fileDisplay: 'card' as const }) }
 }
 
 export type Source = { page: Page; blockId?: string }
@@ -99,4 +105,33 @@ export function sources(pages: Page[]) {
     }
   }
   return { links, attachments }
+}
+
+// 只复制当前文件树与内容引用。历史、回收站、收藏和草稿仍属于原文件。
+export function duplicateFiles(workspace: Workspace, ids: string[], destination?: string | null) {
+  const visible = accessiblePages(workspace.pages)
+  const roots = selectionRoots(visible, ids)
+  if (!roots.length || roots.some(page => !page.fileKind)) throw new Error('资料库已变化，请重新选择')
+  if (destination && !visible.some(p => p.id === destination && p.fileKind === 'folder')) throw new Error('目标文件夹已变化')
+  const children = new Map<string, Page[]>()
+  const names = new Set<string>()
+  for (const p of visible) {
+    if (!p.fileKind) continue
+    names.add(JSON.stringify([p.parentId, normalized(p.title)]))
+    if (!p.parentId) continue
+    if (!children.has(p.parentId)) children.set(p.parentId, [])
+    children.get(p.parentId)!.push(p)
+  }
+  const pages = [...workspace.pages]
+  const queue = roots.map(page => ({ page, parentId: destination === undefined ? page.parentId : destination }))
+  for (const { page, parentId } of queue) {
+    const folder = page.fileKind === 'folder'
+    const name = uniqueName(names, parentId, page.title, folder)
+    const copy = newPage(parentId, name, page.icon)
+    copy.fileKind = page.fileKind
+    copy.blocks = folder ? [] : [{ ...block('file', name), asset: page.blocks[0].asset }]
+    pages.push(copy)
+    for (const child of children.get(page.id) ?? []) queue.push({ page: child, parentId: copy.id })
+  }
+  return { ...workspace, pages }
 }

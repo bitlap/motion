@@ -40,7 +40,9 @@ export type SheetDimensions = SheetStructure & { columnWidths?: (number | null)[
 export type SheetData = SheetFilters & SheetDimensions & { version: 1; rows: SheetCell[][]; align: ('left' | 'center' | 'right' | null)[] }
 export const codeBlockHeight = { min: 72, max: 1200 } as const
 export type CodeDisplay = { codeHeight?: number; codeWrap?: boolean; codeTitle?: string; codeCollapsed?: boolean }
+export type FileDisplay = 'name' | 'card' | 'preview'
 export type Block = {
+  fileDisplay?: FileDisplay
   id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; targetBlock?: string; asset?: string; extra?: string; indent?: number; fence?: string
   disclosure?: boolean; bookmark?: { description: string }; background?: TextColor
   color?: TextColor; colors?: ColorRange[]; column?: BlockColumn; board?: Board; calloutIcon?: PageIcon

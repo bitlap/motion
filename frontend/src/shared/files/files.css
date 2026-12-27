@@ -117,3 +117,9 @@
   color: var(--text-red);
   background: color-mix(in srgb, var(--text-red) 10%, var(--surface));
 }
+.sf-thumbnail { flex: none; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 19px; height: 19px; color: var(--muted); }
+.sf-grid .sf-thumbnail { width: 100%; height: 72px; }
+.sf-thumbnail img { width: 100%; height: 100%; object-fit: contain; min-width: 0; min-height: 0; }
+.sf-grid .sf-row > svg:first-child { height: 72px; }
+.sf-draft-actions { flex-wrap: wrap; }
+.sf-draft-actions .danger { margin-right: auto; color: var(--text-red); }

@@ -112,6 +112,8 @@ pub(crate) fn run() {
             crate::shared::storage::space_files::pick_space_files,
             #[cfg(desktop)]
             crate::shared::storage::space_files::space_file_output,
+            #[cfg(target_os = "windows")]
+            crate::shared::storage::space_files::pdf_thumbnail,
             #[cfg(desktop)]
             crate::shared::storage::space_files::save_space_backup,
             usage::storage_usage,

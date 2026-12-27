@@ -9,7 +9,9 @@ import { Modal } from '../ui/primitives'
 import { parseDelimited } from '../data/archive/delimited'
 import { useTranslation } from '../i18n'
 import type { Asset } from '../data/model'
+import { fileSize } from './parts'
 import { readFile } from './storage'
+import { useFileEditor, type FileEditor } from './useFileEditor'
 import './files.css'
 
 export async function outputFile(id: string, asset: Asset, name: string, action: 'save' | 'preview' = 'save') {
@@ -22,15 +24,18 @@ const formats: Record<string, string> = {
   mp4: 'video/mp4', webm: 'video/webm', m4v: 'video/mp4', mov: 'video/quicktime',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', pdf: 'application/pdf',
 }
+export function previewMime(name: string) {
+  const ext = name.split('.').pop()!.toLowerCase()
+  return Object.hasOwn(formats, ext) ? formats[ext] : ''
+}
 const textFile = /\.(txt|log|md|markdown|json|jsonl|yaml|yml|xml|toml|ini|csv|tsv|sql|js|tsx?|jsx|css|html?|scala|rs|java|py|go|sh|rb|c|h|cpp|kt|swift|vue|dart|properties|conf|gradle|proto|lua|php|scss|srt|tex|gitignore)$/i
-export const fileSize = (n: number) => n < 1024 ? n + ' B' : n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KB' : (n / 1024 ** 2).toFixed(1) + ' MB'
-type Props = { id: string; asset: Asset; name: string; downloaded?: () => void; edit?: (text: string) => Promise<void> }
+type Props = { id: string; asset: Asset; name: string; downloaded?: () => void; edit?: FileEditor; embedded?: boolean }
 type Preview = { url?: string; text?: string; rows?: string[][]; bom?: boolean; crlf?: boolean; failed?: boolean }
 
-export function FilePreview({ id, asset, name, edit, downloaded }: Props) {
+export function FilePreview({ id, asset, name, edit, downloaded, embedded }: Props) {
   const t = useTranslation()
   const [data, setData] = useState<Preview>()
-  const [editing, setEditing] = useState<string>()
+  const editor = useFileEditor(edit, id, name, data)
   const [progress, setProgress] = useState('')
   const [retry, setRetry] = useState(0)
   const pending = useRef<AbortController>(undefined)
@@ -39,7 +44,7 @@ export function FilePreview({ id, asset, name, edit, downloaded }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const ext = name.split('.').pop()!.toLowerCase()
-  const mime = Object.hasOwn(formats, ext) ? formats[ext] : ''
+  const mime = previewMime(name)
   const system = isDesktop && !isMacAppStore && /^(pdf|docx?|xlsx?|pptx?|key|pages|numbers|rtf|epub|psd|heic|tiff|png|jpe?g|gif|webp|mp4|mov|mp3|wav|m4a|flac|webm|m4v|bmp|avif)$/.test(ext)
   useEffect(() => {
     let live = true
@@ -89,26 +94,29 @@ export function FilePreview({ id, asset, name, edit, downloaded }: Props) {
     finally { setBusy(false) }
   }
   return <div className="space-preview">
-    <div className="sf-actions">
-      <small>{fileSize(asset.size)}</small>
-      {progress ? <button onClick={() => pending.current?.abort()}>{progress} · {t('暂停')}</button>
-        : editing !== undefined && edit ? <>
-        <button disabled={busy} onClick={() => setEditing(undefined)}>{t('取消')}</button>
-        <button className="primary" disabled={busy} onClick={() => run(async () => {
-          const text = data?.crlf ? editing.replace(/\r?\n/g, '\r\n') : editing
-          await edit((data?.bom ? '\uFEFF' : '') + text)
-          setEditing(undefined)
-        })}>{t('保存')}</button>
-      </> : <>
-        {edit && data?.text !== undefined && <button onClick={() => setEditing(data.text)}><Pencil size={14} />{t('编辑')}</button>}
+    {(!embedded || progress) && <div className="sf-actions">
+      <small>{fileSize(asset.size)}{editor.dirty && ' · ' + t('未保存')}</small>
+      {editor.text !== undefined ? <>
+        <button disabled={editor.busy} onClick={editor.cancel}>{t('取消')}</button>
+        <button className="primary" disabled={editor.busy || !editor.dirty} onClick={editor.save}>{editor.saveLabel}</button>
+      </> : progress ? <button onClick={() => pending.current?.abort()}>{progress} · {t('暂停')}</button> : <>
+        {editor.start && <button onClick={editor.start}><Pencil size={14} />{editor.startLabel}</button>}
         {system && <button disabled={busy || !data} onClick={() => run(() => outputFile(id, asset, name, 'preview'))}><ScanEye size={15} />{isMacDesktop ? t('快速查看') : t('在资源管理器中显示')}</button>}
         <button disabled={busy || !data} onClick={() => run(() => outputFile(id, asset, name))}><Download size={15} />{t('另存为')}</button>
       </>}
-    </div>
-    {error && <div role="alert">{error}</div>}
+    </div>}
+    {editor.dialog}
+    {(editor.error || error || editor.warning) && <div role="alert">{editor.error || error || editor.warning}</div>}
     <div className="sf-content">
-      {editing !== undefined ? <textarea autoFocus spellCheck={false} value={editing} onChange={e => setEditing(e.target.value)}
-        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); setEditing(undefined) } }} />
+      {editor.text !== undefined ? <textarea autoFocus spellCheck={false} readOnly={editor.busy} value={editor.text} onChange={e => editor.change(e.target.value)}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Escape') editor.cancel()
+          else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') editor.save()
+          else return
+          event.stopPropagation()
+          event.preventDefault()
+        }} />
         : !data ? <small>{t('加载附件…')}</small>
         : data.url ? mime.startsWith('image/') ? <img src={data.url} alt={name} />
           : mime.startsWith('audio/') ? <audio controls src={data.url} />

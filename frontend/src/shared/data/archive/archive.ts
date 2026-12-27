@@ -464,6 +464,8 @@ function validBlock(value: unknown) {
     (range.background === undefined || typeof range.background === 'boolean')))
     && (column === undefined || isRecord(column) && typeof column.group === 'string' && /^[\w-]+$/.test(column.group) &&
       (column.index === 0 || column.index === 1) && (column.lane === undefined || column.lane === 2 || column.lane === 3))
+    && (value.fileDisplay === undefined || (value.kind === 'file' || value.kind === 'page') &&
+      (value.fileDisplay === 'name' || value.fileDisplay === 'card' || value.fileDisplay === 'preview'))
     && (value.targetBlock === undefined || typeof value.targetBlock === 'string' && /^[\w-]+$/.test(value.targetBlock))
     && (value.indent === undefined || typeof value.indent === 'number' && Number.isInteger(value.indent) && value.indent >= 0 && value.indent <= maxListDepth)
     && (value.disclosure === undefined || typeof value.disclosure === 'boolean')

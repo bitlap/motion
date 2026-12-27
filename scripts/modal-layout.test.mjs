@@ -505,3 +505,118 @@ test('空间文件右键独立于预览，列表和网格支持多选与批量�
   assert.deepEqual(result, { fits:true, fileActions:true, dismissed:true, single:'sf-file', batch:true, favorites:['file','dir'],
     toggled:['file'], range:['dir','file','last'], pending:true, calls:['move:dir','move:dir,file','trash:dir,file'] })
 })
+
+test('同名同内容文件隔离编辑，离开前确认、保留草稿和快捷保存', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import FileBrowser from './frontend/src/shared/files/FileBrowser'
+    import { storeFile, readFile } from './frontend/src/shared/files/storage'
+    import { insertFiles, changeFile } from './frontend/src/shared/files/catalog'
+    import { createEmptyWorkspace } from './frontend/src/shared/data/model'
+    import { translate as t } from './frontend/src/shared/i18n'
+    async function run() {
+      const original = await storeFile(new File(['original'], 'note.txt', { type:'text/plain' }))
+      let workspace = insertFiles(createEmptyWorkspace(), null, [['A','note.txt'],['B','note.txt'],['C','other.txt']]
+        .map(path => ({ path, id:original.id, ...original.asset })))
+      const [a,b,c] = workspace.pages.filter(p => p.fileKind === 'file')
+      for (const f of [a,b,c]) f.favorite = true
+      const root = createRoot(document.body.appendChild(document.createElement('div')))
+      const commit = async fn => { workspace = fn(workspace); render() }
+      const render = () => root.render(React.createElement(FileBrowser, {
+        active:{ id:'motion-files-root', parentId:null }, pages:workspace.pages, workspace, commit,
+        inform:m => window.finishFixture({ problem:m })
+      }))
+      const get = s => document.querySelector(s)
+      const click = s => flushSync(() => get(s).click())
+      const wait = async test => {
+        for (let i = 0; i < 150; i++) {
+          if (test()) return
+          await new Promise(r => setTimeout(r, 20))
+        }
+        throw Error(document.body.innerText.slice(-135))
+      }
+      const read = async f => {
+        const id = workspace.pages.find(p => p.id === f.id).blocks[0].asset
+        return new TextDecoder().decode(await readFile(id, workspace.assets[id], 1024))
+      }
+      const edit = () => [...document.querySelectorAll('.space-preview button')].find(el => el.textContent === t('编辑'))
+      const write = async text => {
+        await wait(edit)
+        flushSync(() => edit().click())
+        const field = get('textarea')
+        flushSync(() => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,text)
+          field.dispatchEvent(new Event('input', { bubbles:true }))
+        })
+      }
+      flushSync(render)
+      click('.sf-segments button:nth-child(2)')
+      click('#sf-' + a.id)
+      await write('draft for A')
+      click('#sf-' + b.id)
+      click('.sf-draft-actions .primary')
+      await wait(() => !get('dialog') && edit())
+      const out = { A:await read(a), B:await read(b) }
+      await write('second draft')
+      click('#sf-' + c.id)
+      click('.sf-draft-actions button:nth-child(3)')
+      await wait(() => !get('dialog') && edit())
+      click('#sf-' + b.id)
+      await wait(() => get('textarea'))
+      const recovered = get('textarea').value
+      flushSync(() => get('textarea').dispatchEvent(new KeyboardEvent('keydown', { bubbles:true, key:'s', metaKey:true })))
+      await wait(() => !get('textarea'))
+      await write('third draft')
+      const remote = await storeFile(new File(['remote'], b.title))
+      flushSync(() => commit(w => changeFile(w, w.pages.find(p => p.id === b.id), {}, remote)))
+      click('.space-preview .primary')
+      await wait(() => !get('textarea'))
+      window.finishFixture({ ...out, recovered, original:await read(b), copy:await read(workspace.pages.at(-1)) })
+    }
+    run().catch(e => window.finishFixture({ error:String(e) }))
+  `, { virtualTimeBudget: 15000 })
+  assert.deepEqual(result, { A:'draft for A', B:'original', recovered:'second draft', original:'remote', copy:'third draft' })
+})
+
+test('空间文件快捷键使用当前目录，输入框不触发文件操作', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import FileBrowser from './frontend/src/shared/files/FileBrowser'
+    import { insertFiles } from './frontend/src/shared/files/catalog'
+    import { createEmptyWorkspace } from './frontend/src/shared/data/model'
+    let workspace = insertFiles(createEmptyWorkspace(), null, ['A','B'].map(name => ({ path:[name], id:null, size:0 })))
+    const [,a,b] = workspace.pages
+    let active = { id:'motion-files-root', parentId:null }
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    const commit = async fn => { workspace = fn(workspace); render() }
+    const render = () => root.render(React.createElement(FileBrowser, {
+      key:active.id, active, pages:workspace.pages, workspace, commit, inform:m => window.finishFixture({problem:m})
+    }))
+    const get = s => document.querySelector(s)
+    const press = (key, keys = { metaKey:true }, selector = '.sf-rows') => flushSync(() =>
+      get(selector).dispatchEvent(new KeyboardEvent('keydown', { key, ...keys, bubbles:true, cancelable:true })))
+    try {
+      flushSync(render)
+      flushSync(() => get('#sf-' + a.id).click())
+      press('Enter', {})
+      const field = get('dialog input')
+      press('d', { metaKey:true }, 'dialog input')
+      const renamed = field.value === 'A' && workspace.pages.length === 3
+      flushSync(() => get('dialog .soft-button').click())
+      press('c')
+      active = b
+      flushSync(render)
+      press('v', { ctrlKey:true })
+      const pasted = workspace.pages.at(-1)
+      flushSync(() => get('#sf-' + pasted.id).click())
+      press('d')
+      press('Backspace')
+      window.finishFixture({ renamed, pasted:pasted.parentId === b.id, name:workspace.pages.at(-1).title, confirm:!!get('dialog p') })
+    } catch (e) { window.finishFixture({ error:String(e) }) }
+  `)
+  assert.deepEqual(result, { renamed:true, pasted:true, name:'A (2)', confirm:true })
+})

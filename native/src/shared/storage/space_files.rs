@@ -214,6 +214,29 @@ fn assemble(
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub(crate) async fn pdf_thumbnail(
+    window: WebviewWindow,
+    id: String,
+    size: u64,
+    parts: Vec<String>,
+) -> Result<tauri::ipc::Response, String> {
+    if window.label() != "main" || size > 64 * 1024 * 1024 {
+        return Err(BAD.into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = local::library(window.app_handle())?.join("assets");
+        let mut bytes = Vec::with_capacity(size as usize);
+        assemble(&root, &id, size, &parts, &mut bytes)?;
+        crate::platform::desktop::pdf::thumbnail(&bytes)
+            .map(tauri::ipc::Response::new)
+            .map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
 #[tauri::command]
 pub(crate) async fn space_file_output(
     window: WebviewWindow,

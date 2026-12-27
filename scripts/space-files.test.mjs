@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
 const { outputFiles } = await build({
-  stdin: { contents: ['files/catalog', 'files/storage', 'workspace/navigation/page-tree', 'data/model', 'data/archive/archive']
+  stdin: { contents: ['files/catalog', 'files/operations', 'files/drop', 'files/storage', 'workspace/navigation/page-tree', 'data/model', 'data/archive/archive']
     .map(path => `export * from './frontend/src/shared/${path}'`).join('\n'), resolveDir:process.cwd() },
   bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name:'in-memory-assets', setup(build) {
@@ -21,7 +21,7 @@ const { outputFiles } = await build({
     ` }))
   } }],
 })
-const { createEmptyWorkspace, storeFile, insertFiles, changeFile, favoriteFiles, placeFiles, trashSelectedPages, canPlace, reference, sources, transferPages,
+const { duplicateFiles, forgetFiles, recordFiles, undoFiles, importDrop, createEmptyWorkspace, storeFile, insertFiles, changeFile, favoriteFiles, placeFiles, trashSelectedPages, canPlace, reference, sources, transferPages,
   readSnapshot, exportArchive, importArchive } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`)
 
 test('旧空间、重名文件、目录移动、固定版本、跨空间引用和两种备份往返', async () => {
@@ -33,6 +33,8 @@ test('旧空间、重名文件、目录移动、固定版本、跨空间引用�
   const [home,a,b,f,g] = workspace.pages
   const cycle = canPlace(a.id,{parentId:b.id},workspace.pages,home.id)
   home.blocks = [reference(f, true), reference(f, false)]
+  home.blocks[0].fileDisplay = 'name'
+  home.blocks[1].fileDisplay = 'preview'
   const changed = await storeFile(new File(['updated'], f.title))
   workspace = changeFile(workspace, f, {title:'notes.txt'}, changed)
   const edited = workspace.pages[3]
@@ -46,6 +48,12 @@ test('旧空间、重名文件、目录移动、固定版本、跨空间引用�
     parts.push(new BigUint64Array([BigInt(bytes.length)]),bytes)
   }
   const large = await importArchive(new File(parts, 'Motion.motion'))
+  for (const backup of [restored, large]) {
+    const refs = backup.snapshot.pages.find(p => p.id === home.id).blocks
+    assert.deepEqual(refs.map(b => b.fileDisplay), ['name', 'preview'])
+    assert.equal(refs[0].asset, original.id)
+    assert.equal(refs[1].target, f.id)
+  }
   const saved = []
   await large.restoreFiles(async id => saved.push(id))
   parts.at(-1)[0] ^= 1
@@ -84,4 +92,59 @@ test('批量操作保留目录结构，同名、失效项和循环移动不会�
   assert.equal(pair.source.pages.some(p => ids.includes(p.id)), false)
   assert.ok(pair.source.assets.h && pair.destination.assets.h)
   assert.deepEqual(w.pages.slice(1,4).map(p => p.parentId), [null,a.id,null])
+})
+
+test('多选复制去除重复后代，保留同名目录及空目录，文件身份独立', () => {
+  const original = insertFiles(createEmptyWorkspace(), null, [
+    { path:['甲','A','empty'], id:null, size:0 },
+    { path:['甲','A','note.txt'], id:'note', size:3 },
+    { path:['乙','A','note.txt'], id:'other', size:4 },
+  ])
+  const [, , a, , f, , b] = original.pages
+  const copies = duplicateFiles(original, [a.id, f.id, b.id], null).pages.slice(original.pages.length)
+  assert.deepEqual(copies.map(p => p.title), ['A','A (2)','empty','note.txt','note.txt'])
+  assert.equal(copies[3].parentId, copies[0].id)
+  assert.equal(copies[4].parentId, copies[1].id)
+  assert.notEqual(copies[3].id, f.id)
+  assert.equal(copies[3].blocks[0].asset, 'note')
+})
+
+test('撤销批量移动、回收和改名保留后续编辑，命名冲突整批拒绝', async () => {
+  let w = insertFiles(createEmptyWorkspace(), null, [
+    { path:['A','a.txt'], id:'note', size:3 }, { path:['B','b.txt'], id:'other', size:4 },
+  ])
+  const commit = async fn => { w = fn(w) }
+  const [, a, f, b, g] = w.pages
+  const ids = [f.id, g.id]
+  await recordFiles(commit, w => changeFile(w, f, { title:'new.txt' }))
+  await recordFiles(commit, w => placeFiles(w, ids, null))
+  await recordFiles(commit, w => trashSelectedPages(w, ids))
+  await undoFiles(commit)
+  assert.ok(w.pages.every(p => !p.deleted))
+  await undoFiles(commit)
+  assert.deepEqual([w.pages[2].parentId,w.pages[4].parentId], [a.id,b.id])
+  w = changeFile(w, f, { favorite:true }, { id:'edited', asset:{ name:'new.txt',size:5,type:'text/plain' } })
+  await undoFiles(commit)
+  assert.deepEqual([w.pages[2].blocks[0].text,w.pages[2].blocks[0].asset,w.pages[2].favorite],['a.txt','edited',true])
+  await undoFiles(commit, true)
+  assert.equal(w.pages[2].title,'new.txt')
+  w = insertFiles(w,null,[{ path:['b.txt'],id:'collision',size:1 }])
+  await assert.rejects(undoFiles(commit,true), /已存在同名/)
+  assert.equal(w.pages[2].parentId,a.id)
+  forgetFiles(commit, new Set([g.id]))
+  await undoFiles(commit, true)
+  assert.equal(w.pages[2].parentId,a.id)
+  await undoFiles(commit)
+  assert.equal(w.pages[2].title,'a.txt')
+})
+
+test('拖入目录读取所有批次、保留空目录，读取失败不提交半棵树', async () => {
+  const dir = (name, ...batches) => ({ name, isDirectory:true, createReader:() => ({
+    readEntries:resolve => resolve(batches.shift() ?? []),
+  }) })
+  const file = { name:'a.txt',isFile:true,file:resolve => resolve(new File(['abc'],'a.txt')) }
+  const entries = await importDrop([dir('A',[dir('empty')],[dir('B',[file])])], () => {})
+  assert.deepEqual(entries.map(e => e.path.join('/')), ['A','A/empty','A/B','A/B/a.txt'])
+  assert.equal(entries.at(-1).size, 3)
+  await assert.rejects(importDrop([dir('A',[file],[null])], () => {}), /文件记录无效/)
 })

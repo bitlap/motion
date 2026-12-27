@@ -62,3 +62,5 @@ export async function collectFile(id: string, asset: Asset, limit: number, read:
   })
   return data
 }
+
+export const fileSize = (n: number) => n < 1024 ? n + ' B' : n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KB' : (n / 1024 ** 2).toFixed(1) + ' MB'

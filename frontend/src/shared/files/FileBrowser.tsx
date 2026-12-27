@@ -1,9 +1,9 @@
 import type { CloudSync } from '../sync/useCloudSync'
 import { storageSyncScope } from '../sync/objectStorage'
 import { downloadMode, pendingFile } from '../sync/file-transfer'
-import { useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, ExternalLink, File, FileCode, FileImage, FileText, Film, Folder, FileSpreadsheet, FileArchive, CloudDownload, FolderPlus, Grid2X2, History, List, Maximize2, MoveRight, Paperclip, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react'
+import { ClipboardPaste, Copy, CopyPlus, Undo2, Redo2, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, ExternalLink, File, FileCode, FileImage, FileText, Film, Folder, FileSpreadsheet, FileArchive, CloudDownload, FolderPlus, Grid2X2, History, List, Maximize2, MoveRight, Paperclip, Pencil, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import { ContextMenu, type MenuAnchor } from '../ui/ContextMenu'
 import { Modal } from '../ui/primitives'
@@ -13,15 +13,20 @@ import type { ProjectSession } from '../workspace/spaces/spaces'
 import type { OpenPage } from '../workspace/navigation/tabs'
 import { placeFiles } from '../workspace/navigation/page-tree'
 import { useFileSelection } from './useFileSelection'
-import { changeFile, favoriteFiles, filename, insertFiles, sources, type Entry } from './catalog'
-import { FILES_ID } from './parts'
+import { changeFile, duplicateFiles, favoriteFiles, filename, insertFiles, sources, type Entry } from './catalog'
+import { FILES_ID, fileSize } from './parts'
 import { storeFile } from './storage'
-import PreviewModal, { FilePreview, fileSize, outputFile } from './FilePreview'
+import PreviewModal, { FilePreview, outputFile, previewMime } from './FilePreview'
+import { captureDrop, importDrop } from './drop'
+import { fileOperations, recordFiles, undoFiles } from './operations'
+import type { EditorCommands } from './useFileEditor'
+import { Thumbnail } from './Thumbnail'
 import './files.css'
 
-export type FileCommands = { createFolder: () => void; upload: (folder: boolean) => Promise<void> }
+export type FileCommands = EditorCommands & { createFolder: () => void; upload: (folder: boolean) => Promise<void> }
 type Props = {
   ref?: Ref<FileCommands>
+  onDirty?: (dirty: boolean) => void
   cloud: CloudSync; active: Page; workspace: Workspace; pages: Page[]; navigate: OpenPage; commit: ProjectSession['commit']
   inform: (message: string, error?: boolean) => void
   move: (ids: string[]) => void; history: (id: string) => void; trash: (ids: string[]) => void
@@ -39,7 +44,7 @@ function glyph(item: Item) {
   return File
 }
 
-export default function FileBrowser({ ref, active, cloud, workspace, pages, navigate, commit, move, history, trash, inform }: Props) {
+export default function FileBrowser({ ref, onDirty, active, cloud, workspace, pages, navigate, commit, move, history, trash, inform }: Props) {
   const t = useTranslation()
   const parent = active.fileKind === 'folder' ? active.id : active.parentId
   const scope = cloud?.config && isDesktop ? storageSyncScope(cloud.config) : ''
@@ -88,7 +93,18 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
       (sort === 'date' ? b.date.localeCompare(a.date) : sort === 'size' ? size(b) - size(a) : 0) ||
       a.title.localeCompare(b.title, undefined, { numeric: true }))
   }, [index, pages, parent, query, sort, view, workspace.assets])
-  const { rows, cursor: selected, ids, select, selectAll } = useFileSelection(items, active.fileKind === 'file' ? active.id : '')
+  const { rows, cursor: selected, ids, select: choose, selectAll } = useFileSelection(items, active.fileKind === 'file' ? active.id : '')
+  const editor = useRef<EditorCommands>(null)
+  const operations = fileOperations(commit)
+  const list = useRef<HTMLDivElement>(null)
+  function leave(next: () => void) {
+    if (editor.current) editor.current.leave(next)
+    else next()
+  }
+  function select(id: string, keys?: Parameters<typeof choose>[1]) {
+    if (id === selected && !keys?.metaKey && !keys?.ctrlKey && !keys?.shiftKey) choose(id)
+    else leave(() => choose(id, keys))
+  }
   const multiple = rows.length > 1
   const item = multiple ? undefined : rows[0]
   const selection = rows.map(row => row.id)
@@ -106,31 +122,24 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
     setView('files')
     setLimit(120)
   }
-  async function add(entries: Entry[]) {
+  async function add(entries: Entry[], destination = parent) {
     if (!entries.length) return
     let id = ''
     await commit(latest => {
-      const next = insertFiles(latest, parent, entries)
+      const next = insertFiles(latest, destination, entries)
       id = next.pages[latest.pages.length].id
       return next
     })
-    reset()
-    select(id)
+    if (destination === parent) leave(() => { reset(); choose(id) })
     inform(t('已添加 {0} 个项目', entries.length))
   }
-  async function upload(dir: boolean, local?: File[]) {
+  async function upload(dir: boolean, local?: ReturnType<typeof captureDrop>, destination = parent) {
     if (busy) return
     if (!local && !isDesktop) { (dir ? folder : files).current?.click(); return }
     setBusy(t('正在导入…'))
     try {
       if (!local) return await add(await invoke<Entry[]>('pick_space_files', { folder: dir }))
-      const entries: Entry[] = []
-      for (const file of local) {
-        setBusy(file.name)
-        const { id, asset } = await storeFile(file)
-        entries.push({ path: (file.webkitRelativePath || file.name).split('/'), id, ...asset })
-      }
-      await add(entries)
+      await add(await importDrop(local, setBusy), destination)
     } catch (e) { error(e) } finally { setBusy('') }
   }
   function open(target: Item) {
@@ -138,21 +147,67 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
     else showPreview(target)
   }
   function showPreview(target: Item) {
-    select(target.id)
-    setFull(true)
+    leave(() => { choose(target.id); setFull(true) })
   }
   function createFolder() {
     setName('')
     setAction({ kind: 'create' })
   }
-  useImperativeHandle(ref, () => ({ createFolder, upload }))
+  useImperativeHandle(ref, () => ({ createFolder, upload, leave, save: () => editor.current?.save() }))
+
+  function copy(targets: string[]) {
+    operations.clipboard = targets
+  }
+  function duplicate(targets: string[], destination?: string | null) {
+    leave(() => void run(async () => {
+      let id = ''
+      await commit(w => {
+        const next = duplicateFiles(w, targets, destination)
+        id = next.pages[w.pages.length].id
+        return next
+      })
+      if (destination !== undefined) reset()
+      choose(id)
+      list.current?.focus()
+    }))
+  }
+  function undo(redo = false) {
+    leave(() => void run(() => undoFiles(commit, redo)))
+  }
+  function remove(targets: string[]) {
+    leave(() => setAction({ kind: 'trash', ids: targets }))
+  }
+  // 从 Finder 切回窗口或换到新目录时焦点可能在 body，保留列表快捷键。
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || document.querySelector('dialog[open], [role=menu]')) return
+      if (event.target !== document.body && !list.current?.contains(event.target as Node)) return
+      const mod = event.metaKey || event.ctrlKey
+      const key = event.key.toLowerCase()
+      if (mod && key === 'z') undo(event.shiftKey)
+      else if (mod && key === 'y') undo(true)
+      else if (view === 'attachments') return
+      else if (mod && key === 'v' && operations.clipboard.length) duplicate(operations.clipboard, parent)
+      else if (!selection.length) return
+      else if (mod && key === 'c') copy(selection)
+      else if (mod && key === 'd') duplicate(selection)
+      else if (key === 'delete' || (mod && key === 'backspace')) remove(selection)
+      else if (page && (key === 'f2' || key === 'enter' && !mod)) rename(page)
+      else return
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
 
   function rename(target: Page) {
     setName(target.title)
-    setAction({ kind: 'rename', id: target.id })
+    leave(() => setAction({ kind: 'rename', id: target.id }))
   }
   function favorite(targets: string[], value: boolean) {
-    void run(() => commit(w => favoriteFiles(w, targets, value)))
+    const update = () => void run(() => commit(w => favoriteFiles(w, targets, value)))
+    if (view === 'favorites' && !value && targets.includes(selected)) leave(update)
+    else update()
   }
   function addAttachment(target: Item) {
     const id = target.hash
@@ -201,8 +256,11 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
     onDrop={e => {
       e.preventDefault()
       setDrag(false)
-      if ([...e.dataTransfer.items].some(i => i.webkitGetAsEntry?.()?.isDirectory)) { inform(t('请使用导入文件夹按钮'), true); return }
-      if (e.dataTransfer.files.length) void upload(false, Array.from(e.dataTransfer.files))
+      const roots = captureDrop(e.dataTransfer)
+      if (!roots.length) return
+      const row = (e.target as Element).closest<HTMLElement>('.sf-row')
+      const target = items.find(i => i.id === row?.dataset.fileId)?.page
+      void upload(false, roots, target?.fileKind === 'folder' ? target.id : parent)
     }}>
     <header className="sf-bar">
       <div className="sf-import">
@@ -212,8 +270,8 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
         <button disabled={!!busy} className="primary" onClick={() => upload(false)}><Upload size={15} />{t('导入文件')}</button>
       </div>
       <div className="sf-segments">{([['files', t('全部文件')], ['favorites', t('收藏')], ['attachments', t('文档附件')]] as const).map(([id, label]) =>
-        <button key={id} aria-pressed={view === id} onClick={() => { setView(id); search(''); select(''); setLimit(120) }}>{label}</button>)}</div>
-      <label className="sf-search"><Search size={15} /><input type="search" placeholder={t('搜索文件或文件夹')} value={query} onChange={e => { search(e.target.value); select(''); setLimit(120) }} /></label>
+        <button key={id} aria-pressed={view === id} onClick={() => leave(() => { setView(id); search(''); choose(''); setLimit(120) })}>{label}</button>)}</div>
+      <label className="sf-search"><Search size={15} /><input type="search" placeholder={t('搜索文件或文件夹')} value={query} onChange={e => { const value = e.target.value; leave(() => { search(value); choose(''); setLimit(120) }) }} /></label>
       {[files, folder].map((ref, i) => <input key={i} type="file" hidden multiple ref={el => { ref.current = el; if (i) el?.setAttribute('webkitdirectory', '') }}
         onChange={e => { void upload(!!i, Array.from(e.target.files ?? [])); e.target.value = '' }} />)}
     </header>
@@ -235,7 +293,7 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
           <button aria-pressed={!grid} title={t('列表视图')} onClick={() => setGrid(false)}><List size={16} /></button>
           <button aria-pressed={grid} title={t('网格视图')} onClick={() => setGrid(true)}><Grid2X2 size={15} /></button>
         </div>
-        <div className={grid ? 'sf-rows sf-grid' : 'sf-rows'} role="listbox" aria-multiselectable={view !== 'attachments'} tabIndex={0} aria-label={t('文件')} aria-activedescendant={selected ? 'sf-' + selected : undefined}
+        <div ref={list} className={grid ? 'sf-rows sf-grid' : 'sf-rows'} role="listbox" aria-multiselectable={view !== 'attachments'} tabIndex={0} aria-label={t('文件')} aria-activedescendant={selected ? 'sf-' + selected : undefined}
           onClick={event => { if (event.target === event.currentTarget) select('') }}
           onKeyDown={e => {
             // ↑ ↓ 切换文件，空格预览，Esc 收起详情。
@@ -245,10 +303,10 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
               const box = origin.getBoundingClientRect()
               setMenu({ id: row?.dataset.fileId, x: box.left + 16, y: row ? box.bottom : box.top + 12, origin })
             }
-            else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && view !== 'attachments') selectAll()
+            else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && view !== 'attachments') leave(selectAll)
             else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') pick(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey)
-            else if (item && e.key === 'Enter') open(item)
-            else if (e.key === ' ' && preview) setFull(true)
+            else if (item && e.key === 'Enter' && (!page || e.ctrlKey || e.metaKey)) open(item)
+            else if (e.key === ' ' && preview) leave(() => setFull(true))
             else if (e.key === 'Escape') select('')
             else return
             e.preventDefault()
@@ -257,6 +315,7 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
             {query || view !== 'files' ? t('暂无文件') : t('拖放文件到这里，或从本机导入')}</div>}
           {items.slice(0, limit).map(row => {
             const Icon = glyph(row)
+            const deferred = scope && row.hash && localStorage.getItem(pendingFile(scope, row.hash))
             return <button className="sf-row" key={row.id} data-file-id={row.id} data-context={menu?.id === row.id || undefined} aria-haspopup="menu" id={'sf-' + row.id} role="option" aria-selected={ids.has(row.id)} draggable={!!row.page}
               onDragStart={e => e.dataTransfer.setData('application/x-motion-file', row.id)}
               onDrop={e => {
@@ -264,14 +323,16 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
                 if (!id || row.hash || !pages.some(p => p.id === id && p.fileKind)) return
                 e.preventDefault()
                 const moving = ids.has(id) ? selection : [id]
-                void run(() => commit(w => placeFiles(w, moving, row.id)))
+                leave(() => void run(() => recordFiles(commit, w => placeFiles(w, moving, row.id))))
               }}
-              onClick={e => select(row.id, row.page ? e : undefined)}
+              onClick={e => { list.current?.focus({ preventScroll: true }); select(row.id, row.page ? e : undefined) }}
               onDoubleClick={e => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) open(row) }}>
-              <Icon className={row.hash ? (/\.pdf$/i.test(row.title) ? 'sf-pdf' : '') : 'sf-folder'} size={grid ? 36 : 19} strokeWidth={1.65} />
+              <Thumbnail id={row.hash} asset={row.hash && !deferred ? workspace.assets[row.hash] : undefined} mime={previewMime(row.title)}>
+                <Icon className={row.hash ? (/\.pdf$/i.test(row.title) ? 'sf-pdf' : '') : 'sf-folder'} size={grid ? 36 : 19} strokeWidth={1.65} />
+              </Thumbnail>
               <span title={row.title}>{row.title}</span>
               {row.page?.favorite && <Star size={13} fill="currentColor" />}
-              {!!scope && row.hash && localStorage.getItem(pendingFile(scope, row.hash)) && <CloudDownload aria-label={t('按需下载')} size={14} />}
+              {deferred && <CloudDownload aria-label={t('按需下载')} size={14} />}
               {!grid && <><small>{row.hash ? fileSize(workspace.assets[row.hash]?.size ?? 0) : t('{0} 个项目', counts.get(row.id) ?? 0)}</small><time>{new Date(row.date).toLocaleDateString()}</time></>}
             </button>
           })}
@@ -290,8 +351,8 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
         <div className="sf-actions sf-tools">
           <button title={allFavorite ? t('取消收藏') : t('收藏')} aria-pressed={allFavorite}
             onClick={() => favorite(selection, !allFavorite)}><Star size={16} /></button>
-          <button onClick={() => move(selection)}><MoveRight size={16} />{t('移动')}</button>
-          <button title={t('移入回收站')} onClick={() => setAction({ kind: 'trash', ids: selection })}><Trash2 size={15} /></button>
+          <button onClick={() => leave(() => move(selection))}><MoveRight size={16} />{t('移动')}</button>
+          <button title={t('移入回收站')} onClick={() => remove(selection)}><Trash2 size={15} /></button>
         </div>
       </aside>}
       {item && <aside className="sf-detail">
@@ -301,21 +362,30 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
             <button title={t('上一个文件')} onClick={() => stepFile(-1)}><ChevronLeft size={15} /></button>
             <button title={t('下一个文件')} onClick={() => stepFile(1)}><ChevronRight size={15} /></button>
           </>}
-          {preview && <button title={t('放大预览')} onClick={() => setFull(true)}><Maximize2 size={15} /></button>}
+          {preview && <button title={t('放大预览')} onClick={() => leave(() => setFull(true))}><Maximize2 size={15} /></button>}
           <button title={t('关闭')} onClick={() => select('')}><X size={16} /></button>
         </div>
-        {preview ? <FilePreview key={preview.id + item.title} {...preview} downloaded={() => refresh(v => v + 1)} edit={page ? async text => {
-          const content = await storeFile(new window.File([text], page.title, { type: preview.asset.type }))
-          await commit(w => changeFile(w, page, {}, content))
+        {preview ? <FilePreview key={item.id} {...preview} downloaded={() => refresh(v => v + 1)} edit={page ? {
+          fileId: page.id, ref: editor, onDirty,
+          save: async (text, base, copy) => {
+            const file = new window.File([text], page.title, { type: preview.asset.type })
+            if (file.size > 2 * 1024 ** 2) throw new Error('可编辑文件不能超过 2 MB')
+            const content = await storeFile(file)
+            await commit(w => {
+              if (copy) return insertFiles(w, page.parentId, [{ path: [page.title], id: content.id, ...content.asset }])
+              if (base !== page.blocks[0].asset) throw new Error('文件已变化，请重新打开')
+              return changeFile(w, page, {}, content)
+            })
+          },
         } : undefined} /> : <button className="sf-empty" onClick={() => open(item)}><Folder size={52} className="sf-folder" />{t('打开文件夹')}</button>}
         <div className="sf-actions sf-tools">
           {page ? <>
             <button title={page.favorite ? t('取消收藏') : t('收藏')} aria-pressed={page.favorite}
               onClick={() => favorite([page.id], !page.favorite)}><Star size={16} /></button>
             <button title={t('重命名')} onClick={() => rename(page)}><Pencil size={15} /></button>
-            <button onClick={() => move([page.id])}><MoveRight size={16} />{t('移动')}</button>
-            {preview && <button title={t('版本历史')} onClick={() => history(page.id)}><History size={16} /></button>}
-            <button title={t('移入回收站')} onClick={() => setAction({ kind: 'trash', ids: [page.id] })}><Trash2 size={15} /></button>
+            <button onClick={() => leave(() => move([page.id]))}><MoveRight size={16} />{t('移动')}</button>
+            {preview && <button title={t('版本历史')} onClick={() => leave(() => history(page.id))}><History size={16} /></button>}
+            <button title={t('移入回收站')} onClick={() => remove([page.id])}><Trash2 size={15} /></button>
           </> : preview && <button onClick={() => addAttachment(item)}><Plus size={15} />{t('添加到文件夹')}</button>}
         </div>
         {refs.length > 0 && <div className="sf-picker"><small>{t('来源文档')}</small>{refs.map(({ page, blockId }, i) =>
@@ -331,11 +401,16 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
       }} /> {t('超过 20 MB 的文件按需下载')}</label>
     </footer>}
     {menu && (!menu.id || target) && <ContextMenu anchor={menu} label={target?.title ?? t('文件')} close={() => setMenu(undefined)} className="sf-menu">
+      {targetPage && <>
+        {command(t('复制'), Copy, () => copy(batch ? selection : [targetPage.id]))}
+        {command(t('创建副本'), CopyPlus, () => duplicate(batch ? selection : [targetPage.id]))}
+        <hr />
+      </>}
       {batch ? <>
-        {command(t('移动到…'), MoveRight, () => move(selection))}
+        {command(t('移动到…'), MoveRight, () => leave(() => move(selection)))}
         {command(allFavorite ? t('取消收藏') : t('收藏'), Star, () => favorite(selection, !allFavorite))}
         <hr />
-        {command(t('移入回收站'), Trash2, () => setAction({ kind: 'trash', ids: selection }), { danger: true })}
+        {command(t('移入回收站'), Trash2, () => remove(selection), { danger: true })}
       </> : target ? <>
         {targetPage?.fileKind === 'folder' && command(t('打开文件夹'), Folder, () => open(target))}
         {targetPage && command(t('在新标签打开'), ExternalLink, () => navigate(target.id, { newTab: true, foreground: true }))}
@@ -346,13 +421,16 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
         <hr />
         {targetPage ? <>
           {command(t('重命名'), Pencil, () => rename(targetPage))}
-          {command(t('移动到…'), MoveRight, () => move([targetPage.id]))}
+          {command(t('移动到…'), MoveRight, () => leave(() => move([targetPage.id])))}
           {command(targetPage.favorite ? t('取消收藏') : t('收藏'), Star, () => favorite([targetPage.id], !targetPage.favorite))}
-          {target.hash && command(t('版本历史'), History, () => history(targetPage.id))}
+          {target.hash && command(t('版本历史'), History, () => leave(() => history(targetPage.id)))}
           <hr />
-          {command(t('移入回收站'), Trash2, () => setAction({ kind: 'trash', ids: [targetPage.id] }), { danger: true })}
+          {command(t('移入回收站'), Trash2, () => remove([targetPage.id]), { danger: true })}
         </> : command(t('添加到文件夹'), FolderPlus, () => addAttachment(target))}
       </> : <>
+        {operations.clipboard.length > 0 && view !== 'attachments' && command(t('粘贴'), ClipboardPaste, () => duplicate(operations.clipboard, parent))}
+        {operations.undo.length > 0 && command(t('撤销'), Undo2, () => undo())}
+        {operations.redo.length > 0 && command(t('重做'), Redo2, () => undo(true))}
         {command(t('新建文件夹'), FolderPlus, createFolder)}
         {command(t('导入文件'), Upload, () => upload(false), { disabled: !!busy })}
         {command(t('导入文件夹'), Folder, () => upload(true), { disabled: !!busy })}
@@ -366,7 +444,7 @@ export default function FileBrowser({ ref, active, cloud, workspace, pages, navi
         e.preventDefault()
         void run(async () => {
           if (action.kind === 'create') await add([{ path: [filename(name)], id: null, size: 0 }])
-          else if (actionPage && action.kind === 'rename') await commit(w => changeFile(w, actionPage, { title: filename(name) }))
+          else if (actionPage && action.kind === 'rename') await recordFiles(commit, w => changeFile(w, actionPage, { title: filename(name) }))
           else if (action.kind === 'trash') trash(action.ids)
           setAction(undefined)
         })

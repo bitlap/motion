@@ -2081,6 +2081,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "time",
+ "windows",
 ]
 
 [[package]]
