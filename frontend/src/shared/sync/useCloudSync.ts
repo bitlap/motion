@@ -3,7 +3,9 @@ import {
   disconnectStorage, loadStorageConnections, saveStorageConfig, storageError, storageSyncScope, storageSyncStore, storageTarget,
   type StorageConfig, type StorageConnections, type StorageProfile, type StorageProvider,
 } from './objectStorage'
+import { useExtensionSync } from '../extensions/sync/useExtensionSync'
 import { isNative } from '../data/storage'
+import { activityTracker, readActivity, type Activity } from './activity'
 import { syncSpaces, type SyncRepository, type SyncResult } from './sync-spaces'
 
 function autoKey(config: StorageConfig) {
@@ -18,6 +20,8 @@ function readAutomatic(config: StorageConfig | null) {
 export function useCloudSync(repository: SyncRepository, ready: boolean, localVersion: RefObject<number>) {
   const [connections, setConnections] = useState<StorageConnections>({ active: null, cos: null, s3: null, icloud: null, icloudStatus: { available: false, scope: null, message: '正在检查 iCloud…' } })
   const config = connections.active ? connections[connections.active] : null
+  const extensions = useExtensionSync(config)
+  const syncExtensions = extensions.run
   const [configError, setConfigError] = useState('')
   const [automatic, setAutomatic] = useState(false)
   const [transfer, setTransfer] = useState<{ name: string; completed: number; total: number }>()
@@ -26,7 +30,10 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
   const [lastSync, setLastSync] = useState<number>()
   const [syncedVersion, setSyncedVersion] = useState<number>()
   const [error, setError] = useState('')
-  const running = useRef<Promise<SyncResult> | null>(null)
+  const [activity, update] = useState<Activity>({history:[],conflicts:[],baseline:{}})
+  const [paused, setPaused] = useState(false)
+  const controller = useRef<AbortController>(undefined)
+  const running = useRef<Promise<SyncResult | void> | null>(null)
   const localChange = useRef(false)
   const configuring = useRef(false)
   const [changingTarget, setChangingTarget] = useState(false)
@@ -63,6 +70,9 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
     setConnections(next)
     setConfigError('')
     if (!resetStatus) return
+    const current = next.active ? next[next.active] : null
+    update(current ? readActivity(storageSyncScope(current)) : {history:[],conflicts:[],baseline:{}})
+    setPaused(false)
     setAutomatic(readAutomatic(next.active ? next[next.active] : null))
     setError('')
     setResult(undefined)
@@ -79,33 +89,56 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
     return () => { live = false }
   }, [installConnections])
 
-  const run = useCallback(async (mode: 'manual' | 'automatic' | 'resolve' = 'manual') => {
+  const run = useCallback(async (mode: 'manual' | 'automatic' | 'resolve' | 'calendar' | 'clipboard' = 'manual', password?: string) => {
     if (!config || running.current || configuring.current || localChange.current) return
+    if (paused) return
+    const scope = storageSyncScope(config)
+    const extensionOnly = mode === 'calendar' || mode === 'clipboard'
+    const tracker = extensionOnly ? undefined : activityTracker(scope, update)
+    const control = new AbortController()
+    controller.current = control
     const startedAtVersion = localVersion.current
     setBusy(true)
-    setError('')
     try {
+      if (extensionOnly) {
+        running.current = syncExtensions(control.signal, mode, password)
+        await running.current
+        return
+      }
+      setError('')
       running.current = syncSpaces(storageSyncStore(config), repository, localStorage, storageSyncScope(config), {
+        signal: control.signal, observe: event => {
+          if (event.kind === 'check' || event.kind === 'saved') setTransfer(undefined)
+          tracker?.observe(event)
+        },
         progress: (name, completed, total) => setTransfer({ name, completed, total }),
         resolveConflicts: mode === 'resolve', restoreMissing: mode !== 'automatic',
+      }).then(async result => {
+        setTransfer(undefined)
+        await syncExtensions(control.signal)
+        return result
       })
       const next = await running.current
+      if (!next) return
+      tracker?.finish(control.signal.aborted?'paused':undefined)
       setResult(next)
       if (!next.errors.length && !next.conflicts.length) {
         setLastSync(Date.now())
         setSyncedVersion(startedAtVersion)
       }
     } catch (failure) {
-      setError(storageError(failure, '云同步失败'))
+      tracker?.finish(control.signal.aborted?'paused':'failed')
+      if (!control.signal.aborted) setError(storageError(failure, '云同步失败'))
     } finally {
+      controller.current = undefined
       running.current = null
       setTransfer(undefined)
       setBusy(false)
     }
-  }, [config, localVersion, repository])
+  }, [config, localVersion, repository, paused, syncExtensions])
 
   useEffect(() => {
-    if (!ready || !config || !automatic) return
+    if (!ready || !config || !automatic || paused) return
     const check = () => { if (navigator.onLine) void run('automatic') }
     const timer = window.setInterval(check, 45_000)
     const foreground = () => {
@@ -121,10 +154,21 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
     document.addEventListener('visibilitychange', foreground)
     check()
     return () => { window.clearInterval(timer); window.removeEventListener('online', check); document.removeEventListener('visibilitychange', foreground) }
-  }, [automatic, config, ready, run, installConnections])
+  }, [automatic, config, ready, run, installConnections, paused])
+
+  const resumeRequested = useRef(false)
+  useEffect(()=>{
+    if (!paused && !busy && resumeRequested.current) {
+      resumeRequested.current=false
+      void run('automatic')
+    }
+  },[paused,busy,run])
 
   return {
     config, connections, configError, automatic, busy, transfer, result, error, lastSync, run,
+    activity, paused, extensions,
+    pause() { controller.current?.abort(); setPaused(true) },
+    resume() { resumeRequested.current=true; setPaused(false) },
     changingTarget, targetChange, cancelTargetChange, confirmTargetChange: () => answerTargetChange(true),
     pending: syncedVersion !== localVersion.current,
     async changeLocalSpaces(action: () => Promise<void>) {

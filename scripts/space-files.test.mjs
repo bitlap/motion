@@ -1,12 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { unzipSync, strFromU8 } from 'fflate'
 
 const { outputFiles } = await build({
-  stdin: { contents: ['files/catalog', 'files/operations', 'files/drop', 'files/storage', 'workspace/navigation/page-tree', 'data/model', 'data/archive/archive']
+  stdin: { contents: ['files/references','data/archive/portable','workspace/tools/backup-policy','workspace/tools/search-index','sync/activity','files/catalog', 'files/operations', 'files/drop', 'files/storage', 'workspace/navigation/page-tree', 'data/model', 'data/archive/archive']
     .map(path => `export * from './frontend/src/shared/${path}'`).join('\n'), resolveDir:process.cwd() },
   bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name:'in-memory-assets', setup(build) {
+    build.onResolve({filter:/platform\/runtime$/},()=>({path:'runtime',namespace:'runtime'}))
+    build.onLoad({filter:/.*/,namespace:'runtime'},()=>({contents:'export const isMacDesktop=false'}))
     build.onResolve({ filter: /data\/storage$|^\.\.\/storage$/ }, () => ({ path:'assets', namespace:'fixture' }))
     build.onLoad({ filter: /.*/, namespace:'fixture' }, () => ({ contents: `
       import {createHash} from 'node:crypto'
@@ -21,7 +24,7 @@ const { outputFiles } = await build({
     ` }))
   } }],
 })
-const { duplicateFiles, forgetFiles, recordFiles, undoFiles, importDrop, createEmptyWorkspace, storeFile, insertFiles, changeFile, favoriteFiles, placeFiles, trashSelectedPages, canPlace, reference, sources, transferPages,
+const { freezeReferences, changes, activityTracker, recoveredCopy, expiredBackups, parseSearch, accepts, indexFile, portableExport, defaults, duplicateFiles, forgetFiles, recordFiles, undoFiles, importDrop, createEmptyWorkspace, storeFile, insertFiles, changeFile, favoriteFiles, placeFiles, trashSelectedPages, canPlace, reference, sources, transferPages,
   readSnapshot, exportArchive, importArchive } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`)
 
 test('旧空间、重名文件、目录移动、固定版本、跨空间引用和两种备份往返', async () => {
@@ -147,4 +150,86 @@ test('拖入目录读取所有批次、保留空目录，读取失败不提交�
   assert.deepEqual(entries.map(e => e.path.join('/')), ['A','A/empty','A/B','A/B/a.txt'])
   assert.equal(entries.at(-1).size, 3)
   await assert.rejects(importDrop([dir('A',[file],[null])], () => {}), /文件记录无效/)
+})
+
+test('目录超过数量或体积限制才确认，取消前不读取内容', async () => {
+  const dir = children => ({ name:'资料', isDirectory:true, createReader:() => ({
+    readEntries:resolve => { resolve(children); children = [] },
+  }) })
+  const small = Array.from({length:501}, (_, i) => new File([], i + '.txt'))
+  const reject = async () => assert.fail('不应要求确认')
+  const noWrite = () => assert.fail('不应开始写入')
+  assert.equal((await importDrop([dir(small.slice(1))], () => {}, reject)).length, 501)
+  const calls = []
+  const cancel = async (count, bytes) => { calls.push([count,bytes]); return false }
+  assert.deepEqual(await importDrop([dir(small)], noWrite, cancel), [])
+  const big = {name:'大文件', size:1024 ** 3, webkitRelativePath:'资料/大文件'}
+  assert.deepEqual(await importDrop([big,new File(['x'],'小文件')], noWrite, cancel), [])
+  assert.deepEqual(calls, [[501,0],[2,1024 ** 3+1]])
+  assert.equal((await importDrop([dir(small)], () => {}, async () => true)).length, 502)
+  await assert.rejects(importDrop([{...big,size:big.size+1}], noWrite, reject), /单个文件不能超过/)
+})
+
+test('跨空间文件固定、子页面相对路径与文档包复制导入，不覆盖原空间', async () => {
+  const asset=await storeFile(new File(['hello world'],'a txt.txt',{type:'text/plain'}))
+  const w=insertFiles(createEmptyWorkspace(),null,[{...asset.asset,id:asset.id,path:['a txt.txt']}])
+  const [home,file]=w.pages
+  home.title='Root'
+  home.blocks=[reference(file,false)]
+  const mention='[@old](motion-page:'+file.id+')'
+  const child={...home,id:'child',parentId:home.id,title:'Child',blocks:[{id:'mention',kind:'text',text:mention},{id:'source',kind:'code',text:mention}]}
+  w.pages.push(child)
+  const pinned=freezeReferences(w,new Map([[file.id,file]]))
+  assert.equal(pinned.pages[0].blocks[0].asset,asset.id)
+  assert.equal(pinned.pages[2].blocks[0].text,'[@a txt.txt](motion-asset:'+asset.id+')')
+  assert.equal(pinned.pages[2].blocks[1].text,mention)
+  assert.equal(home.blocks[0].kind,'page')
+  const md=await portableExport(home,w,{...defaults,children:true})
+  const paths=unzipSync(new Uint8Array(await md.blob.arrayBuffer()))
+  assert.equal(Object.keys(paths).length,3)
+  assert.ok(strFromU8(paths['Root/Child.md']).includes('[@a txt.txt](../attachments/a%20txt.txt)'))
+  const bundle=await portableExport(home,w,{...defaults,children:true,format:'package'})
+  const restored=await importArchive(new File([bundle.blob],bundle.filename))
+  assert.equal(restored.snapshot,undefined)
+  assert.equal(restored.pages.length,3)
+  const [root,sub,copy]=restored.pages
+  assert.notEqual(root.id,home.id)
+  assert.equal(sub.parentId,root.id)
+  assert.equal(copy.id,root.blocks[0].target)
+  assert.equal(sub.blocks[0].text,'[@old](motion-page:'+copy.id+')')
+  assert.equal(sub.blocks[1].text,mention)
+  assert.equal(restored.assetFiles.size,1)
+  const recovered=recoveredCopy(w,child.id)
+  assert.equal(readSnapshot(JSON.stringify(recovered)).pages.length,3)
+  assert.equal(recovered.pages[2].blocks[0].asset,asset.id)
+})
+
+test('保留策略隔离资料库，搜索按内容摘要、时间和类型过滤',async()=>{
+  const now=Date.now()
+  const rows=[0,1,2,3,4].map(i=>({id:i,space:i===4?'other':'here',pinned:i===2,created:now-i*100}))
+  assert.deepEqual(expiredBackups(rows,'here',now,1).map(r=>r.id),[1,3])
+  assert.ok(!expiredBackups(rows,'here',now,0).some(r=>r.pinned||r.space==='other'))
+  const {terms,filters}=parseSearch('space:"Demo A" type:file ext:txt after:2025-01-01 "hello world"','all')
+  assert.deepEqual(terms,['hello world'])
+  const title='a.txt'
+  const file={fileKind:'file',title,updatedAt:'2026-01-01'}
+  assert.ok(accepts(file,{name:'Demo A'},filters,''))
+  assert.ok(!accepts(file,{name:'Demo B'},filters,''))
+  const {id,asset}=await storeFile(new File(['Hello WORLD'],title))
+  const result=await indexFile(id,asset,title)
+  assert.equal(result.normalized,terms[0])
+  assert.equal(result,await indexFile(id,asset,'b.txt'))
+})
+
+test('仅确认后的快照参与页面状态比较，不把同期编辑误报为已同步',()=>{
+  const w=createEmptyWorkspace()
+  let current
+  const tracker=activityTracker('mock',next=>current=next)
+  tracker.observe({kind:'saved',identity:'s',name:'test',direction:'upload',workspace:w})
+  const base=current.baseline.s
+  assert.equal(changes(w,base).pending.length,0)
+  const edited={...w,pages:[{...w.pages[0],title:'new'}]}
+  tracker.observe({kind:'failed',identity:'s',name:'test'})
+  assert.equal(changes(edited,current.baseline.s).pending.length,1)
+  assert.deepEqual(changes({...w,pages:[]},base).removed,[w.homeId])
 })

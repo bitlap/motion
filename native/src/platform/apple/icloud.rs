@@ -124,7 +124,7 @@ fn placeholder(path: &Path) -> PathBuf {
 }
 
 fn checked_path(root: &Path, key: &str) -> Result<PathBuf, String> {
-    if !keys::head_key(key) && keys::blob_hash(key).is_none() {
+    if !(keys::head_key(key) || keys::extension_head(key)) && keys::blob_hash(key).is_none() {
         return Err("iCloud 同步对象标识无效".into());
     }
     let mut path = root.to_path_buf();
@@ -149,7 +149,9 @@ fn validate_bytes(key: &str, bytes: &[u8]) -> Result<(), String> {
         if format!("{:x}", Sha256::digest(bytes)) != hash {
             return Err("iCloud 同步对象校验失败".into());
         }
-    } else if !keys::head_key(key) || serde_json::from_slice::<serde_json::Value>(bytes).is_err() {
+    } else if !(keys::head_key(key) || keys::extension_head(key))
+        || serde_json::from_slice::<serde_json::Value>(bytes).is_err()
+    {
         return Err("iCloud 同步记录格式无效".into());
     }
     Ok(())
@@ -188,26 +190,36 @@ fn list_heads(root: &Path) -> Result<Vec<String>, String> {
         if probe.is_err() {
             continue;
         }
-        let directory = space.path().join("devices");
-        let entries = match fs::read_dir(directory) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.to_string()),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|e| e.to_string())?;
-            if !entry.file_type().map_err(|e| e.to_string())?.is_file() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let name = name
-                .strip_prefix('.')
-                .and_then(|v| v.strip_suffix(".icloud"))
-                .unwrap_or(&name);
-            let key = format!("{id}/devices/{name}");
-            if keys::head_key(&key) {
-                heads.push(key);
-            }
+        heads.extend(device_heads(root, &id)?);
+    }
+    heads.sort();
+    heads.dedup();
+    Ok(heads)
+}
+
+#[cfg(any(not(target_os = "ios"), test))]
+fn device_heads(root: &Path, id: &str) -> Result<Vec<String>, String> {
+    checked_path(root, &format!("{id}/devices/probe.json"))?;
+    let mut heads = Vec::new();
+    let directory = root.join(id).join("devices");
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(heads),
+        Err(e) => return Err(e.to_string()),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if !entry.file_type().map_err(|e| e.to_string())?.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = name
+            .strip_prefix('.')
+            .and_then(|v| v.strip_suffix(".icloud"))
+            .unwrap_or(&name);
+        let key = format!("{id}/devices/{name}");
+        if keys::head_key(&key) || keys::extension_head(&key) {
+            heads.push(key);
         }
     }
     heads.sort();
@@ -237,6 +249,7 @@ pub async fn icloud_status() -> Result<Status, String> {
 pub async fn icloud_sync_list(
     #[allow(unused_variables)] app: tauri::AppHandle,
     scope: String,
+    #[allow(unused_variables)] extension: Option<String>,
 ) -> Result<Vec<String>, String> {
     #[cfg(target_os = "ios")]
     {
@@ -252,9 +265,16 @@ pub async fn icloud_sync_list(
         Ok(keys.into_iter().filter(|key| keys::head_key(key)).collect())
     }
     #[cfg(not(target_os = "ios"))]
-    tauri::async_runtime::spawn_blocking(move || list_heads(&root_for(&scope)?))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = root_for(&scope)?;
+        match extension {
+            None => list_heads(&root),
+            Some(id) if keys::extension_path(&id) => device_heads(&root, &id),
+            _ => Err("扩展标识无效".into()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

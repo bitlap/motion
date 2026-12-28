@@ -78,7 +78,10 @@
 .editor [data-file-mention] { display: inline; color: var(--accent); font: inherit; padding: 1px 3px; border-radius: 4px; text-decoration: none; background: color-mix(in srgb, var(--accent) 9%, transparent); cursor: pointer; overflow-wrap: anywhere; }
 .editor [data-file-mention]:hover { background: var(--accent-soft); }
 .file-mention-tip.block-popover { width: min(320px, calc(100vw - 16px)); padding: 0; pointer-events: none; }
-.file-mention-tip > div { flex-wrap: wrap; }
+.file-mention-tip > div { flex-wrap: wrap; pointer-events: auto; }
+.doc-file-links { display: flex; flex-wrap: wrap; gap: 2px 8px; width: 100%; font-size: 12px; color: var(--accent); }
+.file-mention-tip .doc-file-links button { width: auto; flex: none; white-space: nowrap; }
+.doc-file-links button:hover { text-decoration: underline; }
 .doc-file-path { display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--line); padding-top: 9px; width: 100%; overflow-wrap: anywhere; }
 .doc-file-path svg { flex: none; }
 .suggestion-label small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }

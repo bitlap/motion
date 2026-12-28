@@ -1,6 +1,7 @@
 import { selectionRoots } from '../workspace/navigation/page-tree'
 import { accessiblePages, block, blockAssetIds, newPage, revisePage, type Asset, type Page, type Workspace } from '../data/model'
 import { savePageVersion } from '../data/page-versions'
+import { referencedIds } from './references'
 import { MAX_FILE } from './parts'
 
 export type Entry = { path: string[]; id: string | null; size: number; parts?: string[] | null; type?: string }
@@ -81,12 +82,13 @@ export function favoriteFiles(workspace: Workspace, ids: string[], favorite: boo
 
 export function reference(page: Page, fixed: boolean) {
   return fixed && page.fileKind === 'file'
-    ? { ...block('file', page.title), asset: page.blocks[0].asset }
+    ? { ...block('file', page.title), target: page.id, asset: page.blocks[0].asset }
     : { ...block('page', page.title), target: page.id, ...(page.fileKind === 'file' && { fileDisplay: 'card' as const }) }
 }
 
 export type Source = { page: Page; blockId?: string }
 export function sources(pages: Page[]) {
+  const pinned = new Map<string, Source[]>()
   const links = new Map<string, Source[]>()
   const attachments = new Map<string, Source[]>()
   function add(index: Map<string, Source[]>, id: string, source: Source) {
@@ -99,12 +101,12 @@ export function sources(pages: Page[]) {
     if (page.coverAsset) add(attachments, page.coverAsset, { page })
     for (const item of page.blocks) {
       const source = { page, blockId: item.id }
-      if (item.target) add(links, item.target, source)
-      for (const match of (item.text ?? '').matchAll(/motion-page:([\w-]+)/g)) add(links, match[1], source)
+      if (item.kind === 'file' && item.target) add(pinned, item.target, source)
+      for (const id of referencedIds([item])) add(links,id,source)
       for (const id of blockAssetIds([item], false)) add(attachments, id, source)
     }
   }
-  return { links, attachments }
+  return { links, attachments, pinned }
 }
 
 // 只复制当前文件树与内容引用。历史、回收站、收藏和草稿仍属于原文件。

@@ -26,7 +26,7 @@ function withHistory(pages: Page[]): Page {
 type Selection = { page: Page; source: number; copy: boolean }
 
 /** 按共同基线做文档级合并；没有基线时保守保留不同正文，不把缺页当作删除。 */
-export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { workspace: Workspace; conflicts: number } {
+export function mergeDocuments(branches: Workspace[], baseline?: Workspace, conflict?: (id:string)=>void): { workspace: Workspace; conflicts: number } {
   if (!branches.length) throw new Error('没有可合并的文档版本')
   const indexes = branches.map(workspace => new Map(workspace.pages.map(page => [page.id, page])))
   const base = new Map(baseline?.pages.map(page => [page.id, page]))
@@ -61,7 +61,7 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { w
         const page = index.get(id)
         return page && !purgedPages[id].includes(pageFingerprint(page)) && (!previous || pageFingerprint(page) !== pageFingerprint(previous)) ? [{ page, source }] : []
       })
-      if (changed.length) conflicts++
+      if (changed.length) { conflicts++; conflict?.(id) }
       const versions = new Map<string, typeof changed>()
       for (const candidate of changed) {
         const signature = content(candidate.page)
@@ -88,7 +88,7 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace): { w
     // 并发删除与编辑时保留删除状态，编辑版本作为可见副本留下；两个编辑版本按内容稳定排序。
     const ordered = [...variants.entries()].sort(([a, av], [b, bv]) =>
       Number(!!bv[0].page?.deleted || !bv[0].page) - Number(!!av[0].page?.deleted || !av[0].page) || compare(a, b))
-    if (ordered.length > 1) conflicts++
+    if (ordered.length > 1) { conflicts++; conflict?.(id) }
     const first = ordered[0][1]
     const existing = first.flatMap(candidate => candidate.page ? [candidate.page] : [])
     if (existing.length) selections.set(id, { page: withHistory(existing), source: first.find(candidate => candidate.page)!.source, copy: false })

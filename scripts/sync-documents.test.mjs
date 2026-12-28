@@ -139,7 +139,10 @@ test('完整同步：不同文档改动自动合并，同文档冲突确认后�
   bChanged.pages.find(p => p.id === 'a').blocks[0].text = 'concurrent-b'
   a.edit(aChanged); b.edit(bChanged)
   await sync(a)
-  assert.equal((await sync(b)).conflicts.length, 1)
+  const events = []
+  assert.equal((await sync(b,{observe:event=>events.push(event)})).conflicts.length, 1)
+  assert.deepEqual(clone(events.find(event=>event.kind==='conflict').ids),['a'])
+  assert.ok(!events.some(event=>event.kind==='saved'))
   assert.equal(b.get().pages.length, 3)
   const resolved = await sync(b, { resolveConflicts: true })
   assert.equal(resolved.errors.length, 0)
@@ -587,4 +590,23 @@ test('按需下载只取清单，改回全部下载后无须再编辑文档即�
   b.storage.setItem('motion-files-mode:lazy', 'all')
   assert.equal((await sync(b)).errors.length, 0)
   assert.equal(hash(mock.assets.get(part)), part)
+})
+
+test('暂停后不发布未完成快照，恢复及管理面板异常均不改变旧协议', async () => {
+  const remote=remoteStore(),client=device(workspace(page('doc','old')))
+  const run=opts=>syncSpaces(remote,client.repo,client.storage,'existing',opts)
+  const controller=new AbortController()
+  const events=[]
+  const put=remote.put
+  remote.put=async(path,value)=>{
+    await put(path,value)
+    if(path.includes('/workspaces/')) controller.abort()
+  }
+  await assert.rejects(run({signal:controller.signal,observe:e=>events.push(e)}),/暂停/)
+  assert.equal((await remote.listHeads()).length,0)
+  assert.ok(!events.some(e=>e.kind==='saved'))
+  assert.equal((await run({observe(){throw new Error('view unavailable')}})).uploaded,1)
+  const [path]=await remote.listHeads()
+  assert.equal(JSON.parse(new TextDecoder().decode(remote.data.get(path))).version,1)
+  assert.equal((await run()).uploaded,0)
 })

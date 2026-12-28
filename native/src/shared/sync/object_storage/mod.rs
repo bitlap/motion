@@ -6,7 +6,7 @@ mod transport;
 
 use super::{
     encoding::hex,
-    keys::{asset_hash, blob_hash, head_key, space_id},
+    keys::{asset_hash, blob_hash, extension_head, extension_path, head_key, space_id},
 };
 use config::{prepare_profile, Profiles, StorageConnections, StorageProfile, StorageProvider};
 use percent_encoding::percent_decode_str;
@@ -212,7 +212,7 @@ pub async fn storage_sync_list(
     let profile = state.profile(&target)?;
     let root = sync_key(&profile.config.prefix, "");
     let prefix = match space.as_deref() {
-        Some(id) if space_id(id) => format!("{root}{id}/devices/"),
+        Some(id) if space_id(id) || extension_path(id) => format!("{root}{id}/devices/"),
         Some(_) => return Err("项目空间 ID 无效".into()),
         None => root.clone(),
     };
@@ -276,7 +276,7 @@ pub async fn storage_sync_list(
             .filter_map(|entry| {
                 entry.key.strip_prefix(&prefix)?;
                 let key = entry.key.strip_prefix(&root)?;
-                head_key(key).then(|| key.to_owned())
+                (head_key(key) || extension_head(key)).then(|| key.to_owned())
             })
             .collect()
     } else {
@@ -322,7 +322,7 @@ pub async fn storage_sync_get(
     key: String,
 ) -> Result<IpcResponse, StorageRequestError> {
     let expected = blob_hash(&key);
-    let head = head_key(&key);
+    let head = head_key(&key) || extension_head(&key);
     if expected.is_none() && !head {
         return Err(String::from("同步对象标识无效").into());
     }
@@ -364,7 +364,7 @@ pub async fn storage_sync_put(
         .decode_utf8()
         .map_err(|_| "云同步参数无效")?;
     let bytes = crate::shared::binary_body(request.body())?;
-    let head = head_key(&key);
+    let head = head_key(&key) || extension_head(&key);
     let expected = blob_hash(&key);
     if (expected.is_none() && !head) || bytes.len() > if head { 128 * 1024 } else { LIMIT } {
         return Err("同步对象无效或超过大小限制".into());
@@ -375,7 +375,8 @@ pub async fn storage_sync_put(
     }
     let profile = state.profile(target)?;
     let remote = sync_key(&profile.config.prefix, &key);
-    let mime = if asset_hash(&key).is_some() {
+    let mime = if asset_hash(&key).is_some() || key.starts_with("extensions/v1/clipboard/") && !head
+    {
         "application/octet-stream"
     } else {
         "application/json"

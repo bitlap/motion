@@ -6,6 +6,7 @@ import {
   checkStorageAccess, supportsICloud, providerLabel, revealStorageSecrets, storageError,
   type StorageConfig, type StorageProfile, type StorageProvider,
 } from './objectStorage'
+import { ExtensionControls } from '../extensions/sync/ExtensionControls'
 import { SettingRow } from '../ui/SettingRow'
 import type { CloudSync } from './useCloudSync'
 
@@ -13,9 +14,11 @@ export function CloudSyncStatus({ cloud, open }: { cloud: CloudSync; open: () =>
   const t = useTranslation()
   const status = cloud.busy ? { state: 'busy', label: cloud.transfer
     ? t('同步中') + ' ' + cloud.transfer.completed + '/' + cloud.transfer.total : t('同步中'), Icon: RefreshCw }
+    : cloud.paused ? { state:'idle',label:t('已暂停'),Icon:Cloud }
     : !cloud.config ? { state: 'setup', label: t('配置云同步'), Icon: Cloud }
-    : cloud.error || cloud.result?.errors.length ? { state: 'error', label: t('同步失败'), Icon: CloudAlert }
+    : cloud.error || cloud.extensions?.failed || cloud.result?.errors.length ? { state: 'error', label: t('同步失败'), Icon: CloudAlert }
     : cloud.result?.conflicts.length ? { state: 'error', label: t('同步冲突'), Icon: CloudAlert }
+    : cloud.extensions?.locked ? { state: 'idle', label: t('待解锁'), Icon: Cloud }
     : cloud.pending ? { state: 'idle', label: t('待同步'), Icon: Cloud }
     : { state: 'success', label: t(cloud.config?.provider === 'icloud' ? '已写入 iCloud' : '已同步'), Icon: CircleCheck }
   // 只使用成功完成同步时记录的时间；失败或待同步时保留上次成功时间。
@@ -31,7 +34,7 @@ export function CloudSyncStatus({ cloud, open }: { cloud: CloudSync; open: () =>
   const title = [description, cloud.transfer?.name, syncedAt && cloud.config?.provider === 'icloud' && t('已写入 iCloud 云盘，系统将在后台上传')].filter(Boolean).join('\n')
 
   return <button type="button" className="cloud-sync-status" data-state={status.state} title={title}
-    aria-label={cloud.config ? t('{0}，打开云同步设置', description) : status.label} onClick={open}>
+    aria-label={cloud.config ? t('{0}，打开同步管理', description) : status.label} onClick={open}>
     <status.Icon size={16} aria-hidden="true" /><span className="cloud-sync-copy"><span>{status.label}</span>
       {syncedAt && recentTime && <time dateTime={syncedAt.toISOString()} title={lastSync}>{t('最近同步 {0}', recentTime)}</time>}
     </span>
@@ -208,7 +211,7 @@ function ICloudSettings({ cloud, pending, setPending }: { cloud: CloudSync; pend
   </div>
 }
 
-export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
+export function CloudSyncSettings({ cloud,manage }: { cloud: CloudSync; manage?:()=>void }) {
   const t = useTranslation()
   const [selectedProvider, setSelectedProvider] = useState<StorageProvider>()
   const [pending, setPending] = useState(false)
@@ -221,8 +224,9 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
   const latest = activeProvider === 'icloud' ? t('已写入 iCloud 云盘，系统将在后台上传') : uploaded || downloaded ? t('上传 {0} 个版本，更新 {1} 个空间', uploaded, downloaded) : t('已是最新版本')
   let state = time ? `${latest} · ${time}` : latest
   if (cloud.busy) state = t('正在同步…')
+  else if (cloud.paused) state=t('同步已暂停')
   else if (conflicts.length) state = t('有同步冲突')
-  else if (cloud.error || errors.length) state = t('同步失败')
+  else if (cloud.error || cloud.extensions?.failed || errors.length) state = t('同步失败')
   else if (cloud.pending) state = time ? t('待同步 · 上次同步 {0}', time) : t('待同步')
 
   const targetChange = cloud.targetChange
@@ -263,18 +267,21 @@ export function CloudSyncSettings({ cloud }: { cloud: CloudSync }) {
     </div>
     {provider === 'icloud' ? <ICloudSettings cloud={cloud} pending={pending} setPending={setPending} />
       : <StorageSettingsForm key={provider} cloud={cloud} provider={provider} pending={pending} setPending={setPending} />}
+    {!activeProvider && manage && <SettingRow label={t('同步管理')}><button className="soft-button" onClick={manage} disabled={pending}>{t('查看详情')}</button></SettingRow>}
     {active && <div className="settings-sync-controls">
       <SettingRow label={t('自动同步')} htmlFor="settings-auto-sync">
         <input id="settings-auto-sync" className="settings-switch" type="checkbox" role="switch" disabled={pending}
           checked={cloud.automatic} onChange={event => cloud.setAutomatic(event.target.checked)} />
       </SettingRow>
+      <ExtensionControls cloud={cloud} />
+      {manage && <SettingRow label={t('同步管理')}><button className="soft-button" onClick={manage} disabled={pending}>{t('查看详情')}</button></SettingRow>}
       <SettingRow label={t('手动同步')} description={<span role="status">{state}</span>}>
-        <button type="button" className="soft-button" disabled={pending || cloud.busy} onClick={() => void cloud.run()}>
-          <RefreshCw size={15} />{cloud.busy ? t('正在同步…') : t('立即同步')}
+        <button type="button" className="soft-button" disabled={pending || cloud.busy} onClick={() => cloud.paused?cloud.resume():void cloud.run()}>
+          <RefreshCw size={15} />{cloud.paused?t('继续同步'):cloud.busy ? t('正在同步…') : t('立即同步')}
         </button>
       </SettingRow>
       {conflicts.length > 0 && <SettingRow label={t('同步冲突')} description={<span role="status">{t('本机与云端都有改动，已暂停同步 {0}。', new Intl.ListFormat(getLocale()).format(conflicts))}<br />{t('在原空间内保留冲突文档的两个版本，不创建新空间。')}</span>}>
-        <button type="button" className="primary" disabled={pending || cloud.busy}
+        <button type="button" className="primary" disabled={pending || cloud.busy || cloud.paused}
           onClick={() => void cloud.run('resolve')}>{t('保留两份并继续')}</button>
       </SettingRow>}
       {!!cloud.result?.recovered?.length && <p className="settings-feedback" role="status">{t('已将已删除空间的并发编辑保留到默认空间的「恢复的文档」中。')}</p>}

@@ -6,6 +6,8 @@ import { useTranslation } from '../i18n'
 import { Modal } from '../ui/primitives'
 import { isMacDesktop } from '../../platform/runtime'
 import { CalendarPreferences } from './Calendar'
+import type { CloudSync } from '../sync/useCloudSync'
+import { ExtensionControls } from './sync/ExtensionControls'
 import { ExtensionSwitch } from './ExtensionSwitch'
 import { invoke } from '@tauri-apps/api/core'
 import type { ExtensionId, ExtensionPreferences } from './preferences'
@@ -41,7 +43,8 @@ type PreferencesProps = {
 }
 type ContentProps = { preferences: ExtensionPreferences; change: (value: ExtensionPreferences) => Promise<void>; insert?: InsertClip }
 
-export function ExtensionsPanel({ preferences, change, initial, close, insert }: PreferencesProps & {
+export function ExtensionsPanel({ cloud, openSync, preferences, change, initial, close, insert }: PreferencesProps & {
+  cloud?: CloudSync; openSync?: () => void
   initial?: ExtensionId; close: () => void; insert?: InsertClip
 }) {
   const t = useTranslation()
@@ -94,6 +97,7 @@ export function ExtensionsPanel({ preferences, change, initial, close, insert }:
           <div><h3>{t(current.name)}</h3><p>{t(current.description)}</p></div>
           {current.available && <ExtensionSwitch name={t(current.name)} enabled={!!preferences.enabled[current.id]} disabled={saving || !!preferences.errors[current.id]} change={toggle} />}
         </header>
+        {cloud && current.available && <ExtensionControls cloud={cloud} plugin={current.id} open={openSync} />}
         {failure?.id === current.id && <p role="alert">{failure.message}</p>}
         <div className="extension-content" inert={saving}>
           {preferences.errors[current.id] ? <p role="alert">{t(preferences.errors[current.id]!)}</p>

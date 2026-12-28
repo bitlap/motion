@@ -1,5 +1,32 @@
 //! 空间文件。只接收系统选择器授予的路径和资料库内的内容摘要。
 //! 分块文件与普通附件共用 assets，文件名和层级不参与物理路径构造。
+pub(crate) mod vault;
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub(crate) async fn search_pdf(
+    window: WebviewWindow,
+    id: String,
+    size: u64,
+    parts: Vec<String>,
+) -> Result<String, String> {
+    if window.label() != "main" || size > 16 * 1024 * 1024 {
+        return Err(BAD.into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut data = Vec::new();
+        assemble(
+            &local::library(window.app_handle())?.join("assets"),
+            &id,
+            size,
+            &parts,
+            &mut data,
+        )?;
+        crate::platform::macos::pdf_search::text(data).ok_or_else(|| BAD.into())
+    })
+    .await
+    .map_err(err)?
+}
 use super::{local, SAVE_LOCK};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -9,7 +36,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tauri::{Manager, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 const CHUNK: usize = 8 * 1024 * 1024;
 const MAX: u64 = 1024 * 1024 * 1024;
@@ -70,8 +97,16 @@ fn save_part(root: &Path, bytes: &[u8]) -> Result<String, String> {
     Ok(id)
 }
 
-fn import(root: &Path, source: &Path, names: Vec<String>) -> Result<Entry, String> {
+fn import(
+    root: &Path,
+    source: &Path,
+    names: Vec<String>,
+    expected: Option<u64>,
+) -> Result<Entry, String> {
     let meta = no_link(source)?;
+    if meta.is_file().then_some(meta.len()) != expected {
+        return Err("导入期间文件已变化，请重试".into());
+    }
     if meta.is_dir() {
         return Ok(Entry {
             path: names,
@@ -115,10 +150,53 @@ fn import(root: &Path, source: &Path, names: Vec<String>) -> Result<Entry, Strin
     })
 }
 
+// 先固定本次选择的清单，只读取元数据。确认前不创建附件，确认后不纳入新出现的文件。
+fn import_selected(
+    root: &Path,
+    mut pending: Vec<(PathBuf, Vec<String>)>,
+    confirm: impl FnOnce(usize, u64) -> Result<bool, String>,
+) -> Result<Vec<Entry>, String> {
+    let mut plan = Vec::new();
+    let mut count = 0;
+    let mut bytes = 0;
+    while let Some((p, mut names)) = pending.pop() {
+        if names.len() >= 256 || plan.len() >= 100_000 {
+            return Err("请分批导入文件夹".into());
+        }
+        names.push(
+            p.file_name()
+                .and_then(|s| s.to_str())
+                .ok_or(BAD)?
+                .to_owned(),
+        );
+        let meta = no_link(&p)?;
+        if meta.is_dir() {
+            for item in fs::read_dir(&p).map_err(err)? {
+                pending.push((item.map_err(err)?.path(), names.clone()));
+            }
+        } else if !meta.is_file() {
+            return Err("不支持该文件类型".into());
+        } else if meta.len() > MAX {
+            return Err("单个文件不能超过 1 GB".into());
+        } else {
+            count += 1;
+            bytes += meta.len();
+        }
+        plan.push((p, names, meta.is_file().then_some(meta.len())));
+    }
+    if (count > 500 || bytes > MAX) && !confirm(count, bytes)? {
+        return Ok(Vec::new());
+    }
+    plan.into_iter()
+        .map(|(source, names, expected)| import(root, &source, names, expected))
+        .collect()
+}
+
 #[tauri::command]
 pub(crate) async fn pick_space_files(
     window: WebviewWindow,
     folder: bool,
+    locale: String,
 ) -> Result<Vec<Entry>, String> {
     if window.label() != "main" {
         return Err("window".into());
@@ -140,25 +218,44 @@ pub(crate) async fn pick_space_files(
             }
             pending.push((p, Vec::new()));
         }
-        let mut result = Vec::new();
-        while let Some((p, mut names)) = pending.pop() {
-            if names.len() >= 256 || result.len() >= 100_000 {
-                return Err("请分批导入文件夹".into());
+        let result = import_selected(&root, pending, |count, bytes| {
+            if !folder {
+                return Ok(true);
             }
-            names.push(
-                p.file_name()
-                    .and_then(|s| s.to_str())
-                    .ok_or(BAD)?
-                    .to_owned(),
-            );
-            let entry = import(&root, &p, names.clone())?;
-            if entry.id.is_none() {
-                for item in fs::read_dir(p).map_err(err)? {
-                    pending.push((item.map_err(err)?.path(), names.clone()));
-                }
+            let size = if bytes >= MAX {
+                format!("{:.2} GB", bytes as f64 / MAX as f64)
+            } else if bytes >= 1024 * 1024 {
+                format!("{:.1} MB", bytes as f64 / 1048576.)
+            } else if bytes >= 1024 {
+                format!("{:.1} KB", bytes as f64 / 1024.)
+            } else {
+                format!("{bytes} B")
+            };
+            let (message, yes, no) = if locale == "en" {
+                (
+                    format!("Copy {count} files ({size}) into the Motion library?"),
+                    "Import",
+                    "Cancel",
+                )
+            } else {
+                (
+                    format!("将复制 {count} 个文件（共 {size}）到 Motion 资料库，继续导入吗？"),
+                    "继续导入",
+                    "取消",
+                )
+            };
+            let accepted = app
+                .dialog()
+                .message(message)
+                .title("Motion")
+                .parent(&window)
+                .buttons(MessageDialogButtons::OkCancelCustom(yes.into(), no.into()))
+                .blocking_show();
+            if accepted && local::library(app)?.join("assets") != root {
+                return Err("资料库已变化，请重新选择".into());
             }
-            result.push(entry);
-        }
+            Ok(accepted)
+        })?;
         if local::library(app)?.join("assets") != root {
             return Err("资料库已变化，请重新选择".into());
         }
@@ -450,13 +547,44 @@ pub(crate) async fn save_space_backup(
 mod tests {
     use super::*;
     #[test]
+    fn folder_confirmation_precedes_all_writes() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("assets");
+        let src = d.path().join("folder");
+        let sub = src.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let pick = || vec![(src.clone(), vec![])];
+        let big = File::create(sub.join("big")).unwrap();
+        big.set_len(MAX).unwrap();
+        fs::write(src.join("small"), [1]).unwrap();
+        assert!(import_selected(&root, pick(), |count, bytes| {
+            assert_eq!((count, bytes), (2, MAX + 1));
+            Ok(false)
+        })
+        .unwrap()
+        .is_empty());
+        assert!(!root.exists());
+        big.set_len(0).unwrap();
+        for i in 0..499 {
+            File::create(sub.join(i.to_string())).unwrap();
+        }
+        let entries = import_selected(&root, pick(), |count, bytes| {
+            assert_eq!((count, bytes), (501, 1));
+            assert!(!root.exists());
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(entries.len(), 503);
+    }
+
+    #[test]
     fn chunks_round_trip_and_refuse_damage() {
         let d = tempfile::tempdir().unwrap();
         let src = d.path().join("data");
         let root = d.path().join("assets");
         let data = vec![42; CHUNK + 13];
         fs::write(&src, &data).unwrap();
-        let file = import(&root, &src, vec![]).unwrap();
+        let file = import(&root, &src, vec![], Some(data.len() as u64)).unwrap();
         let id = file.id.unwrap();
         let parts = file.parts.unwrap();
         assert_eq!(parts.len(), 2);
@@ -472,6 +600,6 @@ mod tests {
         assert!(assemble(&root, &id, file.size, &parts, io::sink()).is_err());
         assert!(assemble(&root, &id, file.size, &["../data".into()], io::sink()).is_err());
         File::create(&src).unwrap().set_len(MAX + 1).unwrap();
-        assert!(import(&root, &src, vec![]).is_err());
+        assert!(import(&root, &src, vec![], Some(MAX + 1)).is_err());
     }
 }

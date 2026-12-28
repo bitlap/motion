@@ -1,0 +1,13 @@
+.extension-sync { min-width: 0; font-size: 13px; }
+.extension-sync-line { display: flex; align-items: center; gap: 10px; min-height: 42px; }
+.extension-sync-line > :first-child { flex: 1; }
+.settings-sync-controls .extension-sync { border-block: 1px solid var(--line); padding: 6px 0; }
+.settings-sync-controls .extension-sync-item { padding-left: 16px; }
+.extension-sync-item { padding: 4px 0; }
+.extension-sync small { display: block; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.extension-sync small[role=alert] { color: var(--text-red); }
+.management .extension-sync-item { border-top: 1px solid var(--line); padding: 10px 0; }
+.extension-pass { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+.extension-pass small { width: 100%; }
+.extension-pass input { flex: 1 1 110px; min-width: 0; border-radius: 6px; border: 1px solid var(--line); background: var(--canvas); color: inherit; padding: 7px 9px; }
+.extension-sync-line .soft-button, .extension-pass .soft-button { font-size: 12px; padding: 5px 10px; }

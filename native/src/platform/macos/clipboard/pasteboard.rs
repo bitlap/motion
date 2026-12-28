@@ -82,7 +82,7 @@ fn png(data: &NSData) -> Option<Vec<u8>> {
     (bytes.len() <= 24 * 1024 * 1024).then(|| bytes.to_vec())
 }
 
-fn thumbnail(bytes: &[u8], width: u32) -> Option<String> {
+pub(super) fn thumbnail(bytes: &[u8], width: u32) -> Option<String> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(128 * 1024 * 1024);

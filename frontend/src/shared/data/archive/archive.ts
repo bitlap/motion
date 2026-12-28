@@ -1,4 +1,5 @@
-import { collectFile, physicalIds, validateFiles, verifyFile } from '../../files/parts'
+import { copyPages } from '../../files/references'
+import { physicalIds, validateFiles, verifyFile } from '../../files/parts'
 import { remarkMath } from '../../editor/text/remark-math'
 import { codeInfo, readCodeMeta } from '../../editor/code/code-meta'
 import { editableBlocks } from '../../editor/text/markdown-input'
@@ -11,7 +12,7 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import { block, blockAssetIds, codeBlockHeight, expandLegacyToggles, isImageCrop, isListKind, isTextColor, listStart, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from '../model'
+import { block, codeBlockHeight, expandLegacyToggles, isImageCrop, isListKind, isTextColor, listStart, newPage, titleOf, type Asset, type Block, type Field, type Page, type Row, type Workspace } from '../model'
 import { boardFence, emptyBoard, isBoard, parseBoard } from '../board'
 import { blobBuffer, hashAsset, readAsset, safeAssetId } from '../storage'
 import { blockMarkdownSource, createSheetBlock, maxImportedSheetCells, sheetValues } from '../../sheet/sheet'
@@ -210,7 +211,8 @@ export async function importArchive(file: File, source: ImportSource = 'standard
   else if (/\.(md|csv)$/i.test(file.name)) files.set(normalized(file.name), input)
   else throw new Error('请选择 XLSX、CSV、Markdown 或 ZIP 文件')
 
-  const packed = files.get('motion.json')
+  const bundle = files.get('motion-document.json')
+  const packed = bundle ?? files.get('motion.json')
   if (packed) {
     const snapshot = readSnapshot(strFromU8(packed))
     const attachments = await Promise.all([...physicalIds(snapshot)].map(async id => {
@@ -221,6 +223,10 @@ export async function importArchive(file: File, source: ImportSource = 'standard
     for (const [id, bytes] of attachments) assetFiles.set(id, bytes)
     for (const [id, asset] of Object.entries(snapshot.assets)) {
       if (asset.parts) await verifyFile(id, asset, async part => assetFiles.get(part)!)
+    }
+    if (bundle) {
+      const pages = copyPages(snapshot.pages)
+      return { pages, assets:snapshot.assets, documents:pages.length, warnings:[], source, assetFiles, localLinks:0, externalLinks:0, links:[] }
     }
     return { pages: snapshot.pages, assets: snapshot.assets, documents: snapshot.pages.length, warnings: [], snapshot,
       source, assetFiles, localLinks: 0, externalLinks: 0, links: [] }
@@ -538,7 +544,9 @@ type MarkdownWorkspace = Pick<Workspace, 'pages' | 'assets'>
 function portableBlock(item: Block, workspace: MarkdownWorkspace, links: MarkdownLinks, listNumber?: number, includeDatabase = true) {
   const rewrite = (value: string) => value.replace(/motion-page:([\w-]+)/g, (_, id: string) => links.page(id))
     .replace(/motion-asset:([\da-f]{64})/g, (_, id: string) => links.asset(id))
-  const text = rewrite(blockMarkdownSource(item))
+  const text = blockMarkdownSource(item).replace(/(\x60+)[\s\S]*?\1|motion-(?:page|asset):[\w-]+/g,
+    (token, ticks) => ticks ? token : rewrite(token))
+  const label = (value:string) => value.replace(/[\\[\]]/g,'\\$&')
   switch (item.kind) {
     case 'h1': return `# ${text}`
     case 'h2': return `## ${text}`
@@ -568,7 +576,7 @@ function portableBlock(item: Block, workspace: MarkdownWorkspace, links: Markdow
       const label = [titleOf(page), excerpt].filter(Boolean).join(' · ').replace(/[\\[\]]/g, '\\$&')
       return item.target ? '[' + label + '](' + links.page(item.target) + '#' + item.targetBlock + ')' : label
     }
-    case 'page': return item.target ? `[${titleOf(workspace.pages.find(page => page.id === item.target))}](${links.page(item.target)})` : ''
+    case 'page': return item.target ? `[${label(titleOf(workspace.pages.find(page => page.id === item.target)))}](${links.page(item.target)})` : ''
     case 'database': {
       const source = workspace.pages.find(page => page.id === item.target && !page.deleted && page.database)
       if (!source) return ''
@@ -581,7 +589,7 @@ function portableBlock(item: Block, workspace: MarkdownWorkspace, links: Markdow
       const caption = item.imageCaption?.replace(/[\\\x60*_[\]()<>{}#!+|~.-]/g, '\\$&')
       return `![${label}](${links.asset(item.asset)})${caption ? '\n\n' + caption : ''}`
     }
-    case 'file': return item.asset ? `[${text || workspace.assets[item.asset]?.name || '附件'}](${links.asset(item.asset)})` : ''
+    case 'file': return item.asset ? `[${label(text || workspace.assets[item.asset]?.name || '附件')}](${links.asset(item.asset)})` : ''
     default: return text
   }
 }
@@ -611,7 +619,7 @@ export function exportPageCsv(page: Page, workspace: Workspace) {
   return { filename: `${pageExportName(page)}.csv`, blob: new Blob(['\uFEFF', contents], { type: 'text/csv;charset=utf-8' }) }
 }
 
-async function zipFiles(files: Record<string, Uint8Array>) {
+export async function zipFiles(files: Record<string, Uint8Array>) {
   const entries: Zippable = Object.create(null)
   for (const [path, bytes] of Object.entries(files)) {
     entries[path] = /^(assets|attachments)\//.test(path) ? [bytes, { level: 0 }] : bytes
@@ -653,24 +661,7 @@ export function pageExportName(page: Page) {
 }
 
 export async function exportPageMarkdown(page: Page, workspace: Workspace) {
-  const files: Record<string, Uint8Array> = {}
-  const paths = new Map<string, string>()
-  for (const id of blockAssetIds(page.blocks, false)) {
-    const asset = workspace.assets[id]
-    if (!asset) continue
-    const extension = asset.name.match(/\.([a-z0-9]{1,10})$/i)?.[1]
-    const known = Object.keys(types).find(entry => types[entry] === asset.type)
-    const portableExtension = extension && (!known || types[extension.toLowerCase()] === asset.type) ? extension : known
-    const suffix = portableExtension ? `.${portableExtension}` : ''
-    const path = `assets/${id}${suffix}`
-    files[path] = asset.parts ? await collectFile(id, asset, limit, readAsset) : await readAsset(id)
-    paths.set(id, path)
-  }
-  const filename = pageExportName(page)
-  const markdown = pageMarkdown(page, workspace, { ...motionLinks, asset: id => paths.get(id) ?? motionLinks.asset(id) })
-  if (!paths.size) return { filename: `${filename}.md`, blob: new Blob([markdown], { type: 'text/markdown;charset=utf-8' }) }
-  files[`${filename}.md`] = strToU8(markdown)
-  return { filename: `${filename}.zip`, blob: new Blob([blobBuffer(await zipFiles(files))], { type: 'application/zip' }) }
+  return (await import('./portable')).portableExport(page,workspace)
 }
 
 export async function exportArchive(workspace: Workspace): Promise<Blob> {

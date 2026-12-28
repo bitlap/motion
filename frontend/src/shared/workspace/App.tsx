@@ -3,6 +3,8 @@ import { pendingFile } from '../sync/file-transfer'
 import { lazy, Suspense } from 'react'
 import type { FileCommands } from '../files/FileBrowser'
 import { forgetFiles, recordFiles } from '../files/operations'
+import { useLinkedFiles } from '../files/useLinkedFiles'
+import { freezeReferences } from '../files/references'
 import { flushDrafts, queueDraft } from '../files/drafts'
 import { FILES_ID } from '../files/parts'
 import { storeFile } from '../files/storage'
@@ -21,6 +23,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, TableProperties, X } from 'lucide-react'
 import { exportArchive, exportPageCsv, exportPageMarkdown, type ImportResult } from '../data/archive/archive'
 import { keepPreviousPageVersion, savePageVersion } from '../data/page-versions'
+import { SyncManager } from '../sync/SyncManager'
+import './tools/management.css'
 import { CloudSyncStatus } from '../sync/CloudSyncPanels'
 import { CellEditor, DatabaseView } from '../database/Database'
 import { DatabaseBlock } from '../database/DatabaseBlock'
@@ -33,12 +37,13 @@ import { createSheetBlock } from '../sheet/sheet'
 import { remapBlockPageLinks } from '../data/page-links'
 import { documentLayout, revealSection, toggleHeading } from '../editor/sections/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { blockAssetIds, accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './pages/PageMovePanel'
 import { restoreTrashedPage } from './pages/restore-pages'
-import { placeFiles, placePage, purgeTrashedPages, selectionRoots, trashSelectedPages, type Placement } from './navigation/page-tree'
+import { subtreeIds, placeFiles, placePage, purgeTrashedPages, selectionRoots, trashSelectedPages, type Placement } from './navigation/page-tree'
 import { applyTheme, loadPreferences, savePreferences, systemTheme, type Preferences } from '../ui/preferences'
 import { DeleteSpacePanel, SpaceEditor, SpaceSwitcher } from './spaces/ProjectSpaces'
+import { Backups } from './tools/Backups'
 import { SettingsPanel, type SettingsSection } from './tools/Settings'
 import { Sidebar } from './navigation/Sidebar'
 import { ArchivePanel } from './tools/ArchivePanel'
@@ -59,10 +64,13 @@ import { ExtensionsPanel } from '../extensions/Extensions'
 import { defaults, loadExtensionPreferences, type ExtensionPreferences, type ExtensionId } from '../extensions/preferences'
 import './navigation/data-workspace.css'
 
+const ExportPanel = lazy(() => import('./tools/ExportPanel').then(m => ({ default:m.ExportPanel })))
 type Overlay = { kind: 'trash' | 'archive' }
+  | { kind:'export'; format: import('../data/archive/portable').Format }
   | { kind: 'extensions'; selected?: ExtensionId }
   | { kind: 'search'; scope: SearchScope }
-  | { kind: 'settings'; section: SettingsSection }
+  | { kind: 'sync-manager'; extension?: boolean }
+  | { kind: 'settings'; section: SettingsSection; child?: 'backups' | 'archive' | 'sync-manager' }
   | { kind: 'space-editor'; space?: ProjectSpace }
   | { kind: 'delete-space'; space: ProjectSpace }
   | { kind: 'new'; parentId: string | null } | { kind: 'page-icon' | 'history'; pageId: string }
@@ -74,7 +82,7 @@ const noBlocks: Block[] = []
 
 const FileBrowser = lazy(() => import('../files/FileBrowser'))
 
-function DocumentCover({ page, workspace, save }: { page: Page; workspace: Workspace; save: (file: File) => Promise<void> }) {
+function DocumentCover({ page, workspace, save }: { page: Page; workspace: Workspace; save?: (file: File) => Promise<void> }) {
   const url = useAssetUrl(page.coverAsset, page.coverAsset && workspace.assets[page.coverAsset]?.type)
   if (url) return <div className="cover-art"><img className="cover-photo" src={url} alt="" /></div>
   if (!page.coverAsset && page.coverUrl && /^https:\/\/app\.notion\.com\/images\/page-cover\/[\w.-]+$/i.test(page.coverUrl)) {
@@ -131,14 +139,16 @@ function CreatePanel({ parent, close, create }: { parent?: Page; close: () => vo
 
 type OpenProject = { catalog: SpaceCatalog; session: ProjectSession; entry?: TabAction }
 
-function WorkspaceView({ catalog, session, entry, switching, selectSpace, createSpace, deleteSpace, editSpace, cloud,
+function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selectSpace, createSpace, deleteSpace, editSpace, cloud,
   settingsRequested, onSettingsOpened,
-  loadSpace, moveToSpace, followPage, display, persistDisplay, storage, moveStorage, checkForUpdates }: OpenProject & {
+  loadSpace, getSession, moveToSpace, followPage, display, persistDisplay, storage, moveStorage, checkForUpdates }: OpenProject & {
+  restoreSpace:(name:string,workspace:Workspace)=>Promise<void>
   switching: boolean; selectSpace: (id: string) => Promise<void>; createSpace: (details: SpaceDetails) => Promise<void>
   deleteSpace: (id: string, name: string) => Promise<void>
   settingsRequested: boolean; onSettingsOpened: () => void
   editSpace: (id: string, details: SpaceDetails) => Promise<void>
   cloud: CloudSync
+  getSession: (id: string) => Promise<ProjectSession>
   loadSpace: (id: string) => Promise<Workspace>
   moveToSpace: (ids: string[], parentId: string | null, targetSpaceId: string) => Promise<void>
   followPage: (id: string, newTab: boolean, foreground: boolean, targetSpace?: string, jump?: SearchJump) => Promise<string | undefined>
@@ -203,12 +213,15 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
         void configureClipboard({ ...clipboard, shortcut: '' }, !!enabled.clipboard).catch(showError)
       })
     })
+    const refreshPreferences = () => void loadExtensionPreferences().then(next => { if (active) setExtensions(next) })
+    window.addEventListener('motion-extension-settings', refreshPreferences)
     const failure = getCurrentWindow().listen('clipboard-error', showError)
     const unlisten = getCurrentWindow().listen<string>('motion-open-extensions', event =>
       setOverlay({ kind: 'extensions', selected: event.payload === 'clipboard' ? 'clipboard' : 'calendar' }))
     void unlisten.catch(console.error)
     return () => {
       active = false
+      window.removeEventListener('motion-extension-settings', refreshPreferences)
       void unlisten.then(release => release(), () => undefined)
       void failure.then(release => release(), () => undefined)
     }
@@ -236,6 +249,10 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
 
   const inform = (message: string, error = false) => setNotice({ id: key(), message, error })
   const close = () => setOverlay(undefined)
+  // 设置保持挂载，保留未提交的输入、滚动位置和原生 dialog 的焦点恢复。
+  const settingsChild = overlay?.kind === 'settings' ? overlay.child : undefined
+  const closeChild = () => setOverlay(previous => previous?.kind === 'settings'
+    ? { kind: 'settings', section: previous.section } : undefined)
   async function changeDisplay(next: Preferences) {
     try {
       await persistDisplay(next)
@@ -361,6 +378,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
 
   const available = useMemo(() => accessiblePages(workspace.pages), [workspace.pages])
   const pageById = new Map(available.map(item => [item.id, item]))
+  const iconPage = overlay?.kind === 'page-icon' ? pageById.get(overlay.pageId) : undefined
   pageById.set(FILES_ID, { id: FILES_ID, title: t('文件'), icon: 'folder-open', blocks: [], parentId: null, updatedAt: '', favorite: false })
   const home = pageById.get(workspace.homeId) ?? available[0]
   const page = active === null ? home : pageById.get(active)
@@ -379,6 +397,9 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   const currentEdit = page && session.editHistory.get(page.id)?.current
   const blocks = useMemo(() => page?.blocks && page.blocks === currentEdit ? page.blocks :
     editableBlocks(page?.blocks ?? noBlocks), [page?.blocks, currentEdit])
+  const [requestedFiles, requestFiles] = useState(false)
+  const linked = useLinkedFiles(spaceId, catalog.spaces, loadSpace, workspace, available,
+    requestedFiles || browsing || overlay?.kind === 'export' || blocks.some(b => b.target || b.text.includes('motion-page:')), cloud.lastSync)
   const sections = useMemo(() => documentLayout(blocks), [blocks])
   const headings = useMemo(() => sections.rows.flatMap(row => row.columns.flat()).filter(item => headingLevel(item.kind)), [sections])
   const pageFoldKey = `${selectedTab.id}:${page?.id ?? ''}`
@@ -460,6 +481,33 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
   function setPageAppearance(id: string, appearance: PageAppearance) {
     void commit(latest => ({ ...latest, pages: latest.pages.map(item => item.id === id ? { ...item, ...appearance } : item) }))
       .catch(() => inform(t('无法保存页面显示设置，请重试'), true))
+  }
+
+  async function pinAndTrash(ids: string[]) {
+    await cloud.changeLocalSpaces(async () => {
+      const snapshot = session.snapshot().workspace
+      const selected = subtreeIds(snapshot.pages, ids)
+      const files = new Map(accessiblePages(snapshot.pages).filter(p => selected.has(p.id) && p.fileKind === 'file').map(p => [p.id, p]))
+      // 先持久化每个来源的固定版本，任一空间失败就不执行删除。
+      for (const space of catalog.spaces) {
+        const origin = await getSession(space.id)
+        await origin.commit(w => {
+          const next = freezeReferences(w, files)
+          const assets = { ...w.assets }
+          let changed = false
+          next.pages.forEach((p,i) => {
+            if (p === w.pages[i]) return
+            changed = true
+            origin.editHistory.delete(p.id)
+            for (const id of blockAssetIds(p.blocks)) if (!assets[id] && snapshot.assets[id]) assets[id] = snapshot.assets[id]
+          })
+          return changed ? { ...next, assets } : w
+        })
+      }
+      const current = session.snapshot().workspace
+      if (current.pages.some(p => files.has(p.id) && files.get(p.id) !== p)) throw new Error(t('文件已变化，请重新打开'))
+      await trashPages(ids)
+    })
   }
 
   async function trashPages(ids: string[]) {
@@ -679,7 +727,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
     'next-tab': multipleTabs ? () => cycleTab(1) : undefined,
     archive: () => setOverlay({ kind: 'archive' }),
     'export-pdf': currentPage && (() => setPrint({ id: key(), page: currentPage, workspace })),
-    'export-markdown': currentPage && (() => void downloadPage(currentPage.id)),
+    'export-markdown': currentPage && (() => setOverlay({kind:'export',format:'md'})),
     'export-csv': currentPage && (currentPage.sheet || currentPage.database) ? () => void downloadPage(currentPage.id, 'csv') : undefined,
     history: currentPage && (() => setOverlay({ kind: 'history', pageId: currentPage.id })),
     find: page && (() => searchWorkspace('page')),
@@ -738,7 +786,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           }}><span /><span>{fileDirty ? t('未保存') : saveStatus === 'saved' ? t('已保存') : saveStatus === 'pending' ? t('保存中') : t('保存失败，点击重试')}</span></button>
           {isNative && <CloudSyncStatus cloud={cloud} open={() => {
             setPageMenu(false)
-            setOverlay({ kind: 'settings', section: 'sync' })
+            setOverlay(cloud.config ? {kind:'sync-manager'} : { kind: 'settings', section: 'sync' })
           }} />}
           {page && page.id !== FILES_ID && <button className={`icon-button favorite-toggle ${page.favorite ? 'marked' : ''} ${favoritePulse === page.id ? 'favorite-pulse' : ''}`}
             title={page.favorite ? t('取消收藏') : t('收藏页面')} aria-pressed={page.favorite}
@@ -751,7 +799,8 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
             find={() => setOverlay({ kind: 'search', scope: 'page' })}
             setAppearance={value => setPageAppearance(page.id, value)}
             history={() => setOverlay({ kind: 'history', pageId: page.id })}
-            exportMarkdown={() => void downloadPage(page.id)}
+            exportMarkdown={() => setOverlay({kind:'export',format:'md'})}
+            exportHtml={() => setOverlay({kind:'export',format:'html'})} exportPackage={() => setOverlay({kind:'export',format:'package'})}
             exportCsv={page.sheet || page.database ? () => void downloadPage(page.id, 'csv') : undefined}
             exportPdf={() => setPrint({ id: key(), page, workspace })}
             toggleCover={() => { void patchPage(page.id, value => ({ ...value, cover: !value.cover })).catch(() => inform(t('无法保存封面，请重试'), true)) }}
@@ -771,7 +820,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           scrollPositions.current.set(selectedTab.id, positions)
         }}>
         {page && browsing ? <Suspense fallback={null}>
-          <FileBrowser ref={fileCommands} onDirty={setFileDirty} key={page.id} active={page} workspace={workspace} pages={available} cloud={cloud} navigate={navigate} commit={commit}
+          <FileBrowser linked={linked} pinAndTrash={pinAndTrash} ref={fileCommands} onDirty={setFileDirty} key={page.id} active={page} workspace={workspace} pages={available} cloud={cloud} navigate={navigate} commit={commit}
             inform={inform} move={ids => setOverlay({ kind: 'move', ids })}
             history={id => setOverlay({ kind: 'history', pageId: id })} trash={trashPages} />
         </Suspense> : page ? <div className={`work-area ${dataPage ? 'data-workspace' : page.fullWidth ? 'wide-doc' : ''}`}>
@@ -798,9 +847,16 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
             </div>}
             {page.database ? <DatabaseView standalone database={page.database} pages={available} {...databaseActions(page.id)} />
               : <Editor pageId={page.id} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
-                pages={available} assets={workspace.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
+                requestFiles={catalog.spaces.length>1 ? ()=>requestFiles(true) : undefined} pages={linked.pages} spaceNames={linked.names} spaceName={space.name} assets={linked.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
                 session.editHistory.set(page.id, blockHistory)
-                void patchPage(page.id, value => ({ ...value, blocks }))
+                void commit(latest => {
+                  let assets = latest.assets
+                  if (linked.peers?.length) for (const id of blockAssetIds(blocks)) {
+                    if (!assets[id] && linked.assets[id]) assets = { ...assets, [id]: linked.assets[id] }
+                  }
+                  return { ...latest, assets, pages: latest.pages.map(p => p.id === page.id
+                    ? revisePage(p, keepPreviousPageVersion(p, { ...p, blocks })) : p) }
+                })
               }}
                 openPage={navigate} addAttachment={addAttachment}
                 renderDatabase={(item, patch) => {
@@ -859,9 +915,22 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
       save={details => overlay.space ? editSpace(overlay.space.id, details) : createSpace(details)} />}
     {overlay?.kind === 'delete-space' && <DeleteSpacePanel space={overlay.space} close={close} busy={switching}
       remove={() => deleteSpace(overlay.space.id, overlay.space.name)} />}
-    {overlay?.kind === 'page-icon' && <IconPicker title={t('更改页面图标')} close={close} selected={pageById.get(overlay.pageId)?.icon}
-      choose={icon => patchPage(overlay.pageId, value => ({ ...value, icon }))} />}
-    {overlay?.kind === 'archive' && <ArchivePanel close={close} apply={applyImport} exportBackup={makeBackup}
+    {iconPage && <IconPicker title={iconPage.sheet || iconPage.database ? t('更改页面图标') : t('图标与封面')}
+      close={close} selected={iconPage.icon}
+      cover={iconPage.sheet || iconPage.database ? undefined : {
+        preview: iconPage.cover && <DocumentCover page={iconPage} workspace={workspace} />,
+        toggle: () => patchPage(iconPage.id, value => ({ ...value, cover: !value.cover })),
+        upload: async file => {
+          const coverAsset = await addAttachment(file)
+          await patchPage(iconPage.id, value => ({ ...value, cover: true, coverAsset, coverUrl: undefined }))
+        },
+      }}
+      choose={icon => patchPage(iconPage.id, value => ({ ...value, icon }))} />}
+    {overlay?.kind === 'export' && page && <Suspense fallback={null}>
+      <ExportPanel page={page} format={overlay.format} waiting={catalog.spaces.length > 1 && !linked.peers} close={close}
+        workspace={{ ...workspace, pages:linked.pages, assets:linked.assets }} done={() => { close(); inform(t('页面已导出')) }} />
+    </Suspense>}
+    {(overlay?.kind === 'archive' || settingsChild === 'archive') && <ArchivePanel close={closeChild} apply={applyImport} exportBackup={makeBackup}
       workspace={workspace} repair={async (expected, preview, files) => {
         for (const id of Object.keys(preview.workspace.assets)) {
           if (expected.assets[id]) continue
@@ -914,7 +983,7 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
           inform(t('已移动到「{0}」', catalog.spaces.find(candidate => candidate.id === target)?.name ?? '目标空间'))
         }} />
     })()}
-    {overlay?.kind === 'extensions' && extensions && <ExtensionsPanel initial={overlay.selected} preferences={extensions} change={setExtensions} close={close}
+    {overlay?.kind === 'extensions' && extensions && <ExtensionsPanel cloud={cloud} openSync={() => setOverlay({kind:'sync-manager', extension:true})} initial={overlay.selected} preferences={extensions} change={setExtensions} close={close}
       insert={page && !dataPage ? async (item, bytes) => {
         const image = item.kind === 'image'
         const code = item.kind === 'code'
@@ -930,9 +999,26 @@ function WorkspaceView({ catalog, session, entry, switching, selectSpace, create
         close()
         requestAnimationFrame(() => document.getElementById('block-' + entry.id)?.scrollIntoView({ block: 'center' }))
       } : undefined} />}
-    {overlay?.kind === 'settings' && <SettingsPanel section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
+    {isDesktop && storage && <Backups key={storage.dataDirectory} visible={settingsChild === 'backups'} close={closeChild}
+      dataDirectory={storage.dataDirectory} cloud={cloud} catalog={catalog} getSession={getSession} restoreSpace={restoreSpace}
+      replace={async (snapshot, previous) => {
+        const reservation = session.reserve()
+        try {
+          await session.flush()
+          if (previous !== session.snapshot().workspace) throw new Error(t('本机页面在同步期间发生了变化，请重试'))
+          await saveWorkspace(spaceId,snapshot,previous)
+          reservation.install(snapshot)
+          session.editHistory.clear()
+          session.searchJumps.clear()
+        } finally { reservation.release() }
+        resetEditor()
+        navigate(snapshot.homeId)
+      }} />}
+    {(overlay?.kind === 'sync-manager' || settingsChild === 'sync-manager') && <SyncManager extension={overlay?.kind === 'sync-manager' && overlay.extension} cloud={cloud} space={space} workspace={workspace} active={page?.id}
+      close={closeChild} configure={()=>setOverlay({ kind:'settings',section:'sync' })} open={id=>{close();navigate(id)}} />}
+    {overlay?.kind === 'settings' && <SettingsPanel manageSync={() => setOverlay({ ...overlay, child: 'sync-manager' })} showBackups={isDesktop && storage ? () => setOverlay({ ...overlay, child: 'backups' }) : undefined} section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
       display={display} changeDisplay={changeDisplay} close={close}
-      cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={() => { close(); checkForUpdates() }} showArchive={() => setOverlay({ kind: 'archive' })} />}
+      cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={checkForUpdates} showArchive={() => setOverlay({ ...overlay, child: 'archive' })} />}
     {notice && <div key={notice.id} className={`toast ${notice.error ? 'toast-error' : ''}`} role="status">
       {!notice.error && <CircleCheck size={17} />}<span>{t(notice.message)}</span><button className="icon-button" title={t('关闭通知')} onClick={() => setNotice(undefined)}><X size={15} /></button>
     </div>}
@@ -1081,7 +1167,7 @@ function App() {
     return () => { live = false }
   }, [desktopReady, getSession])
 
-  const activate = useCallback(async (space: ProjectSpace, create = false, entry?: TabAction) => {
+  const activate = useCallback(async (space: ProjectSpace, create = false, entry?: TabAction, initial?: Workspace) => {
     if (!opened || changing.current || space.id === opened.catalog.activeId) return false
     changing.current = true
     setSwitching(true)
@@ -1089,7 +1175,7 @@ function App() {
       await opened.session.flush()
       let session = sessions.current.get(space.id)
       if (create) {
-        const workspace = createEmptyWorkspace()
+        const workspace = initial ?? createEmptyWorkspace()
         await saveWorkspace(space.id, workspace)
         session = projectSession(space.id, workspace, markLocalChange)
       }
@@ -1139,8 +1225,11 @@ function App() {
   </div>
 
   return <><WorkspaceView key={opened.catalog.activeId} {...opened} switching={switching} cloud={cloud} checkForUpdates={softwareUpdate.check}
+    restoreSpace={async (name,initial) => {
+      if (!await activate({ id:key(),name },true,undefined,initial)) throw new Error('无法恢复')
+    }}
     settingsRequested={settingsRequested} onSettingsOpened={onSettingsOpened}
-    loadSpace={loadSpace} display={display} storage={storage}
+    getSession={getSession} loadSpace={loadSpace} display={display} storage={storage}
     persistDisplay={async value => {
       if (isNative) {
         await saveNativeTheme(value.theme)

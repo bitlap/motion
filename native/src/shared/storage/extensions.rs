@@ -187,6 +187,45 @@ pub(crate) async fn save_calendar_settings(
     )
 }
 
+// 锁内校验同步开始时的快照，避免等待网络时覆盖用户刚刚修改的偏好。
+#[tauri::command]
+pub(crate) fn merge_extension_settings(
+    window: WebviewWindow,
+    plugin: String,
+    expected: Option<Value>,
+    patch: Value,
+) -> Result<(), String> {
+    if window.label() != "main" || !matches!(plugin.as_str(), "calendar" | "clipboard") {
+        return Err("window".into());
+    }
+    let _lock = LOCK.lock().map_err(|_| "directory")?;
+    let path = directory(window.app_handle(), &plugin)?.join("settings.json");
+    let current = read_settings(&path)?;
+    if current != expected {
+        return Err("changed".into());
+    }
+    let mut next = current.unwrap_or_else(|| {
+        if plugin == "calendar" {
+            serde_json::json!({"enabled":false})
+        } else {
+            serde_json::json!({"enabled":false,"days":365,"protect":true,"shortcut":""})
+        }
+    });
+    if plugin == "clipboard" {
+        if !patch["boards"].is_array() {
+            return Err("boards".into());
+        }
+        next["boards"] = patch["boards"].clone();
+    } else {
+        for (key, value) in patch.as_object().ok_or("calendar")? {
+            if key != "enabled" {
+                next[key] = value.clone();
+            }
+        }
+    }
+    write(&path, &next)
+}
+
 pub(crate) fn save_clipboard_settings(app: &AppHandle, settings: Value) -> Result<(), String> {
     let _lock = LOCK.lock().map_err(|_| "directory")?;
     write(

@@ -134,6 +134,7 @@ span.clip-icon { background: var(--kind); color: white; display: grid; place-ite
   .clip-record { height: 48px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .clip-tray { animation: calendar-open 160ms var(--ease-out); }
+  .clip-tray .clip-track { animation: clip-enter 140ms var(--ease-out); }
+  @keyframes clip-enter { from { transform: translateY(5px); } }
   .clip-record, .clip-card { transition: background-color 120ms, box-shadow 120ms; }
 }

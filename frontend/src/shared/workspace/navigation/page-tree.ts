@@ -93,7 +93,7 @@ function attachmentIds(pages: Page[]) {
   return ids
 }
 
-function subtreeIds(pages: Page[], roots: string[], protectedId?: string) {
+export function subtreeIds(pages: Page[], roots: string[], protectedId?: string) {
   const children = new Map<string, string[]>()
   for (const page of pages) {
     if (!page.parentId || page.id === protectedId) continue

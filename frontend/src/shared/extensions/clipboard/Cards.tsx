@@ -7,9 +7,27 @@ import { useTranslation } from '../../i18n'
 import { boardName, copyClip, kinds, readClipboardConfig, type ClipboardConfig, openCards, useHistory, type Clip } from './history'
 import { Preview, Source } from './Preview'
 
-export function ClipboardCards() {
+export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) {
   const t = useTranslation()
   const { filter, change, result, select, current, edit, error, loading } = useHistory(true)
+  const ready = !!result || !!error
+  const revealed = useRef(false)
+  useEffect(() => {
+    if (!onFirstPaint || revealed.current) return
+    let frame = 0
+    const show = () => {
+      if (revealed.current) return
+      revealed.current = true
+      onFirstPaint()
+    }
+    // 等首批卡片或错误提示完成合成。慢查询和后台 WebKit 暂停帧回调时先展示主题加载页。
+    if (ready) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(show) })
+    const timer = setTimeout(show, ready ? 180 : 240)
+    return () => {
+      clearTimeout(timer)
+      cancelAnimationFrame(frame)
+    }
+  }, [ready, onFirstPaint])
   const [config, setConfig] = useState(() => readClipboardConfig())
   useEffect(() => {
     void invoke<ClipboardConfig | null>('extension_settings', { plugin: 'clipboard' })

@@ -1,0 +1,32 @@
+.management { display: grid; min-width: 0; gap: 12px; padding: 0; margin: 0; border: 0; font-size: 13px; }
+.management small, .search-preview small { color: var(--muted); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.management small.form-error { color: var(--danger, #d85353); }
+.management select, .management > input { min-width: 0; max-width: 250px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 7px; padding: 6px 9px; }
+.management > input { max-width: none; width: 100%; }
+.management progress { display:block; width:100%; accent-color:var(--accent); }
+.manage-actions, .manage-tabs, .manage-list > :is(button, div) { display:flex; align-items:center; gap:8px; }
+.manage-actions { flex-wrap:wrap; }
+.manage-actions > :is(strong,small), .manage-list > button span, .manage-list > div span { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.manage-actions > small[role], .manage-actions[role="alert"] small { white-space:normal; min-width:50%; }
+.manage-tabs { overflow:auto; gap:3px; padding:4px 0; }
+.manage-tabs button { padding:5px 10px; color:var(--muted); font-size:12px; border-radius:7px; white-space:nowrap; }
+.manage-tabs button:hover,.manage-list button:not(:disabled):hover { background:var(--hover, var(--accent-soft)); color:var(--ink); }
+.manage-tabs button[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); }
+.manage-list { max-height:36dvh; overflow:auto; overscroll-behavior:contain; }
+.manage-list > :is(button, div,details) { text-align:left; padding:9px 8px; width:100%; border-radius:7px; }
+.manage-list summary { cursor:pointer; }
+.manage-list article { display:grid; padding:10px; border-top:1px solid var(--line); margin-top:8px; overflow-wrap:anywhere; }
+.manage-list article p { margin:4px 0; }
+.modal.library-search { width:min(calc(100% - 30px),860px); }
+.library-search .manage-tabs { margin-top:9px; }
+.search-columns { display:grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); height:min(43dvh,440px); gap:14px; }
+.search-columns .search-results { margin-top:0; min-height:0; }
+.search-preview { padding:12px 16px; border-left:1px solid var(--line); font-size:13px; overflow:auto; overflow-wrap:anywhere; }
+.search-preview h3 { margin:12px 0 5px; }
+.search-preview p { white-space:pre-wrap; line-height:1.65; }
+.search-preview mark { color:inherit; background:var(--accent-soft); }
+@media(max-width:680px) {
+  .search-columns { display:block; height:auto; }
+  .search-preview { display:none; }
+  .management select { max-width:44vw; }
+}

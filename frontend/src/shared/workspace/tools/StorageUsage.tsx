@@ -113,7 +113,7 @@ export function StorageUsage({ blocked, busy }: { blocked: boolean; busy: (value
       {pending && <div className="storage-confirm" ref={confirmation}>
         <div>{pending.kind === 'clear' ? t('确认清理约 {0} 缓存？', size(usage.cache)) : <>
           <strong dir="auto">{pending.directory.replace(/\/$/, '')}/extensions</strong>
-          {t('将复制扩展设置和剪贴板历史，保留原副本。Motion 不同步扩展数据，请避开云盘目录。')}
+          {t('将复制扩展设置和剪贴板历史，保留原副本。请避开云盘目录。')}
         </>}</div>
         <div><button type="button" className="soft-button" disabled={blocked} onClick={() => confirm(undefined)}>{t('取消')}</button>
           <button type="button" className="soft-button" disabled={blocked} onClick={() => apply(pending)}>

@@ -561,6 +561,8 @@ function InlinePreview({ text, colors }: { text: string; colors?: ColorRange[] }
 }
 
 type EditorProps = {
+  requestFiles?:()=>void
+  spaceName?: string; spaceNames?: Map<string,string>
   pageId?: string
   blocks: Block[]; pages: Page[]; assets: Record<string, Asset>
   autoFocusBody?: boolean; sheet?: boolean
@@ -592,7 +594,7 @@ const EditorRow = memo(function EditorRow({ render, ...row }: RowPresentation & 
   return render.current(row)
 })
 
-export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
+export function Editor({ requestFiles, spaceNames, spaceName, pageId, blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const [inserting, setInserting] = useState(false)
@@ -811,6 +813,34 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
     update(next)
     setEditing(item.id)
     setMenu(undefined)
+  }
+
+  function insertInGap(event: React.MouseEvent<HTMLDivElement>) {
+    const target = event.target
+    if (sheet || event.button !== 0 || !(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return
+    // 只响应块间外边距和行边缘的内边距，保留正文双击选词和媒体自身的双击行为。
+    const parent = target.matches('.editor-row') ? target.parentElement : target
+    if (!parent || (parent !== event.currentTarget && !parent.matches('.editor-column'))) return
+    const rows = parent.querySelectorAll<HTMLElement>(':scope > :is(.editor-row, .editor-columns):not([hidden])')
+    for (let i = 1; i < rows.length; i++) {
+      const below = rows[i]
+      if (below.getBoundingClientRect().top + 3 < event.clientY) continue
+      if (rows[i - 1].getBoundingClientRect().bottom - 3 > event.clientY) return
+      const id = below.dataset.editorBlock ?? below.querySelector<HTMLElement>('[data-editor-block]')?.dataset.editorBlock
+      const next = [...current.current]
+      const index = id === draft.id ? next.length : next.findIndex(item => item.id === id)
+      if (index < 0) return
+      const item = { ...block(), column: parent === event.currentTarget ? undefined : next[index]?.column, indent: next[index]?.indent }
+      event.preventDefault()
+      selection.clear()
+      documentRange.clear()
+      next.splice(index, 0, item)
+      pendingCaret.current = { id: item.id, offset: 0 }
+      update(next)
+      setEditing(item.id)
+      setMenu(undefined)
+      return
+    }
   }
 
   function addBoard() {
@@ -1045,7 +1075,7 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
     }
     if (kind === 'file') {
       pendingFile.current = { item, command, append }
-      if (pages.some(p => p.fileKind)) setPickFile(true)
+      if (requestFiles || pages.some(p => p.fileKind)) { requestFiles?.(); setPickFile(true) }
       else attachment.current?.click()
     } else {
       applyChoice({
@@ -1453,12 +1483,13 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
         const target = rowPages?.find(other => other.id === item.target)
         if (target?.fileKind === 'file') {
           const id = target.blocks[0]?.asset
-          if (id && Object.hasOwn(rowAssets, id)) return <DocumentFile file={{ id, name: target.title, asset: rowAssets[id] }}
+          if (id && Object.hasOwn(rowAssets, id)) return <DocumentFile relink={() => choose(item,'file')} file={{ id, name: target.title, asset: rowAssets[id] }}
             display={item.fileDisplay} change={fileDisplay => change(item.id, { fileDisplay })}
+            toggleFixed={() => change(item.id, { kind:'file', asset:id, text:target.title, fileDisplay:item.fileDisplay })}
             open={event => openPage(target.id, event)} report={report} />
         }
-        if (!target && item.fileDisplay) return <button className="file-link" onClick={event => item.target && openPage(item.target, event)}>
-          <Paperclip size={15} />{item.text} · {t('附件不可用')}</button>
+        if (!target && item.fileDisplay) return <button className="file-link" onClick={() => choose(item,'file')}>
+          <Paperclip size={15} />{item.text} · {t('重新关联文件')}</button>
         return <button className="page-link-block" onClick={event => item.target ? openPage(item.target, event) : setMenu({ id: item.id, mode: 'link', query: '', anchor: event.currentTarget })}>
           <span className="page-link-icon"><PageGlyph icon={target?.icon ?? 'file'} size={16} /></span><span>{target ? titleOf(target) : item.target ? t('打开页面') : t('选择页面')}</span><ArrowUpRight size={15} />
         </button>
@@ -1470,7 +1501,9 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
         const kind = item.kind
         if (kind === 'file' && item.asset && Object.hasOwn(rowAssets, item.asset)) {
           const asset = rowAssets[item.asset]
-          return <DocumentFile file={{ id: item.asset, name: item.text || asset.name, asset }}
+          const original = rowPages?.find(p => p.id === item.target && p.fileKind === 'file')
+          return <DocumentFile relink={() => choose(item,'file')} toggleFixed={original ? () => change(item.id, { kind:'page', text: original.title, asset:undefined, fileDisplay:item.fileDisplay ?? 'card' }) : undefined}
+            fixed file={{ id: item.asset, name: item.text || asset.name, asset }}
             display={item.fileDisplay} change={fileDisplay => change(item.id, { fileDisplay })} report={report} />
         }
         return item.asset ? <Attachment id={item.asset} text={item.text} assets={rowAssets} image={kind === 'image'}
@@ -1548,6 +1581,7 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
           return
         }
         const mention = selection && selection.start === selection.end && item.kind !== 'markdown' ? mentionAt(text, selection.start) : undefined
+        if (mention && selection) requestFiles?.()
         if (mention && selection) setMenu({ id: item.id, query: mention.query, mode: 'mention', anchor: anchor ?? undefined,
           range: [mention.start, selection.end], animated: !visibleMenu })
         else if (visibleMenu?.mode === 'type' || visibleMenu?.mode === 'mention') setMenu(undefined)
@@ -1560,7 +1594,7 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
         }))
         : mentions.map(page => ({
           id: page.id, label: titleOf(page), icon: <PageGlyph icon={page.icon} />,
-          detail: page.fileKind ? [t('文件'), pages?.find(p => p.id === page.parentId)?.title].filter(Boolean).join(' / ') : undefined,
+          detail: page.fileKind ? [spaceNames?.get(page.id) ?? t('文件'), pages?.find(p => p.id === page.parentId)?.title].filter(Boolean).join(' / ') : undefined,
         }))
       const controls = visibleMenu?.mode === 'type' || visibleMenu?.mode === 'mention' ? listId : undefined
       const activeDescendant = controls && suggestions.length ? `${listId}-${visibleMenu?.selected ?? 0}` : undefined
@@ -1749,10 +1783,10 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
       entry={entryId === item.id} focusEnd={pendingCaret.current?.id === item.id && pendingCaret.current.atEnd === true}
       foldable={sections.foldable.has(item.id)} folded={folded.has(item.id)} hidden={isHidden(item)} listNumber={sections.numbers.get(item.id)}
       dropSide={(drag.target?.indicator ?? drag.target?.id) === item.id ? drag.target?.side : undefined} dragging={drag.dragging === item.id || !!drag.dragging && groupIds.has(drag.dragging) && groupIds.has(item.id)}
-      assets={assets} definitions={definitions} pages={item.text.includes('motion-page:') || item.kind === 'reference' || item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
+      assets={assets} definitions={definitions} pages={item.kind === 'file' || item.text.includes('motion-page:') || item.kind === 'reference' || item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
       render={latestRow} t={t} />
   }
-  return <div ref={editor} className="editor" data-single-grid={sheet && blocks.length === 1 || undefined}
+  return <div ref={editor} className="editor" onDoubleClick={insertInGap} data-single-grid={sheet && blocks.length === 1 || undefined}
     data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onPointerDownCapture={() => { goalX.current = undefined }}
     onKeyDownCapture={event => {
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') goalX.current = undefined
@@ -1766,7 +1800,7 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
   }} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !popover.current?.contains(event.relatedTarget)) setMenu(undefined)
   }}>
-    <FileMentionDetails editor={editor} pages={pages} assets={assets} openPage={openPage} />
+    <FileMentionDetails spaceName={spaceName} spaceNames={spaceNames} editor={editor} pages={pages} assets={assets} openPage={openPage} />
     {selection.group.length > 0 && createPortal(<div className="group-actions" role="toolbar" aria-label={t('选择多个块')}>
       <span>{t('已选 {0} 个块', selection.group.length)}</span>
       <button onClick={() => void copyBlocks(selection.group)}><Copy size={14} />{t('复制')}</button>
@@ -1837,9 +1871,12 @@ export function Editor({ pageId, blocks, sections, folded, toggleFold, reveal, p
         insertMedia(imageInsert, { ...block('image', file.name), asset })
       }}
       insertLink={markdown => insertMedia(imageInsert, block('text', markdown))} />}
-    {pickFile && <Suspense fallback={null}><FilePicker pages={pages} close={() => { pendingFile.current = undefined; setPickFile(false) }}
+    {pickFile && <Suspense fallback={null}><FilePicker spaceNames={spaceNames} pages={pages} close={() => { pendingFile.current = undefined; setPickFile(false) }}
       local={() => { setPickFile(false); attachment.current?.click() }} choose={entry => {
-        insertMedia(pendingFile.current, entry)
+        const previous = pendingFile.current?.item
+        if (previous && !pendingFile.current?.append && (previous.kind==='file' || previous.fileDisplay)) {
+          change(previous.id,{kind:entry.kind,target:entry.target,text:entry.text,asset:entry.asset,fileDisplay:previous.fileDisplay ?? entry.fileDisplay})
+        } else insertMedia(pendingFile.current, entry)
         pendingFile.current = undefined
         setPickFile(false)
       }} /></Suspense>}

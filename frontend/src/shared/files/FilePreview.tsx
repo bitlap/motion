@@ -10,6 +10,7 @@ import { parseDelimited } from '../data/archive/delimited'
 import { useTranslation } from '../i18n'
 import type { Asset } from '../data/model'
 import { fileSize } from './parts'
+import { textFile } from './text-formats'
 import { readFile } from './storage'
 import { useFileEditor, type FileEditor } from './useFileEditor'
 import './files.css'
@@ -28,7 +29,6 @@ export function previewMime(name: string) {
   const ext = name.split('.').pop()!.toLowerCase()
   return Object.hasOwn(formats, ext) ? formats[ext] : ''
 }
-const textFile = /\.(txt|log|md|markdown|json|jsonl|yaml|yml|xml|toml|ini|csv|tsv|sql|js|tsx?|jsx|css|html?|scala|rs|java|py|go|sh|rb|c|h|cpp|kt|swift|vue|dart|properties|conf|gradle|proto|lua|php|scss|srt|tex|gitignore)$/i
 type Props = { id: string; asset: Asset; name: string; downloaded?: () => void; edit?: FileEditor; embedded?: boolean }
 type Preview = { url?: string; text?: string; rows?: string[][]; bom?: boolean; crlf?: boolean; failed?: boolean }
 

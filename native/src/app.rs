@@ -85,6 +85,8 @@ pub(crate) fn run() {
             #[cfg(target_os = "macos")]
             extensions::save_calendar_settings,
             #[cfg(target_os = "macos")]
+            extensions::merge_extension_settings,
+            #[cfg(target_os = "macos")]
             extensions::holiday_cache,
             #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_configure,
@@ -95,9 +97,15 @@ pub(crate) fn run() {
             #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_edit,
             #[cfg(target_os = "macos")]
+            macos::clipboard::favorites::clipboard_favorites,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::favorites::apply_favorite,
+            #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_copy,
             #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_panel,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::clipboard_ready,
             #[cfg(target_os = "macos")]
             macos::calendar::fetch_macos_holidays,
             #[cfg(target_os = "macos")]
@@ -109,9 +117,13 @@ pub(crate) fn run() {
             #[cfg(target_os = "macos")]
             macos::menu::complete_macos_close,
             #[cfg(desktop)]
+            crate::shared::storage::space_files::vault::local_backup,
+            #[cfg(desktop)]
             crate::shared::storage::space_files::pick_space_files,
             #[cfg(desktop)]
             crate::shared::storage::space_files::space_file_output,
+            #[cfg(target_os = "macos")]
+            crate::shared::storage::space_files::search_pdf,
             #[cfg(target_os = "windows")]
             crate::shared::storage::space_files::pdf_thumbnail,
             #[cfg(desktop)]

@@ -115,9 +115,27 @@ async function batches<T>(items: T[], action: (item: T) => Promise<void>) {
   }
 }
 
-export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storage: Storage, target: string,
-  { resolveConflicts = false, restoreMissing = false, progress }: { resolveConflicts?: boolean; restoreMissing?: boolean; progress?: TransferProgress } = {},
+export type SyncEvent =
+  | {kind:'check'; identity:string; name:string; position:number; total:number}
+  | {kind:'upload'|'download'; name:string; total:number; completed:number}
+  | {kind:'saved'; identity:string; name:string; workspace:Workspace; direction:'upload'|'download'|'same'|'delete'}
+  | {kind:'conflict'; identity:string; name:string; ids:string[]; branches:Workspace[]; local:boolean}
+  | {kind:'failed'; identity:string; name:string}
+
+export async function syncSpaces(store: SyncStore, repo: SyncRepository, storage: Storage, target: string,
+  { resolveConflicts = false, restoreMissing = false, progress, signal, observe }: {
+    signal?:AbortSignal; observe?:(event:SyncEvent)=>void; resolveConflicts?: boolean; restoreMissing?: boolean; progress?: TransferProgress } = {},
 ): Promise<SyncResult> {
+  // 允许当前请求落盘并完成检查点，暂停只阻止后续请求。观察器不参与提交和冲突裁决。
+  function guard() { if (signal?.aborted) throw new Error('同步已暂停') }
+  function emit(event:SyncEvent) { try { observe?.(event) } catch { /* 管理面板不可用不阻断同步。 */ } }
+  const remote:SyncStore = {
+    listHeads:async()=>{guard();return store.listHeads()},
+    get:async path=>{guard();return store.get(path)},
+    hasAsset:async path=>{guard();return store.hasAsset(path)},
+    put:async (path,data)=>{guard();return store.put(path,data)},
+  }
+  guard()
   const storageKey = `motion-sync:${target}`
   const ledger = readLedger(storage, storageKey)
   const previousHeads = Object.values(ledger.heads)
@@ -170,12 +188,27 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     }
   }
 
+  async function assets(kind:'upload'|'download',name:string,workspace:Workspace,action:(id:string)=>Promise<void>) {
+    const ids = Object.keys(workspace.assets)
+    let completed = 0, previous = Date.now()
+    emit({kind,name,total:ids.length,completed})
+    await batches(ids,async id=>{
+      guard()
+      await action(id)
+      completed++
+      if (completed===ids.length || Date.now()-previous>120) {
+        previous=Date.now()
+        emit({kind,name,total:ids.length,completed})
+      }
+    })
+  }
+
   async function retrieve(head: Head) {
     const bytes = await remote.get(`${head.space.id}/workspaces/${head.document}`)
     if (!bytes) throw new Error('云端缺少此版本的文档快照')
     if (await hashAsset(bytes) !== head.document) throw new Error('云端页面数据校验失败')
     const workspace = readSnapshot(decode(bytes))
-    await batches(Object.keys(workspace.assets), async id => {
+    await assets('download', head.space.name, workspace, async id => {
       const metadata = workspace.assets[id]
       if (metadata.parts) {
         if (deferred && metadata.size > 20 * 1024 ** 2) {
@@ -197,7 +230,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   }
 
   async function publish(space: ProjectSpace, identity: string, workspace: Workspace, bytes: Uint8Array, document: string, heads: Head[], deleted?: SpaceDeletion) {
-    await batches(Object.keys(workspace.assets), async id => {
+    await assets('upload', space.name, workspace, async id => {
       const asset = workspace.assets[id]
       if (asset.parts) {
         await uploadParts(remote, asset, progress)
@@ -230,6 +263,7 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     ledger.synced[identity] = stateOf(record)
     checkpoint()
     result.uploaded++
+    emit({kind:'saved',identity,name:space.name,workspace,direction:deleted?'delete':'upload'})
   }
 
   async function mergeVersions(identity: string, local: LocalSpace | undefined, versions: Head[], heads: Head[], pristine = false) {
@@ -259,7 +293,8 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     const ordered = [...versions].sort((a, b) => stateOf(a) < stateOf(b) ? -1 : stateOf(a) > stateOf(b) ? 1 : 0)
     const branches = local && !pristine ? [local.workspace] : []
     for (const version of ordered) branches.push(await retrieve(version))
-    const merged = mergeDocuments(branches, baseline)
+    const ids:string[] = []
+    const merged = mergeDocuments(branches, baseline, id=>ids.push(id))
     const destination = asLocalSpace(ordered[0], identity, local?.space)
     const candidates = [...(local && !pristine ? [local.space] : []), ...ordered.map(head => head.space)]
     const details = (space: ProjectSpace) => JSON.stringify([space.name, space.icon ?? null])
@@ -268,10 +303,12 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     const chosen = (changed.length ? changed : candidates).sort((a, b) => details(a) < details(b) ? -1 : details(a) > details(b) ? 1 : 0)[0]
     const space = { ...destination, name: chosen.name, icon: chosen.icon }
     if (merged.conflicts && !resolveConflicts) {
+      emit({kind:'conflict',identity,name:space.name,ids,branches,local:!!local && !pristine})
       result.conflicts.push(space.name)
       return
     }
     // 先原子安装合并结果，再提交覆盖所有已知版本的时钟；失败时本地仍保有两份文档。
+    guard()
     await repo.apply(space, merged.workspace, local)
     result.downloaded++
     const bytes = encode(merged.workspace)
@@ -282,9 +319,11 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
   // 先处理空间删除，恢复到默认空间的文档随后在本轮同步上传。
   const deleting = (id: string) => deletions.has(id) || remoteSpaces.get(id)?.some(head => head.deleted)
   identities.sort((a, b) => Number(!!deleting(b)) - Number(!!deleting(a)))
-  for (const id of identities) {
+  for (const [index,id] of identities.entries()) {
+    guard()
     try {
       const space = localSpaces.get(id)
+      emit({kind:'check',identity:id,name:space?.name ?? remoteSpaces.get(id)?.[0]?.space.name ?? id,position:index+1,total:identities.length})
       const workspace = space ? await repo.load(space.id) : undefined
       const local = space && workspace ? { space, workspace } : undefined
       const pristine = local?.space.id === defaultSpaceId && local.workspace.starter && isDefaultSpaceName(local.space.name) && !local.space.icon
@@ -359,11 +398,15 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
         }
         ledger.synced[id] = state!
         checkpoint()
+        emit({kind:'saved',identity:id,name:local.space.name,workspace:local.workspace,direction:'same'})
       } else if (current && (!local || pristine || state === base)) {
-        await repo.apply(asLocalSpace(current, id, local?.space), await retrieve(current), local)
+        const received = await retrieve(current)
+        guard()
+        await repo.apply(asLocalSpace(current, id, local?.space), received, local)
         ledger.synced[id] = currentState!
         checkpoint()
         result.downloaded++
+        emit({kind:'saved',identity:id,name:current.space.name,workspace:received,direction:'download'})
       } else if (local && !pristine && (!versions.length || currentState === base && current)) {
         await publish(local.space, id, local.workspace, bytes!, document!, heads)
       } else if (versions.length) {
@@ -372,6 +415,8 @@ export async function syncSpaces(remote: SyncStore, repo: SyncRepository, storag
     } catch (error) {
       const message = typeof error === 'string' ? error : error instanceof Error ? error.message : '同步失败'
       const name = localSpaces.get(id)?.name ?? [...missingHeads.values()].find(head => head.space.id === id)?.space.name ?? id
+      guard()
+      emit({kind:'failed',identity:id,name})
       result.errors.push(`${name}: ${translate(message)}`)
     }
   }

@@ -1,5 +1,5 @@
 //! 共用的非激活浮层，快捷键和菜单栏按鼠标所在屏幕布局。
-use super::calendar;
+use super::{calendar, clipboard};
 use objc2::{
     define_class, msg_send, rc::Retained, runtime::AnyObject, sel, MainThreadMarker, MainThreadOnly,
 };
@@ -31,6 +31,17 @@ define_class!(
             unsafe {
                 let _: () = msg_send![super(self), resignKeyWindow];
                 self.performSelector_withObject_afterDelay(sel!(dismissIfInactive:), None, 0.0);
+            }
+        }
+
+        #[unsafe(method(dismissIfUnloaded:))]
+        fn dismiss_if_unloaded(&self, _sender: Option<&AnyObject>) {
+            // 脚本异常时释放不可见的键盘焦点，不把空白 WebView 暴露出来。
+            let unloaded = ACTIVE.with_borrow(|item| {
+                item.as_ref().is_some_and(|p| std::ptr::eq(&*p.window, self) && self.alphaValue() == 0.)
+            });
+            if unloaded {
+                dismiss();
             }
         }
 
@@ -152,8 +163,15 @@ pub(super) fn toggle(
                     layer.setMasksToBounds(true);
                     window.invalidateShadow();
                 }
-                if id == calendar::ID {
-                    window.setAlphaValue(0.);
+                window.setAlphaValue(0.);
+                if id == clipboard::ID {
+                    unsafe {
+                        window.performSelector_withObject_afterDelay(
+                            sel!(dismissIfUnloaded:),
+                            None,
+                            5.,
+                        );
+                    }
                 }
                 ACTIVE.set(Some(Presentation {
                     window: window.clone(),
@@ -212,6 +230,19 @@ pub(super) fn refresh_calendar() {
     ACTIVE.with_borrow(|active| {
         if let Some(panel) = active.as_ref().filter(|p| p.host.label() == calendar::ID) {
             calendar::refresh(&panel.host, panel.window.windowNumber());
+        }
+    })
+}
+
+pub(super) fn reveal_clipboard(view: &NSView) {
+    ACTIVE.with_borrow(|active| {
+        if let Some(panel) = active.as_ref().filter(|p| p.host.label() == clipboard::ID) {
+            if view
+                .window()
+                .is_some_and(|w| std::ptr::eq(&*w, &*panel.window as &NSWindow))
+            {
+                panel.window.setAlphaValue(1.);
+            }
         }
     })
 }

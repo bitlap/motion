@@ -330,10 +330,14 @@ test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原�
     import { createRoot } from 'react-dom/client'
     import { flushSync } from 'react-dom'
     import { ClipboardCards } from './frontend/src/shared/extensions/clipboard/Cards'
+    let filtered = false
     const items = [1, 2].map(id => ({id, kind:'text', summary:'记录'+id, source:'Motion', groups:[], stamp:0}))
     window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
       if (cmd === 'extension_settings') return {boards: ['自定义分组']}
-      if (cmd === 'clipboard_history') return {items, matched:2, limit:48, page:0, icons:{}}
+      if (cmd === 'clipboard_history') {
+        filtered = args.filter.query === '记录'
+        return {items, matched:2, limit:48, page:0, icons:{}}
+      }
       return new TextEncoder().encode('原文'+args.id).buffer
     }}
     const find = selector => document.querySelector(selector)
@@ -342,14 +346,17 @@ test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原�
       if (!ready()) throw new Error('等待卡片或原文超时')
     }
     const key = key => flushSync(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles:true })))
-    flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(React.createElement(ClipboardCards)))
+    const paints = []
+    const onFirstPaint = () => paints.push(document.querySelectorAll('.clip-card').length)
+    flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(React.createElement(ClipboardCards, {onFirstPaint})))
     const input = find('input')
     const initial = document.activeElement !== input
-    input.focus()
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '记录')
-    input.dispatchEvent(new Event('input', {bubbles:true}))
     ;(async () => {
-      await wait(() => document.querySelectorAll('.clip-card')[1] && find('.clip-boards')?.textContent.includes('自定义分组'))
+      await wait(() => paints.length)
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '记录')
+      input.dispatchEvent(new Event('input', {bubbles:true}))
+      await wait(() => filtered && document.querySelectorAll('.clip-card')[1] && find('.clip-boards')?.textContent.includes('自定义分组'))
       flushSync(() => document.querySelectorAll('.clip-card')[1].click())
       const selected = document.activeElement !== input && input.value === '记录'
       key(' ')
@@ -361,10 +368,10 @@ test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原�
       key('Escape')
       const restored = !!find('.clip-track') && document.activeElement !== input
       flushSync(() => find('.clip-bottom button[aria-expanded]').click())
-      window.finishFixture({initial, selected, preview, previous, restored, reopened:!!find('.clip-expanded')})
+      window.finishFixture({paints, initial, selected, preview, previous, restored, reopened:!!find('.clip-expanded')})
     })().catch(e => window.finishFixture({error: e.message}))
   `, { virtualTimeBudget: 7500 })
-  assert.deepEqual(result, {initial:true, selected:true, preview:'原文2', previous:'原文1', restored:true, reopened:true})
+  assert.deepEqual(result, {paints:[2], initial:true, selected:true, preview:'原文2', previous:'原文1', restored:true, reopened:true})
 })
 
 test('扩展只读取独立配置，忽略旧键且默认停用', {
@@ -470,6 +477,16 @@ test('空间文件右键独立于预览，列表和网格支持多选与批量�
     const choose = label => flushSync(() => option(label).click())
     try {
       flushSync(render)
+      const columns = !!find('.sf-column #sf-file') && !!find('.sf-detail')
+      flushSync(() => find('#sf-dir').click())
+      const expanded = document.querySelectorAll('.sf-column').length === 2 && !find('.sf-detail')
+      flushSync(() => find('#sf-file').click())
+      menu('.sf-rows'); choose('画廊视图')
+      const gallery = !!find('.sf-strip #sf-file') && !!find('.sf-gallery-info')
+      const arrow = key => flushSync(() => find('.sf-rows').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles:true, cancelable:true })))
+      arrow('ArrowLeft')
+      const folderPreview = !!find('.sf-detail .sf-folder') && find('#sf-dir').ariaSelected === 'true'
+      arrow('ArrowRight')
       menu('#sf-dir')
       const box = find('.sf-menu').getBoundingClientRect()
       const fits = box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
@@ -499,10 +516,10 @@ test('空间文件右键独立于预览，列表和网格支持多选与批量�
       menu('#sf-dir'); choose('移入回收站')
       const pending = calls.length === 2 && find('dialog p').textContent.includes('2')
       flushSync(() => find('dialog .primary').click())
-      window.finishFixture({ fits, fileActions, dismissed, single, batch, favorites, toggled, range, pending, calls })
+      window.finishFixture({ columns, expanded, gallery, folderPreview, fits, fileActions, dismissed, single, batch, favorites, toggled, range, pending, calls })
     } catch (e) { window.finishFixture({ error:String(e), calls }) }
   `)
-  assert.deepEqual(result, { fits:true, fileActions:true, dismissed:true, single:'sf-file', batch:true, favorites:['file','dir'],
+  assert.deepEqual(result, { columns:true, expanded:true, gallery:true, folderPreview:true, fits:true, fileActions:true, dismissed:true, single:'sf-file', batch:true, favorites:['file','dir'],
     toggled:['file'], range:['dir','file','last'], pending:true, calls:['move:dir','move:dir,file','trash:dir,file'] })
 })
 
@@ -619,4 +636,256 @@ test('空间文件快捷键使用当前目录，输入框不触发文件操作',
     } catch (e) { window.finishFixture({ error:String(e) }) }
   `)
   assert.deepEqual(result, { renamed:true, pasted:true, name:'A (2)', confirm:true })
+})
+
+test('搜索预览、导出和同步管理使用同一空间数据，备份默认恢复到新空间', {
+  skip: !chrome && '需要浏览器运行界面回归。',
+}, async () => {
+  const result = await runEditorFixture(`
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import {createElement as h} from 'react'
+    import {WorkspaceSearch} from './frontend/src/shared/workspace/tools/WorkspaceSearch'
+    import {Backups} from './frontend/src/shared/workspace/tools/Backups'
+    import {ExportPanel} from './frontend/src/shared/workspace/tools/ExportPanel'
+    import {renderHtml} from './frontend/src/shared/data/archive/html'
+    import {SyncManager} from './frontend/src/shared/sync/SyncManager'
+    import {createEmptyWorkspace} from './frontend/src/shared/data/model'
+    ;(async()=>{
+      const root=createRoot(document.body.appendChild(document.createElement('div')))
+      const workspace=createEmptyWorkspace(), space={id:'s',name:'Fixture'}
+      const page=workspace.pages[0]
+      page.title='Notes'
+      page.blocks=[{kind:'code',id:'block',text:'select 1',extra:'sql'}]
+      const props={workspace,page,space,spaces:[space],close(){}}
+      const render=(view,extra)=>flushSync(()=>root.render(h(view,{...props,...extra})))
+      render(WorkspaceSearch,{initialScope:'space'})
+      const preview=document.querySelector('.search-preview')?.textContent.includes('select 1')
+      render(ExportPanel,{format:'md'})
+      const options=[document.querySelectorAll('dialog input').length]
+      flushSync(()=>document.querySelector('#export-children').click())
+      options.push(document.querySelectorAll('dialog input').length)
+      const html=renderHtml('# Notes\\n\\n![local](images/photo.png)\\n\\n![remote](https://example.invalid/image)\\n\\n<script>bad()</script>','Notes')
+      const cloud={config:{provider:'cos',bucket:'bucket'},activity:{history:[],baseline:{},conflicts:[]},changeLocalSpaces:fn=>fn()}
+      render(SyncManager,{cloud,active:page.id})
+      const status=document.querySelector('.manage-list')?.textContent.includes('Notes')
+      const calls=[]
+      window.__TAURI_INTERNALS__={invoke:async(cmd,{action})=>{
+        calls.push(action)
+        if(action==='open') return workspace
+        if(action==='list') return {directory:'mock',rows:[{id:'v',name:'Fixture',space:'s',created:1}],size:1}
+      }}
+      let restored
+      render(Backups,{cloud,visible:true,dataDirectory:'test',catalog:{activeId:'s',spaces:[space]},restoreSpace:(_,w)=>restored=w})
+      const tick=()=>new Promise(r=>setTimeout(r,60))
+      await tick()
+      document.querySelector('.manage-list button')?.click()
+      await tick()
+      document.querySelector('dialog .primary')?.click()
+      await tick()
+      finishFixture({preview,options,status,html:html.includes('images/photo.png')&&!html.includes('example.invalid')&&!html.includes('bad()'),
+        calls,restored:!!restored&&restored.homeId!==workspace.homeId})
+    })().catch(e=>finishFixture({error:String(e)}))
+  `,{virtualTimeBudget:3000})
+  assert.deepEqual(result,{preview:true,options:[3,4],status:true,html:true,calls:['list','open','restore'],restored:true})
+})
+
+test('Mac 扩展同步默认全关，未解锁不访问收藏，更换目标恢复默认', {
+  skip: !chrome && '需要浏览器运行扩展面板检查。',
+}, async () => {
+  const result = await runEditorFixture(`
+    Object.defineProperty(navigator,'platform',{value:'MacIntel'})
+    const {createRoot}=require('react-dom/client')
+    const {flushSync}=require('react-dom')
+    const {createElement:h}=require('react')
+    const {ExtensionControls}=require('./frontend/src/shared/extensions/sync/ExtensionControls')
+    const {useExtensionSync}=require('./frontend/src/shared/extensions/sync/useExtensionSync')
+    let extensions, requests=0
+    window.__TAURI_INTERNALS__={invoke:async()=>{requests++;throw Error('unexpected')}}
+    function Panel({config}){
+      extensions=useExtensionSync(config)
+      return h(ExtensionControls,{cloud:{config,extensions},details:true})
+    }
+    ;(async()=>{
+      const root=createRoot(document.body.appendChild(document.createElement('div')))
+      const render=bucket=>flushSync(()=>root.render(h(Panel,{config:{provider:'cos',bucket}})))
+      const states=()=>Array.from(document.querySelectorAll('[role=switch]'),e=>e.checked)
+      render('first')
+      const initial=states()
+      const run=()=>extensions.run(new AbortController().signal)
+      await run()
+      const click=n=>flushSync(()=>document.querySelectorAll('[role=switch]')[n].click())
+      click(0);click(2)
+      const selected=states(),locked=extensions.locked
+      await run()
+      render('second')
+      const changed=states()
+      render('first')
+      finishFixture({initial,selected,locked,requests,changed,restored:states()})
+    })().catch(e=>finishFixture({error:String(e)}))
+  `, {nativePlatform:'macos', virtualTimeBudget:3000})
+  const off=[false,false,false], on=[true,false,true]
+  assert.deepEqual(result,{initial:off,selected:on,locked:true,requests:0,changed:off,restored:on})
+})
+
+test('Mac 扩展同步通过实际适配器写入独立目录，口令错误重新锁定且不改写云端', {
+  skip: !chrome && '需要浏览器运行扩展同步检查。',
+}, async () => {
+  const result = await runEditorFixture(`
+    Object.defineProperty(navigator,'platform',{value:'MacIntel'})
+    const {createRoot}=require('react-dom/client')
+    const {flushSync}=require('react-dom')
+    const {createElement:h}=require('react')
+    const {useExtensionSync}=require('./frontend/src/shared/extensions/sync/useExtensionSync')
+    const config={provider:'cos',bucket:'fixture',prefix:'test',region:'test'}
+    let ext, writes=0
+    const objects=new Map()
+    const bytes=v=>new TextEncoder().encode(JSON.stringify(v)).buffer
+    window.__TAURI_INTERNALS__={invoke:async(cmd,args,opts)=>{
+      if(cmd==='extension_settings')return {enabled:true,showLunar:true,days:180,boards:['sample-group'],shortcut:'local-only'}
+      if(cmd==='clipboard_favorites')return bytes({device:'a'.repeat(32),items:[]})
+      if(cmd==='storage_sync_list')return {items:[...objects.keys()].filter(k=>k.startsWith(args.space+'/devices/')),next:null}
+      if(cmd==='storage_sync_get')return objects.get(args.key).buffer
+      if(cmd==='storage_sync_put'){
+        objects.set(decodeURIComponent(opts.headers['x-motion-key']),args);writes++;return
+      }
+      throw Error(cmd)
+    }}
+    const root=createRoot(document.body.appendChild(document.createElement('div')))
+    function Panel(){ext=useExtensionSync(config);return null}
+    const render=()=>flushSync(()=>root.render(h(Panel)))
+    ;(async()=>{
+      render()
+      for(const k of ['enabled','calendar','clipboard'])flushSync(()=>ext.change(k,true))
+      const run=async(id,pw)=>{await ext.run(new AbortController().signal,id,pw);await new Promise(r=>setTimeout(r,40));render()}
+      await run('calendar')
+      await run('clipboard','example')
+      const ok=!ext.locked&&!ext.failed&&ext.reports.calendar?.count===10&&ext.reports.clipboard?.count===0
+      const before=writes
+      flushSync(()=>ext.lock())
+      await run('clipboard','incorrect')
+      const blocked=ext.failed&&ext.locked&&before===writes
+      await run('clipboard','example')
+      const text=[...objects.values()].map(v=>new TextDecoder().decode(v)).join('')
+      finishFixture({ok,blocked,retried:!ext.failed&&!ext.locked,writes,safe:!['enabled','local-only','sample-group'].some(s=>text.includes(s))})
+    })().catch(e=>finishFixture({error:String(e)}))
+  `, {nativePlatform:'macos',virtualTimeBudget:10000})
+  assert.deepEqual(result,{ok:true,blocked:true,retried:true,writes:4,safe:true})
+})
+
+test('页面图标弹窗可连续切换封面并继续选图标，空间图标不显示封面', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { IconPicker } from './frontend/src/shared/ui/IconPicker'
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    let visible = false
+    let uploaded = ''
+    const render = page => flushSync(() => root.render(React.createElement(IconPicker, {
+      title:'Motion', close:()=>{}, choose:()=>{},
+      cover:page ? { preview:visible && React.createElement('div', {className:'cover-art'}),
+        toggle:async () => { visible = !visible }, upload:async file => { uploaded = file.name; visible = true } } : undefined
+    })))
+    ;(async () => {
+      render(false)
+      const space = !document.querySelector('.page-cover-actions')
+      render(true)
+      const toggle = async () => {
+        document.querySelector('.page-cover-actions button:last-child').click()
+        await new Promise(resolve => setTimeout(resolve, 30))
+        render(true)
+        return !!document.querySelector('.cover-art')
+      }
+      const added = await toggle()
+      const removed = !await toggle()
+      const input = document.querySelector('.page-cover-actions input')
+      const png = await new Promise(resolve => document.createElement('canvas').toBlob(resolve))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([png], 'test.png', { type:'image/png' }))
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles:true }))
+      for (let i = 0; i < 50 && !uploaded; i++) await new Promise(resolve => setTimeout(resolve, 20))
+      render(true)
+      window.finishFixture({space, added, removed, uploaded, preview:!!document.querySelector('.cover-art'), open:!!document.querySelector('dialog[open] .icon-grid button:enabled')})
+    })().catch(e => window.finishFixture({error:String(e)}))
+  `)
+  assert.deepEqual(result, { space:true, added:true, removed:true, uploaded:'test.png', preview:true, open:true })
+})
+
+test('剪贴板卡片慢查询先显示加载页，失败时显示错误，每次打开只显示一次', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { ClipboardCards } from './frontend/src/shared/extensions/clipboard/Cards'
+    import { translate as t } from './frontend/src/shared/i18n'
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    const paints = []
+    let reject
+    window.__TAURI_INTERNALS__ = {invoke: async cmd => {
+      if (cmd === 'clipboard_history') return new Promise((_, fail) => { reject = fail })
+      return {}
+    }}
+    const open = key => flushSync(() => root.render(React.createElement(ClipboardCards, {
+      key, onFirstPaint:() => paints.push(document.querySelector('.clip-empty')?.textContent)
+    })))
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+    ;(async () => {
+      open(1)
+      await sleep(350)
+      reject()
+      await sleep(250)
+      open(2)
+      await sleep(30)
+      reject()
+      await sleep(350)
+      window.finishFixture({ first:paints[0] === t('正在加载…'), second:paints[1] === t('无法读取剪贴板历史'), count:paints.length })
+    })().catch(e => window.finishFixture({error:e.message}))
+  `)
+  assert.deepEqual(result, {first:true, second:true, count:2})
+})
+
+test('文件双击放大预览，双击目录在当前标签进入，四种视图工具栏保持对齐', { skip: !chrome }, async () => {
+  const css = (await Promise.all(['ui/styles.css', 'files/files.css'].map(path => readFile('frontend/src/shared/' + path, 'utf8')))).join('\n')
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import FileBrowser from './frontend/src/shared/files/FileBrowser'
+    import { ancestry } from './frontend/src/shared/data/model'
+    import { translate as t } from './frontend/src/shared/i18n'
+    document.head.appendChild(document.createElement('style')).textContent = ${JSON.stringify(css)} + '*{animation:none!important}'
+    document.body.style.height = '100vh'
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    const folder = { id:'dir', title:'归档', fileKind:'folder', blocks:[], parentId:null, updatedAt:'2026-01-01' }
+    const file = { ...folder, id:'file', title:'a.bin', fileKind:'file', blocks:[{kind:'file', asset:'h'}], parentId:'dir' }
+    const pages = [folder,file]
+    let active = {id:'motion-files-root',parentId:null}
+    const visits = []
+    const render = () => root.render(React.createElement(FileBrowser, {
+      key:active.id, active, pages, commit:async () => {}, workspace:{pages,assets:{h:{name:'a.bin',size:1,type:''}}},
+      navigate:(id, options) => { visits.push([id,!!options?.newTab]); active=pages.find(p=>p.id===id); render() }
+    }))
+    const find = selector => document.querySelector(selector)
+    const double = selector => flushSync(() => find(selector).dispatchEvent(new MouseEvent('dblclick',{bubbles:true})))
+    try {
+      flushSync(render)
+      flushSync(() => find('#sf-dir').click())
+      double('#sf-dir')
+      const entered = !find('#sf-dir') && !!find('.sf-column #sf-file') && ancestry(active.id,pages).at(-1)?.title === '归档'
+      flushSync(() => find('#sf-file').click())
+      const boxes = ['列表视图','网格视图','画廊视图','分栏视图'].map(label => {
+        const button = find('.sf-list > .sf-actions button[title="'+t(label)+'"]')
+        flushSync(() => button.click())
+        const box = button.getBoundingClientRect()
+        return [box.y, box.height, button.parentElement.offsetHeight].join(',')
+      })
+      double('#sf-file')
+      const modal = find('dialog.sf-modal[open]')
+      const width = modal?.getBoundingClientRect().width
+      window.finishFixture({visits, entered, aligned:new Set(boxes).size===1, wide:width >= Math.min(innerWidth*.9,1280) && width <= innerWidth})
+    } catch (e) { window.finishFixture({error:String(e),visits}) }
+  `)
+  assert.deepEqual(result, { visits:[['dir',false]], entered:true, aligned:true, wide:true })
 })

@@ -138,3 +138,20 @@ test('Bundle ID、原生容器、权限和构建配置保持一致', async () =>
   assert.equal(signing.bundle.macOS.files['embedded.provisionprofile'], '.signing/Motion.provisionprofile')
   assert.ok(ignore.split(/\r?\n/).includes('native/.signing/'))
 })
+
+test('扩展列表限定当前插件，空间列表继续使用原有入口', async () => {
+  reset()
+  const { icloud } = await adapter.loadStorageConnections()
+  await adapter.extensionStore(icloud, 'calendar').listHeads()
+  await adapter.storageSyncStore(icloud).listHeads()
+  assert.deepEqual(calls.slice(-2).map(call => call.args), [
+    {scope: account, extension: 'extensions/v1/calendar'}, {scope: account},
+  ])
+  globalThis.nativeInvoke = async (cmd, args) => {
+    assert.equal(cmd, 'storage_sync_list')
+    assert.equal(args.space, 'extensions/v1/clipboard')
+    return {items: [], next: null}
+  }
+  await adapter.extensionStore(cos, 'clipboard').listHeads()
+  await adapter.extensionStore({...cos,provider:'s3'}, 'clipboard').listHeads()
+})

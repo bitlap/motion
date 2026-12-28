@@ -1,4 +1,5 @@
 //! 只在明确启用后观察 macOS 通用剪贴板。窗口与搜索不持有监听线程的状态锁。
+pub mod favorites;
 mod pasteboard;
 mod store;
 
@@ -16,7 +17,7 @@ use std::{
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-const ID: &str = "motion-clipboard";
+pub(super) const ID: &str = "motion-clipboard";
 
 #[derive(Default, Deserialize, serde::Serialize, Clone, PartialEq)]
 pub struct Config {
@@ -335,6 +336,22 @@ pub async fn clipboard_copy(window: WebviewWindow, id: i64) -> Result<(), String
     })
     .await
     .map_err(|_| "copy")?
+}
+
+#[tauri::command]
+pub fn clipboard_ready(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != ID {
+        return Err("window".into());
+    }
+    window
+        .with_webview(|webview| {
+            // 只在主线程回调中借用当前 WKWebView，防止旧页面的回调显示新浮窗。
+            if let Some(view) = unsafe { webview.inner().cast::<objc2_app_kit::NSView>().as_ref() }
+            {
+                super::panel::reveal_clipboard(view);
+            }
+        })
+        .map_err(|_| "panel".into())
 }
 
 #[tauri::command]

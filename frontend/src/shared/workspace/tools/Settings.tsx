@@ -18,7 +18,9 @@ const themes = [
 
 export type SettingsSection = 'general' | 'sync' | 'help' | 'about'
 
-export function SettingsPanel({ section, select, display, changeDisplay, close, cloud, storage, moveStorage, checkForUpdates, showArchive }: {
+export function SettingsPanel({ manageSync, showBackups, section, select, display, changeDisplay, close, cloud, storage, moveStorage, checkForUpdates, showArchive }: {
+  manageSync?:()=>void
+  showBackups?: () => void
   section: SettingsSection; select: (section: SettingsSection) => void
   display: Preferences; changeDisplay: (value: Preferences) => Promise<void>; close: () => void
   cloud: CloudSync
@@ -135,12 +137,14 @@ export function SettingsPanel({ section, select, display, changeDisplay, close, 
           {storageError && <p className="settings-feedback form-error" role="alert">{t(storageError)}</p>}
         </>}
         {storage && <StorageUsage key={storage.dataDirectory} blocked={blocked} busy={setManaging} />}
+        {showBackups && <SettingRow label={t('本地备份')} description={t('定时备份、校验与恢复')}>
+          <button className="soft-button" disabled={blocked} onClick={showBackups}>{t('管理备份')}</button></SettingRow>}
         {managing && <p role="status" className="settings-feedback">{t('正在处理…')}</p>}
         {isMacAppStore && <SettingRow label={t('软件更新')} description={t('通过 TestFlight 或 App Store 获取应用更新。')}>{null}</SettingRow>}
         {supportsUpdater && <SettingRow label={t('软件更新')}>
           <button type="button" className="soft-button" disabled={blocked} onClick={checkForUpdates}>{t('检查更新…')}</button>
         </SettingRow>}
-      </> : section === 'sync' ? <CloudSyncSettings cloud={cloud} /> : section === 'help' ? <HelpGuide /> : <AppInformation />}
+      </> : section === 'sync' ? <CloudSyncSettings cloud={cloud} manage={manageSync} /> : section === 'help' ? <HelpGuide /> : <AppInformation />}
     </section>
   </Modal>
 }

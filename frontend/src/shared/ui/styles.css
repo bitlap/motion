@@ -287,7 +287,7 @@ textarea.document-title { resize: none; overflow: hidden; }
   position: relative; overflow: hidden; isolation: isolate;
 }
 .cover-glow { position: absolute; inset: 0; opacity: .35; background-image: radial-gradient(#bdbff2 1px, transparent 1px); background-size: 18px 18px; mask-image: linear-gradient(90deg, #000, transparent 75%); }
-.cover-art span {
+.cover-art > span:not(.remote-image) {
   position: absolute; left: calc(69% + var(--ring) * 4px); top: calc(79% + var(--ring) * 1px);
   width: calc(118px + var(--ring) * 39px); height: calc(39px + var(--ring) * 15px);
   border-radius: 50%; border: 1px solid #d4d8ff75; transform: translate(-50%, -50%) rotate(-27deg);
@@ -928,6 +928,11 @@ p.markdown-paragraph { white-space: pre-line; }
 .page-history-preview :is(th, td) { white-space: pre-wrap; }
 .page-history-diff-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 4px; }
 .page-history-diff-heading { color: var(--muted); font-size: 12px; }
+.page-cover-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; color: var(--muted); }
+.page-cover-actions > svg { margin-right: auto; }
+.page-cover-actions .cover-art { flex: 1 0 100%; height: clamp(68px, 14dvh, 116px); margin-bottom: 2px; }
+.page-cover-actions .soft-button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.page-cover-actions .cover-art + button { margin-right: auto; }
 .icon-categories { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 2px; }
 .icon-categories button { padding: 5px 8px; border-radius: 5px; color: var(--muted); font-size: 12px; }
 .icon-categories button:is(:hover, [aria-pressed="true"]) { background: var(--accent-soft); color: var(--accent); }

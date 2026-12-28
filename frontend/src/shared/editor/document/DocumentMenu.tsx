@@ -36,7 +36,7 @@ type DocumentActions = {
   page: Page; pages: Page[]; outline: boolean; navigate: OpenPage
   setAppearance: (value: PageAppearance) => void
   toggleCover: () => void; addChild: () => void; duplicate: () => void; move?: () => void; trash?: () => void
-  history: () => void; find: () => void; exportMarkdown: () => void; exportCsv?: () => void; exportPdf: () => void
+  history: () => void; find: () => void; exportMarkdown: () => void; exportHtml?: () => void; exportPackage?: () => void; exportCsv?: () => void; exportPdf: () => void
 }
 
 export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { open: boolean; setOpen: (value: boolean) => void }) {
@@ -77,7 +77,7 @@ export function DocumentMenu({ open, setOpen, ...actions }: DocumentActions & { 
 }
 
 function DocumentActionsPanel({
-  id, compact, dismiss, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash, history, find, exportMarkdown, exportCsv, exportPdf,
+  id, compact, dismiss, run, page, pages, outline, navigate, setAppearance, toggleCover, addChild, duplicate, move, trash, history, find, exportMarkdown, exportHtml, exportPackage, exportCsv, exportPdf,
 }: DocumentActions & {
   id: string; compact: boolean; dismiss: () => void; run: (action: () => void) => void
 }) {
@@ -105,6 +105,8 @@ function DocumentActionsPanel({
   const formats = [
     { name: 'PDF', label: t('导出 PDF'), action: exportPdf },
     { name: 'Markdown', label: t('导出 Markdown'), action: exportMarkdown },
+    ...(exportHtml ? [{ name:'HTML', label:t('导出 HTML'), action:exportHtml }] : []),
+    ...(exportPackage ? [{ name:t('Motion 文档包'), label:t('Motion 文档包'), action:exportPackage }] : []),
     ...(exportCsv ? [{ name: 'CSV', label: t('导出 CSV'), action: exportCsv }] : []),
   ].filter(format => matches(format.label) || matches(t('导出')))
   const trashMatch = trash && matches(t('移入回收站 删除页面'))

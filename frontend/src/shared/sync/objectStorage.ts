@@ -84,6 +84,13 @@ async function listKeys(target: string, space?: string) {
   return keys
 }
 
+export function extensionStore(config: StorageConfig, plugin: 'calendar' | 'clipboard'): SyncStore {
+  const extension = 'extensions/v1/' + plugin
+  return { ...storageSyncStore(config), listHeads: () => config.provider === 'icloud'
+    ? invoke<string[]>('icloud_sync_list', { scope: config.endpoint, extension })
+    : listKeys(storageTarget(config), extension) }
+}
+
 export function storageSyncStore(config: StorageConfig): SyncStore {
   const target = storageTarget(config)
   if (config.provider === 'icloud') {

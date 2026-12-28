@@ -135,7 +135,7 @@ export function ClipboardManager({ config, enabled, save, insert }: Props) {
         {durations.map(days => <option key={days} value={days}>{days === 365 ? t('1 年') : days ? t('{0} 天', days) : t('永久保留')}</option>)}</select></label>
       <label className="extension-option">{t('清理时保留收藏')}<input type="checkbox" checked={config.protect} onChange={() => update({ protect: !config.protect })}/></label>
       <div>{t('清理历史记录')}<button className="soft-button destructive-button" disabled={!result?.total || loading} onClick={() => clear()}>{t('清理全部')}</button></div>
-      <p>{t('记录仅保存在此 Mac，不参与项目同步。停用会停止记录，已有内容仍按保留规则清理。')}</p>
+      <p>{t('普通历史仅保存在本机。可单独同步收藏，停用后仍按保留规则清理。')}</p>
     </div> : <>
       <div className="clip-filters">
         <label className="extensions-search"><Search size={15}/><input type="search" value={filter.query ?? ''} placeholder={t('搜索内容或来源应用')} onChange={e => change({ query: e.target.value })}/></label>

@@ -1,10 +1,11 @@
 import { useTranslation } from '../i18n'
-import { useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { ImagePlus, Search, Upload } from 'lucide-react'
 import { iconGroups, icons, searchIcons, type PageIcon } from './icons'
 import { Modal, PageGlyph } from './primitives'
 
-export function IconPicker({ title, selected, close, choose, reset }: {
+export function IconPicker({ title, selected, close, choose, reset, cover }: {
+  cover?: { preview: ReactNode; toggle: () => Promise<void>; upload: (file: File) => Promise<void> }
   title: string; selected?: PageIcon; close: () => void
   choose: (icon: PageIcon) => void | Promise<void>; reset?: () => void | Promise<void>
 }) {
@@ -13,24 +14,48 @@ export function IconPicker({ title, selected, close, choose, reset }: {
   const [group, setGroup] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const upload = useRef<HTMLInputElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const keys = query.trim() ? searchIcons(query) : iconGroups.find(item => item.label === group)?.keys ?? searchIcons('')
 
-  async function apply(update: () => void | Promise<void>, done: () => void) {
+  async function apply(update: () => void | Promise<void>, done?: () => void) {
     if (busy) return
     setBusy(true)
     setError('')
     try {
       await update()
-      done()
+      done?.()
     } catch {
-      setError(t('无法保存图标，请重试。'))
+      setError(done ? t('无法保存图标，请重试。') : t('无法保存封面，请重试'))
     } finally {
       setBusy(false)
     }
   }
 
   return <Modal title={title} dismissDisabled={busy} close={close} wide presentation="sheet" fitContent className="icon-picker-dialog" initialFocus={search}>{dismiss => <>
+    {cover && <div className="page-cover-actions">
+      {cover.preview || <ImagePlus size={18} aria-hidden="true" />}
+      <button type="button" className="soft-button" disabled={busy} onClick={() => upload.current?.click()}>
+        <Upload size={14} />{t('上传封面')}
+      </button>
+      <input hidden ref={upload} type="file" accept="image/*" onChange={event => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (!file) return
+        if (!file.type.startsWith('image/')) return setError(t('请选择图片文件'))
+        if (file.size > 32 * 1024 ** 2) return setError(t('封面图片不能超过 32 MB'))
+        void apply(async () => {
+          const image = new Image()
+          image.src = URL.createObjectURL(file)
+          try { await image.decode() } finally { URL.revokeObjectURL(image.src) }
+          await cover.upload(file)
+        })
+      }} />
+      <button type="button" className="soft-button" disabled={busy} onClick={() => void apply(cover.toggle)}>
+        {cover.preview ? t('移除封面') : t('添加封面')}
+      </button>
+    </div>}
+    {error && <p className="form-error" role="alert">{error}</p>}
     <div className="search-field">
       <Search size={17} aria-hidden="true" />
       <input ref={search} type="search" aria-label={t('搜索图标')} placeholder={t('搜索图标')} value={query}
@@ -54,7 +79,6 @@ export function IconPicker({ title, selected, close, choose, reset }: {
       })}
     </div>
     {!keys.length && <p className="quiet-empty" role="status">{t('没找到匹配的图标')}</p>}
-    {error && <p className="form-error" role="alert">{error}</p>}
     {reset && <div className="modal-actions"><button type="button" className="soft-button" disabled={busy}
       onClick={() => void apply(reset, dismiss)}>{t('恢复默认图标')}</button></div>}
   </>}</Modal>

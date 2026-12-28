@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, type RefObject } from 'react'
-import { AlignLeft, ArrowUpRight, Download, Eye, File, FileArchive, FileCode2, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, IdCard, Maximize2, PanelTop } from 'lucide-react'
+import { AlignLeft, ArrowUpRight, Download, Eye, File, FileArchive, FileCode2, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, IdCard, Maximize2, PanelTop, Pin, Link2 } from 'lucide-react'
 import { ancestry, titleOf, type Asset, type FileDisplay, type Page } from '../../data/model'
 import { fileSize } from '../../files/parts'
 import { getLocale, useTranslation } from '../../i18n'
@@ -25,31 +25,39 @@ function FileBadge({ name, folder }: { name: string; folder?: boolean }) {
 }
 
 // 悬停只读元数据，不拉取附件。阅读和输入两种状态共用一个浮层。
-export function FileMentionDetails({ editor, pages, assets, openPage }: {
+export function FileMentionDetails({ spaceName, spaceNames, editor, pages, assets, openPage }: {
+  spaceName?: string; spaceNames?: Map<string,string>
   editor: RefObject<HTMLDivElement | null>; pages: Page[]; assets: Record<string, Asset>; openPage: OpenPage
 }) {
   const t = useTranslation()
   const [anchor, setAnchor] = useState<HTMLElement>()
+  const [failure, fail] = useState('')
+  const open = useRef(openPage)
+  open.current = openPage
+  const [preview, setPreview] = useState<FileInfo>()
+  const timer = useRef<number>(undefined)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const root = editor.current
     if (!root) return
-    let timer: number | undefined
+
     const mention = (el: EventTarget | null) => el instanceof Element ? el.closest<HTMLElement>('[data-file-mention]') : null
     function show(event: Event) {
       const el = mention(event.target)
       if (!el) return
-      clearTimeout(timer)
-      timer = window.setTimeout(() => { if (el.isConnected) setAnchor(el) }, 180)
+      clearTimeout(timer.current)
+      fail('')
+      timer.current = window.setTimeout(() => { if (el.isConnected) setAnchor(el) }, 180)
     }
     function hide(event: Event) {
       if (event.type !== 'keydown' && !mention(event.target)) return
-      clearTimeout(timer)
-      setAnchor(undefined)
+      clearTimeout(timer.current)
+      if (event.type === 'keydown') setAnchor(undefined)
+      else timer.current = window.setTimeout(() => setAnchor(undefined), 210)
     }
     function click(event: MouseEvent) {
       const el = mention(event.target)
-      if (el?.dataset.fileMention && el.closest('.inline-block-input')) openPage(el.dataset.fileMention, event)
+      if (el?.dataset.fileMention && el.closest('.inline-block-input')) open.current(el.dataset.fileMention, event)
     }
     root.addEventListener('mouseover', show)
     root.addEventListener('focusin', show)
@@ -58,7 +66,7 @@ export function FileMentionDetails({ editor, pages, assets, openPage }: {
     root.addEventListener('click', click)
     root.addEventListener('keydown', hide)
     return () => {
-      clearTimeout(timer)
+      clearTimeout(timer.current)
       root.removeEventListener('mouseover', show)
       root.removeEventListener('focusin', show)
       root.removeEventListener('mouseout', hide)
@@ -66,20 +74,29 @@ export function FileMentionDetails({ editor, pages, assets, openPage }: {
       root.removeEventListener('click', click)
       root.removeEventListener('keydown', hide)
     }
-  }, [editor, openPage])
+  }, [editor])
+  if (preview) return <Suspense fallback={null}><PreviewModal {...preview} close={() => { setPreview(undefined); setAnchor(undefined) }} /></Suspense>
   if (!anchor?.isConnected) return null
   const page = pages.find(p => p.id === anchor.dataset.fileMention && p.fileKind)
   if (!page) return null
   const asset = assets[page.blocks[0]?.asset ?? '']
-  const path = [t('文件'), ...ancestry(page.id, pages).slice(0, -1).map(titleOf)]
+  const path = [spaceNames?.get(page.id) ?? spaceName, t('文件'), ...ancestry(page.id, pages).slice(0, -1).map(titleOf)]
   const modified = new Date(page.updatedAt).toLocaleString(getLocale(), { dateStyle:'medium', timeStyle:'short' })
   return <BlockPopover anchor={anchor} panel={panel} animated className="file-mention-tip">
-    <div role="tooltip">
+    <div role="tooltip" onMouseEnter={() => clearTimeout(timer.current)} onMouseLeave={() => setAnchor(undefined)}>
       <FileBadge name={page.title} folder={page.fileKind === 'folder'} />
       <div className="doc-file-meta"><strong>{titleOf(page)}</strong>
         <small>{page.fileKind === 'folder' ? t('文件夹') : asset ? fileSize(asset.size) : t('附件不可用')} · {modified}</small>
       </div>
-      <div className="doc-file-path"><Folder size={13} />{path.join(' / ')}</div>
+      <div className="doc-file-path"><Folder size={13} />{path.filter(Boolean).join(' / ')}</div>
+      <div className="doc-file-links">
+        {asset && <>
+          <button onClick={() => setPreview({ id: page.blocks[0].asset!, name:page.title, asset })}>{t('预览')}</button>
+          <button onClick={() => void saveFile({ id:page.blocks[0].asset!, asset, name:page.title }).catch(()=>fail(t('附件不可用')))}>{t('下载')}</button>
+        </>}
+        <button onClick={event => { setAnchor(undefined); openPage(page.id, event) }}>{t('在文件中打开')}</button>
+      </div>
+      {failure && <small className="form-error" role="alert">{failure}</small>}
     </div>
   </BlockPopover>
 }
@@ -109,7 +126,13 @@ const modes = [
   ['preview', '文件名和预览', PanelTop],
 ] as const
 
-export function DocumentFile({ file, display = 'card', change, open, report }: {
+async function saveFile(file: FileInfo) {
+  if (file.asset.parts) await (await import('../../files/offline')).ensureOffline(file.id, file.asset)
+  await (await import('../../files/FilePreview')).outputFile(file.id, file.asset, file.name)
+}
+
+export function DocumentFile({ relink, toggleFixed, fixed, file, display = 'card', change, open, report }: {
+  relink?:()=>void; toggleFixed?: () => void; fixed?: boolean
   file: FileInfo; display?: FileDisplay; change: (value: FileDisplay) => void
   open?: MouseEventHandler<HTMLButtonElement>; report: (message: string) => void
 }) {
@@ -150,8 +173,7 @@ export function DocumentFile({ file, display = 'card', change, open, report }: {
   async function download() {
     setBusy(true)
     try {
-      if (file.asset.parts) await (await import('../../files/offline')).ensureOffline(file.id, file.asset)
-      await (await import('../../files/FilePreview')).outputFile(file.id, file.asset, file.name)
+      await saveFile(file)
     } catch (e) { report(t(e instanceof Error ? e.message : String(e))) }
     finally { setBusy(false) }
   }
@@ -171,6 +193,8 @@ export function DocumentFile({ file, display = 'card', change, open, report }: {
       <span className="image-toolbar-divider" />
       {modes.map(([value, label, Icon]) => <button type="button" key={value} title={t(label)} aria-pressed={display === value}
         onClick={() => change(value)}><Icon size={17}/></button>)}
+      {relink && <button type="button" title={t('重新关联文件')} onClick={relink}><Link2 size={15}/></button>}
+      {toggleFixed && <button type="button" title={fixed ? t('跟随最新版本') : t('固定当前版本')} aria-pressed={!!fixed} onClick={toggleFixed}><Pin size={15}/></button>}
       {open && <><span className="image-toolbar-divider" />
         <button type="button" title={t('在文件中打开')} onClick={open}><ArrowUpRight size={17}/></button></>}
     </div>

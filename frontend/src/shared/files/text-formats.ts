@@ -1,0 +1,1 @@
+export const textFile = /\.(txt|log|md|markdown|json|jsonl|yaml|yml|xml|toml|ini|csv|tsv|sql|js|tsx?|jsx|css|html?|scala|rs|java|py|go|sh|rb|c|h|cpp|kt|swift|vue|dart|properties|conf|gradle|proto|lua|php|scss|srt|tex|gitignore)$/i

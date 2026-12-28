@@ -389,3 +389,40 @@ test('文件提及保留正文，独立文件块可切换视图、预览和跟�
   `, { virtualTimeBudget: 9000 })
   assert.deepEqual(result, { intact:true, path:true, linked:true, card:'card', name:'name', preview:'preview', renamed:'revised.txt', label:'@revised.txt', content:'sample text' })
 })
+
+test('双击块间留白插入正文并聚焦，支持分栏和撤销，双击正文不插入', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { Editor } from './frontend/src/shared/editor/Editor'
+    import { documentLayout } from './frontend/src/shared/editor/sections/section-layout'
+    const root = createRoot(document.body.appendChild(document.createElement('main')))
+    const history = { past:[], future:[] }
+    const row = (id, column) => ({id, kind:'text', text:id, column})
+    const left = {group:'g',index:0}
+    let blocks=[row('a'),row('b'),row('c',left),row('d',left),row('e',{group:'g',index:1})]
+    const render=()=>root.render(React.createElement(Editor,{
+      blocks, pages:[], assets:{}, history, pageId:'doc', sections:documentLayout(blocks), folded:new Set(),
+      readPageBlocks:()=>blocks, update:next=>{blocks=next;render()},
+    }))
+    document.head.insertAdjacentHTML('beforeend','<style>.editor-row {min-height:30px;margin:3px 0;padding:2px 0}</style>')
+    const get=s=>document.querySelector(s)
+    function double(target,y){
+      flushSync(()=>target.dispatchEvent(new MouseEvent('dblclick',{clientY:y,bubbles:true,detail:2})))
+    }
+    const gap=id=>get('#block-'+id).getBoundingClientRect().top-1
+    flushSync(render)
+    double(get('#block-a .block-content'),gap('b'))
+    const unchanged=blocks.length===5
+    double(get('.editor'),gap('b'))
+    const focused=document.activeElement.closest('.editor-row')?.dataset.editorBlock===blocks[1].id
+    const inserted=blocks[1].kind==='text'&&blocks[1].text===''&&blocks[2].id==='b'
+    flushSync(()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true})))
+    const undo=blocks.map(b=>b.id).join('')==='abcde'
+    double(get('.editor-column'),gap('d'))
+    const column=blocks[3].text===''&&blocks[3].column?.index===0&&blocks[4].id==='d'
+    finishFixture({unchanged,focused,inserted,undo,column})
+  `, {virtualTimeBudget:3000})
+  assert.deepEqual(result,{unchanged:true,focused:true,inserted:true,undo:true,column:true})
+})
