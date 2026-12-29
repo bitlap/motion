@@ -192,7 +192,7 @@ export function Sidebar({ dueCount, switcher, pages, homeId, current, navigate, 
         <button type="button" className="icon-button" aria-label={t('关闭侧栏')} onClick={drawerMotion.requestDismiss}><X size={20} /></button>
       </header>}
       {switcher}
-      <button className="sidebar-search" onClick={search}><Search size={16} /><span>{t('搜索页面')}</span><kbd>{/mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
+      <button className="sidebar-search" onClick={search}><Search size={16} /><span>{t('搜索资料库')}</span><kbd>{/mac/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
       <nav className="navigation" ref={navigation}>
         <button className={`nav-section nav-row sidebar-files ${filesActive ? 'nav-current' : ''}`} aria-current={filesActive ? 'page' : undefined}
           onClick={event => compact ? drawerMotion.dismissThen(() => navigate(FILES_ID, event)) : navigate(FILES_ID, event)}>

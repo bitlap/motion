@@ -2,6 +2,7 @@ import { createWorkspace, defaultSpaceId, localizeStarterWorkspace, type Workspa
 import { transferPages } from '../navigation/page-tree'
 import { loadWorkspace, saveWorkspace, saveWorkspacePair } from '../../data/storage'
 import type { TabsState } from '../navigation/tabs'
+import type { SearchJump } from '../tools/WorkspaceSearch'
 import type { BlockHistory } from '../../editor/blocks/block-history'
 
 type WorkspaceState = { workspace: Workspace; saveStatus: 'saved' | 'pending' | 'error' }
@@ -80,7 +81,7 @@ export function projectSession(spaceId: string, workspace: Workspace, onLocalCha
   return {
     spaceId,
     tabs: undefined as TabsState | undefined,
-    searchJumps: new Map<string, { pageId: string; blockId?: string }>(),
+    searchJumps: new Map<string, SearchJump>(),
     editHistory,
     snapshot: () => state,
     subscribe(listener: () => void) {

@@ -1,5 +1,5 @@
 import './tasks.css'
-import { Fragment, useEffect, useMemo, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { CalendarDays, CheckCheck, ChevronRight, Flag, Folder, FolderPlus, Inbox, ListTodo, Pencil, Plus, Search, Sun, ListChecks, FileText } from 'lucide-react'
 import { dateKey, revisePage, titleOf, type Page, type ProjectSpace, type Workspace } from '../data/model'
 import { useTranslation } from '../i18n'
@@ -37,7 +37,7 @@ type Props = {
   session: ProjectSession
   spaces: ProjectSpace[]
   getSession: (id: string) => Promise<ProjectSession>
-  initial?: string
+  initial?: { id: string }
   today: string
   open: (task: Task) => void
   report: () => void
@@ -96,8 +96,9 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
   const index = useMemo(() => taskIndex(workspace.pages), [workspace.pages])
   const { tasks, lists, listIds, folders, children } = index
   const [collapsed, collapse] = useState(new Set<string>())
-  const [view, setView] = useState(() => (tasks.find((task) => task.id === initial)?.item.checked ? 'done' : 'all'))
-  const [selected, select] = useState(initial)
+  const [view, setView] = useState('all')
+  const [selected, select] = useState<string>()
+  const activeRow = useRef<HTMLDivElement>(null)
   const [query, search] = useState('')
   const [tag, filter] = useState('')
   const [draft, setDraft] = useState('')
@@ -154,6 +155,16 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
     search('')
     filter('')
   }
+  // 每次搜索跳转都重新定位，包括已在待办页时再次打开同一条结果。
+  useLayoutEffect(() => {
+    if (!initial) return
+    const task = tasks.find((task) => task.id === initial.id)
+    if (!task) return report()
+    choose(task.item.checked ? 'done' : 'all')
+    select(task.id)
+    const frame = requestAnimationFrame(() => activeRow.current?.scrollIntoView({ block: 'nearest' }))
+    return () => cancelAnimationFrame(frame)
+  }, [initial])
   function toggleFolder(id: string, hide: boolean) {
     collapse((previous) => {
       const next = new Set(previous)
@@ -382,6 +393,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
                 return (
                   <div
                     key={id}
+                    ref={id === selected ? activeRow : undefined}
                     className="task-row"
                     data-active={id === selected || undefined}
                     draggable

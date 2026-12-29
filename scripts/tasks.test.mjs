@@ -199,3 +199,72 @@ test('文档加入待办、中心勾选、回到来源以及新建任务', { ski
   `)
   assert.deepEqual(result, [true, true, '测试', true, '测试', true])
 })
+
+test('资料库跨空间搜索任务，区分普通复选框并在已打开的待办页重新定位', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import App from './frontend/src/shared/workspace/App'
+    import {translate} from './frontend/src/shared/i18n'
+    import {saveWorkspace,selectProjectSpace} from './frontend/src/shared/data/storage'
+    import {createEmptyWorkspace,block} from './frontend/src/shared/data/model'
+    import {independentTask,newList,newListFolder} from './frontend/src/shared/tasks/tasks'
+    ;(async()=>{
+      const here=createEmptyWorkspace(), other=createEmptyWorkspace()
+      here.pages[0].title='发布计划'
+      const folder=newListFolder('工程'), list=newList('迭代',folder.id)
+      here.pages[0].blocks=[block('todo','普通复选框'),{...block('todo','文档发布'),task:{listId:list.id}}]
+      here.pages.push(folder,list,independentTask('独立待办',{notes:'重试',tags:['研发'],steps:[{id:'s',text:'验收',done:false}]},true))
+      other.pages.push(independentTask('异地任务',{notes:'预上线'}))
+      await saveWorkspace('default',here)
+      await saveWorkspace('peer',other)
+      await selectProjectSpace('peer',{id:'peer',name:'Other'})
+      await selectProjectSpace('default')
+      createRoot(document.body.appendChild(document.createElement('main'))).render(React.createElement(App))
+      const find=s=>document.querySelector(s)
+      const results=()=>Array.from(document.querySelectorAll('.search-results button strong'),el=>el.textContent)
+      const wait=async fn=>{
+        for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,20))}
+        throw Error('等待失败 '+fn+' '+document.body.textContent.slice(-300))
+      }
+      const search=async query=>{
+        if(!find('.library-search')) {
+          if(find('.task-center')) window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))
+          else find('.sidebar-search').click()
+          await wait(()=>find('.library-search input'))
+        }
+        const input=find('.library-search input')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,query)
+        flushSync(()=>input.dispatchEvent(new Event('input',{bubbles:true})))
+        await wait(()=>find('.search-results')?.getAttribute('aria-busy')==='false')
+        return results()
+      }
+      const open=async name=>{
+        find('.library-search input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+        await wait(()=>!find('.library-search') && find('.task-title')?.value===name)
+      }
+      await wait(()=>find('.sidebar-tasks'))
+      const plain=await search('type:task 普通复选框')
+      const linked=await search('文档发布')
+      const docs=await search('type:doc 文档发布')
+      await search('')
+      const tab=Array.from(document.querySelectorAll('.manage-tabs button')).find(el=>el.textContent===translate('待办'))
+      flushSync(()=>tab.click())
+      await wait(()=>results().length===3)
+      const filtered=results().sort()
+      const grouped=await search('type:task in:工程 迭代 is:open')
+      await open('文档发布')
+      const done=await search('is:done 重试 研发 验收')
+      await open('独立待办')
+      const checked=!!find('nav [data-view=done][aria-current]')
+      const peer=await search('space:Other type:task 预上线')
+      await open('异地任务')
+      finishFixture({plain,linked,docs,filtered,grouped,done,checked,peer})
+    })().catch(e=>finishFixture({error:String(e)}))
+  `, { waitForResult: true })
+  assert.deepEqual(result, {
+    plain:[], linked:['文档发布'], docs:['发布计划'], filtered:['文档发布','独立待办','异地任务'].sort(),
+    grouped:['文档发布'], done:['独立待办'], checked:true, peer:['异地任务'],
+  })
+})

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -62,7 +62,14 @@ export async function runEditorFixture(contents, { virtualTimeBudget, nativePlat
   let server
   try {
     const { outputFiles } = await build({
-      plugins: inMemoryAssets ? [memoryAssets] : [],
+      plugins: [...(inMemoryAssets ? [memoryAssets] : []), {
+        name: 'vite-raw',
+        setup(build) {
+          build.onLoad({ filter: /LICENSE$/ }, async ({ path, suffix }) => {
+            if (suffix === '?raw') return { contents: await readFile(path), loader: 'text' }
+          })
+        },
+      }],
       stdin: { resolveDir: process.cwd(), contents },
       bundle: true, loader: { '.css': 'empty' }, jsx: 'automatic', platform: 'browser', format: 'iife', write: false,
       define: { 'import.meta.env': JSON.stringify({ VITE_MOTION_PLATFORM: nativePlatform }) },

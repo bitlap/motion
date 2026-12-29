@@ -1,20 +1,43 @@
 import { ReplacePanel } from './ReplacePanel'
 import { accepts, parseSearch, normalize, indexFile, kinds } from './search-index'
 import type { Asset, Block } from '../../data/model'
-import { ArrowUpRight, Search } from 'lucide-react'
+import { ArrowUpRight, Circle, CircleCheck, Search } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { accessiblePages, titleOf, type Page, type ProjectSpace, type Workspace } from '../../data/model'
 import { blockPlainText } from '../../sheet/sheet'
 import { boardText } from '../../data/board'
-import { useTranslation } from '../../i18n'
+import { translate, useTranslation } from '../../i18n'
+import { pageTasks, taskId, TASKS_ID, type Task } from '../../tasks/tasks'
 import { Modal, PageGlyph } from '../../ui/primitives'
 import type { OpenPage } from '../navigation/tabs'
 
 export type SearchScope = 'all' | 'space' | 'page'
-export type SearchJump = { pageId: string; blockId?: string }
-type SearchResult = SearchJump & { space: ProjectSpace; page: Page; path:string; text: string; score: number }
+export type SearchJump = { pageId: string; blockId?: string; taskId?: string }
+type SearchResult = SearchJump & { space: ProjectSpace; page: Page; task?: Task; path:string; text: string; score: number }
 type SearchField = { blockId?: string; text: string; normalized: string; score: number }
-type SearchEntry = { page: Page; path:string; fields: SearchField[]; files:{id:string;asset:Asset;name:string;blockId?:string}[] }
+type SearchEntry = { page: Page; task?: Task; path:string; fields: SearchField[]; files:{id:string;asset:Asset;name:string;blockId?:string}[] }
+
+function resultTitle(result: SearchResult) {
+  return result.task ? result.task.item.text || translate('未命名待办') : titleOf(result.page)
+}
+
+function taskEntry(task: Task, byId: Map<string, Page>): SearchEntry {
+  const { page, item, data } = task
+  const list = data.listId ? byId.get(data.listId) : undefined
+  const folder = list?.parentId ? byId.get(list.parentId) : undefined
+  const path = [
+    folder?.taskRecord === 'folder' && titleOf(folder),
+    list?.taskRecord === 'list' ? titleOf(list) : translate('收集箱'),
+    !page.taskRecord && titleOf(page),
+  ].filter(Boolean).join(' / ')
+  const detail = [
+    data.tags?.map(tag => '#' + tag).join(' '), data.notes,
+    ...(data.steps ?? []).map(step => (step.done ? '☑ ' : '☐ ') + step.text),
+  ].filter(Boolean).join('\n')
+  const fields = [item.text, detail, [path, data.due, data.time].filter(Boolean).join(' ')]
+    .map((text, i) => ({ text, normalized: normalize(text), score: 4 - i }))
+  return { page, task, path, fields, files: [] }
+}
 
 const fieldsByBlock = new WeakMap<Block,SearchField>()
 function blockField(block:Block) {
@@ -28,14 +51,15 @@ function blockField(block:Block) {
 
 function indexWorkspace(workspace: Workspace): SearchEntry[] {
   const properties = new Map<string, string>()
-  const pages = accessiblePages(workspace.pages)
+  const visible = accessiblePages(workspace.pages, true)
+  const pages = visible.filter(page => !page.taskRecord)
   for (const page of pages) {
     for (const row of page.database?.rows ?? []) {
       properties.set(row.pageId, Object.values(row.values).map(String).join(' '))
     }
   }
-  const byId = new Map(pages.map(page => [page.id,page]))
-  return pages.map(page => {
+  const byId = new Map(visible.map(page => [page.id,page]))
+  const entries: SearchEntry[] = pages.map(page => {
     let parent = page.parentId
     const path:string[] = []
     const seen = new Set<string>()
@@ -58,12 +82,26 @@ function indexWorkspace(workspace: Workspace): SearchEntry[] {
     ].filter(field => field.text).map(field => 'normalized' in field ? field as SearchField : { ...field, normalized: normalize(field.text) })
     return { page, fields, path:path.join(' / '), files }
   })
+  for (const page of visible) {
+    for (const task of pageTasks(page)) entries.push(taskEntry(task, byId))
+  }
+  return entries
 }
 
 function search(entries: SearchEntry[], space: ProjectSpace, terms: string[], filters:Map<string,string>, pageId?: string): SearchResult[] {
-  return entries.flatMap(({ page, fields, path }) => {
-    if (!accepts(page,space,filters,path)) return []
+  const hits: SearchResult[] = entries.flatMap(({ page, fields, path, task }): SearchResult[] => {
+    if (task && (pageId || (!terms.length && !filters.size))) return []
+    if (!accepts(page,space,filters,path,task)) return []
     if (pageId && page.id !== pageId) return []
+    if (task) {
+      let score = 0
+      for (const term of terms) {
+        const field = fields.find(field => field.normalized.includes(term))
+        if (!field) return []
+        score += field.score
+      }
+      return [{ page, space, task, path, pageId: TASKS_ID, taskId: task.id, text: fields[1].text, score: terms.length ? score + 4 : 0 }]
+    }
     const base = { page, pageId: page.id, space, path }
     if (!terms.length) return [{ ...base, text: fields.find(field => field.blockId)?.text ?? '', score: 0 }]
     const covered = new Set<string>()
@@ -77,6 +115,9 @@ function search(entries: SearchEntry[], space: ProjectSpace, terms: string[], fi
     if (covered.size !== terms.length) return []
     return matches.sort((a, b) => b.score - a.score).slice(0, 1)
   })
+  // 同一个待办块命中正文和待办时只展示待办。限定文档或页内查找时仍跳到原块。
+  const taskHits = new Set(hits.flatMap(hit => hit.task && !hit.page.taskRecord ? [hit.task.id] : []))
+  return taskHits.size ? hits.filter(hit => !hit.blockId || !taskHits.has(taskId(hit.pageId, hit.blockId))) : hits
 }
 
 function excerpt(text: string, terms: string[]) {
@@ -130,6 +171,8 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
   const parsed = useMemo(()=>parseSearch(query,kind,scope==='page'),[query,kind,scope])
   const {terms,filters} = parsed
   const filtered = terms.length>0 || filters.size>0
+  const searchFiles = scope !== 'page' && terms.length > 0 &&
+    !['task', 'todo', kinds.task].includes(filters.get('type') ?? '') && !['done', 'open'].includes(filters.get('is') ?? '')
   const searchingAll = scope === 'all' && filtered
   const current = useMemo(() => indexWorkspace(workspace), [workspace])
 
@@ -151,11 +194,15 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
     groups.flatMap(g=>search(g.entries,g.space,terms,filters,scope==='page'?page?.id:undefined)),[groups,scope,page,parsed])
   const [body,setBody] = useState<{base:SearchResult[]; hits:SearchResult[]; done:boolean}>()
   useEffect(()=>{
-    if (!terms.length || scope==='page') return
+    if (!searchFiles) return
     let live = true
     const hits:SearchResult[] = []
     const timer = window.setTimeout(async()=>{
-      const found = new Set(immediate.map(r=>r.page))
+      const found = new Set(immediate.filter(r => {
+        if (!r.task) return true
+        const title = normalize(r.task.item.text)
+        return terms.every(term => title.includes(term))
+      }).map(r => r.page))
       let last = performance.now()
       for (const group of groups) for (const entry of group.entries) {
         if (!live) return
@@ -181,7 +228,7 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
   },[immediate,groups,parsed,scope])
   const matches = useMemo(()=>[...immediate,...(body?.base===immediate?body.hits:[])]
     .sort((a,b)=>b.score-a.score || b.page.updatedAt.localeCompare(a.page.updatedAt)),[immediate,body])
-  const indexing = scope!=='page' && terms.length>0 && (body?.base!==immediate || !body.done)
+  const indexing = searchFiles && (body?.base!==immediate || !body.done)
   const results = matches.slice(0, filtered ? 100 : 18)
   const index = Math.min(active, results.length - 1)
 
@@ -195,7 +242,8 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
     setOpening(true)
     setError(false)
     try {
-      await open(result.space.id, { pageId: result.pageId, blockId: result.blockId }, gesture)
+      const jump = result.task ? { pageId: TASKS_ID, taskId: result.task.id } : { pageId: result.pageId, blockId: result.blockId }
+      await open(result.space.id, jump, gesture)
       close()
     } catch { setError(true); setOpening(false) }
   }
@@ -205,7 +253,7 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
     <div className="search-field">
       <Search size={19} aria-hidden="true" />
       <input ref={input} type="search" value={query} aria-label={t(scope === 'page' ? '页内查找' : '搜索资料库')}
-        placeholder={t('搜标题、正文或多维表格内容')}
+        placeholder={scope === 'page' ? t('页内查找') : t('搜文档、待办、文件或表格')}
         onChange={event => { keyboard.current = true; setQuery(event.target.value); setActive(0); setError(false) }}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229 || !results.length || scope === 'page' && replacing) return
@@ -242,22 +290,24 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
       <div className="search-label" role="status">{searchingAll && !other ? t('正在搜索其他空间…') : indexing ? t('正在检索本机文件…') : filtered
         ? t('{0} 条结果', matches.length) : scope !== 'page' ? t('近期修改') : ''}</div>
       {searchingAll && unavailable > 0 && <p className="quiet-empty">{t('{0} 个空间暂时无法搜索', unavailable)}</p>}
-      {results.map((item, position) => <button key={`${item.space.id}:${item.pageId}:${item.blockId ?? position}`}
+      {results.map((item, position) => <button key={`${item.space.id}:${item.pageId}:${item.taskId ?? item.blockId ?? position}`}
         ref={position === index ? selected : undefined} className={position === index ? 'highlight' : ''}
         disabled={opening} onPointerMove={() => setActive(position)} onClick={event => void choose(item, event)}>
-        <PageGlyph icon={item.page.icon} />
-        <span><strong><SearchText text={titleOf(item.page)} terms={terms} /></strong>
-          {item.text && <small><SearchText text={excerpt(item.text, terms)} terms={terms} /></small>}</span>
+        {item.task ? (item.task.item.checked ? <CircleCheck size={16} /> : <Circle size={16} />) : <PageGlyph icon={item.page.icon} />}
+        <span><strong><SearchText text={resultTitle(item)} terms={terms} /></strong>
+          {item.task ? <small><SearchText terms={terms} text={[item.task.item.checked ? t('已完成') : t('待办'), item.task.data.due, item.path].filter(Boolean).join(' · ')} /></small>
+            : item.text && <small><SearchText text={excerpt(item.text, terms)} terms={terms} /></small>}</span>
         {searchingAll && <small className="search-space-name">{item.space.name}</small>}
         <ArrowUpRight size={15} aria-hidden="true" />
       </button>)}
-      {!results.length && filtered && !indexing && !(searchingAll && !other) && <div className="quiet-empty">{t('没找到匹配的页面')}</div>}
+      {!results.length && filtered && !indexing && !(searchingAll && !other) && <div className="quiet-empty">{t('没找到匹配的内容')}</div>}
       {error && <p className="form-error" role="alert">{t('无法打开页面')}</p>}
     </div>
     {scope!=='page' && <aside className="search-preview">{preview && <>
       <small>{[preview.space.name,preview.path].filter(Boolean).join(' / ')}</small>
-      <h3>{titleOf(preview.page)}</h3>
-      <small>{new Date(preview.page.updatedAt).toLocaleString()}</small>
+      <h3><SearchText text={resultTitle(preview)} terms={terms} /></h3>
+      <small>{preview.task ? [preview.task.item.checked ? t('已完成') : t('待办'), preview.task.data.due, preview.task.data.time].filter(Boolean).join(' ')
+        : new Date(preview.page.updatedAt).toLocaleString()}</small>
       <p><SearchText text={preview.text.length>700 && terms.length ? excerpt(preview.text,terms) : preview.text.slice(0,700)} terms={terms}/></p>
       <button className="soft-button" onClick={event=>void choose(preview,event)}>{t('打开')}</button>
     </>}</aside>}

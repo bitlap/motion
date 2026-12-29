@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { isMacDesktop } from '../../../platform/runtime'
 import type { Asset, Page, ProjectSpace } from '../../data/model'
+import type { Task } from '../../tasks/tasks'
 import { textFile } from '../../files/text-formats'
 import { readFile } from '../../files/storage'
 
@@ -8,6 +9,7 @@ export const normalize = (text: string) => text.normalize('NFKC').toLocaleLowerC
 export const kinds = {
   all: '全部',
   doc: '文档',
+  task: '待办',
   sheet: '表格',
   database: '多维表格',
   file: '文件',
@@ -30,7 +32,7 @@ export function parseSearch(query: string, kind: string, literal = false) {
   return { terms: [...terms], filters }
 }
 
-export function accepts(page: Page, space: ProjectSpace, filters: Map<string, string>, path: string) {
+export function accepts(page: Page, space: ProjectSpace, filters: Map<string, string>, path: string, task?: Task) {
   for (const [key, value] of filters) {
     switch (key) {
       case 'space':
@@ -49,16 +51,21 @@ export function accepts(page: Page, space: ProjectSpace, filters: Map<string, st
         if (!(Date.parse(page.updatedAt) < Date.parse(value + 'T00:00:00'))) return false
         break
       case 'is':
+        if (value === 'done' || value === 'open') {
+          if (!task || !!task.item.checked !== (value === 'done')) return false
+          break
+        }
         if (!['favorite', 'starred', '收藏'].includes(value) || !page.favorite) return false
         break
       case 'lang':
-        if (!page.blocks.some((b) => b.kind === 'code' && normalize(b.extra ?? '') === value)) return false
+        if (task || !page.blocks.some((b) => b.kind === 'code' && normalize(b.extra ?? '') === value)) return false
         break
       case 'type':
       case 'has': {
         const base = page.fileKind || (page.database ? 'database' : page.sheet ? 'sheet' : 'doc')
         if (
           !value.split(',').some((type) => {
+            if (task) return key === 'type' && (type === 'task' || type === 'todo' || type === kinds.task)
             if (
               key === 'type' &&
               (type === base || type === kinds[base as keyof typeof kinds] || (type === 'document' && base === 'doc'))

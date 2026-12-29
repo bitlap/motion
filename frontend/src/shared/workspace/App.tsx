@@ -163,7 +163,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const space = catalog.spaces.find(item => item.id === spaceId)!
   const { workspace, saveStatus } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { commit } = session
-  const [taskSelection, selectTask] = useState<string>()
+  const [taskSelection, selectTask] = useState<{ tabId: string; id: string }>()
   const [today, setToday] = useState(() => dateKey(new Date()))
   useEffect(() => {
     const refresh = () => setToday(dateKey(new Date()))
@@ -309,7 +309,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   }
 
   function searchWorkspace(scope: SearchScope) {
-    const fileSearch = layout.current?.querySelector<HTMLInputElement>('.sf-search input')
+    const fileSearch = layout.current?.querySelector<HTMLInputElement>('.sf-search input, .task-search input')
     if (scope === 'page' && fileSearch && !document.querySelector('dialog[open]')) {
       fileSearch.focus()
       fileSearch.select()
@@ -403,7 +403,6 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const page = active === null ? home : pageById.get(active)
   const browsing = page?.id === FILES_ID || !!page?.fileKind
   const tasksOpen = page?.id === TASKS_ID
-  useEffect(() => { if (!tasksOpen) selectTask(undefined) }, [tasksOpen])
   const dataPage = !!(tasksOpen || browsing || page?.sheet || page?.database)
   const view = page?.database?.view
   useLayoutEffect(() => {
@@ -441,8 +440,13 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   }, [changeFolds, sections])
   useLayoutEffect(() => {
     const jump = session.searchJumps.get(selectedTab.id)
+    if (taskSelection && (page?.id !== TASKS_ID || taskSelection.tabId !== selectedTab.id)) selectTask(undefined)
     if (!jump || jump.pageId !== page?.id) return
     session.searchJumps.delete(selectedTab.id)
+    if (jump.pageId === TASKS_ID) {
+      selectTask(jump.taskId ? { tabId: selectedTab.id, id: jump.taskId } : undefined)
+      return
+    }
     const { blockId } = jump
     const target = blockId && scroll.current?.querySelector(`#${CSS.escape(`block-${blockId}`)}`)
     if (!target) {
@@ -842,7 +846,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
         }}>
         {tasksOpen ? <Suspense fallback={null}>
           <TaskCenter key={selectedTab.id} session={session} spaces={catalog.spaces} getSession={getSession} today={today}
-            initial={taskSelection} open={task => navigate(task.page.id, { blockId: task.item.id })}
+            initial={taskSelection?.tabId === selectedTab.id ? taskSelection : undefined} open={task => navigate(task.page.id, { blockId: task.item.id })}
             report={() => inform(t('无法读写待办，请重试'), true)} />
         </Suspense> : page && browsing ? <Suspense fallback={null}>
           <FileBrowser linked={linked} pinAndTrash={pinAndTrash} ref={fileCommands} onDirty={setFileDirty} key={page.id} active={page} workspace={workspace} pages={available} cloud={cloud} navigate={navigate} commit={commit}
@@ -871,7 +875,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
             {page.database ? <DatabaseView standalone database={page.database} pages={available} {...databaseActions(page.id)} />
-              : <Editor pageId={page.id} openTask={id => { selectTask(taskId(page.id, id)); navigate(TASKS_ID) }} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
+              : <Editor pageId={page.id} openTask={id => navigate(TASKS_ID, undefined, { pageId: TASKS_ID, taskId: taskId(page.id, id) })} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
                 requestFiles={catalog.spaces.length>1 ? ()=>requestFiles(true) : undefined} pages={linked.pages} spaceNames={linked.names} spaceName={space.name} assets={linked.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
                 session.editHistory.set(page.id, blockHistory)
                 void commit(latest => {
@@ -915,7 +919,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
         </div> : <div className="startup"><button className="primary" onClick={() => setOverlay({ kind: 'new', parentId: null })}>{t('新建页面')}</button></div>}
       </div>
     </main>
-    {overlay?.kind === 'search' && <WorkspaceSearch key={overlay.scope} initialScope={overlay.scope} page={page}
+    {overlay?.kind === 'search' && <WorkspaceSearch key={overlay.scope} initialScope={overlay.scope} page={tasksOpen ? undefined : page}
       workspace={workspace} space={space} spaces={catalog.spaces} loadSpace={loadSpace} close={close}
       replace={page && !dataPage ? { blocks, commit(next) {
         if (session.snapshot().workspace.pages.find(item => item.id === page.id)?.blocks !== page.blocks) return
@@ -1044,8 +1048,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
         close()
         const record = workspace.pages.find(p=>p.id===id)
         if (record?.taskRecord) {
-          selectTask(record.blocks[0] && taskId(id,record.blocks[0].id))
-          navigate(TASKS_ID)
+          navigate(TASKS_ID, undefined, { pageId: TASKS_ID, taskId: record.blocks[0] && taskId(id,record.blocks[0].id) })
         } else navigate(id)
       }} />}
     {overlay?.kind === 'settings' && <SettingsPanel manageSync={() => setOverlay({ ...overlay, child: 'sync-manager' })} showBackups={isDesktop && storage ? () => setOverlay({ ...overlay, child: 'backups' }) : undefined} section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
@@ -1297,7 +1300,11 @@ function App() {
       for (const space of opened.catalog.spaces) {
         if (space.id === opened.catalog.activeId || (targetSpace && targetSpace !== space.id)) continue
         const target = await getSession(space.id).catch(() => undefined)
-        if (!target || !accessiblePages(target.snapshot().workspace.pages).some(page => page.id === id)) continue
+        if (!target) continue
+        const pages = target.snapshot().workspace.pages
+        if (id === TASKS_ID && jump?.taskId) {
+          if (!accessiblePages(pages, true).some(p => pageTasks(p).some(task => task.id === jump.taskId))) continue
+        } else if (!accessiblePages(pages).some(page => page.id === id)) continue
         if (changing.current || activeSpace.current !== opened.catalog.activeId) throw new Error(t('正在切换项目空间'))
         const tab = newTab ? makeTab(id) : undefined
         if (jump) {
