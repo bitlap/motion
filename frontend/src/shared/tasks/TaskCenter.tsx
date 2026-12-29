@@ -242,7 +242,15 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
   }
   const cross = active === 'today' && spaces.length > 1
   return (
-    <section className="task-center">
+    <section
+      className="task-center"
+      onClick={(e) => {
+        if (!current || editor || !(e.target instanceof Element)) return
+        if (e.target.matches('.task-center, .task-center > nav, .task-main, .task-main > header, .task-rows, .task-rows > section')) {
+          select(undefined)
+        }
+      }}
+    >
       <nav>
         {smart.map((id) => nav(id, t(filters[id][1])))}
         <h4>

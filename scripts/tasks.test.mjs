@@ -107,8 +107,16 @@ test('文档加入待办、中心勾选、回到来源以及新建任务', { ski
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'测试')
       flushSync(()=>input.dispatchEvent(new Event('input',{bubbles:true})))
       click('.task-create button')
-      window.finishFixture([opened===page.blocks[0].id,state.workspace.pages[0].blocks[0].checked,find('.task-title').value])
+      click('.task-detail')
+      click('.task-search input')
+      const title=find('.task-title').value
+      click('.task-rows')
+      const closed=!find('.task-detail') && !find('.task-row[data-active]')
+      click('.task-line')
+      const reopened=find('.task-title').value
+      click('.task-center > nav')
+      window.finishFixture([opened===page.blocks[0].id,state.workspace.pages[0].blocks[0].checked,title,closed,reopened,!find('.task-detail')])
     } catch(e){window.finishFixture(String(e))}
   `)
-  assert.deepEqual(result, [true, true, '测试'])
+  assert.deepEqual(result, [true, true, '测试', true, '测试', true])
 })
