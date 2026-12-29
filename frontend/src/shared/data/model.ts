@@ -60,8 +60,8 @@ export type Row = { pageId: string; values: Record<string, Cell> }
 export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[]; titleFormat?: CellFormat }
 export type PageVersion = { id: string; capturedAt: string; title: string; blocks: Block[] }
 export type Page = {
-  // 独立任务与清单复用页面的版本和删除协议，不进入文档树。
-  taskRecord?: 'item' | 'list'
+  // 独立任务、清单和一级清单文件夹复用页面的版本和删除协议，不进入文档树。
+  taskRecord?: 'item' | 'list' | 'folder'
   listColor?: TextColor
   listRank?: number
   fileKind?: 'file' | 'folder'

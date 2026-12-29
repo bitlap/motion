@@ -33,12 +33,21 @@ export function pageTasks(page: Page) {
   return tasks
 }
 
+function listIndex(visible: Page[]) {
+  const lists = visible.filter((p) => p.taskRecord === 'list').sort((a, b) => (a.listRank ?? 0) - (b.listRank ?? 0))
+  const folders = visible.filter((p) => p.taskRecord === 'folder')
+  const children = new Map<string | null, Page[]>([[null, []]])
+  for (const folder of folders) children.set(folder.id, [])
+  for (const list of lists) (children.get(list.parentId) ?? children.get(null)!).push(list)
+  return { lists, folders, children }
+}
+
 export function taskIndex(pages: Page[]) {
   const visible = accessiblePages(pages, true)
-  const lists = visible.filter((p) => p.taskRecord === 'list').sort((a, b) => (a.listRank ?? 0) - (b.listRank ?? 0))
-  const listIds = new Set(lists.map((p) => p.id))
+  const index = listIndex(visible)
+  const listIds = new Set(index.lists.map((p) => p.id))
   const tasks = visible.flatMap(pageTasks).sort((a, b) => (a.data.rank ?? 0) - (b.data.rank ?? 0))
-  return { lists, listIds, tasks }
+  return { ...index, listIds, tasks }
 }
 
 export function weekDates(today: string) {
@@ -74,8 +83,34 @@ export function independentTask(text: string, data: TaskData, checked = false): 
   return { ...newPage(null, text, 'to-do'), taskRecord: 'item', blocks: [{ ...block('todo', text), checked, task: data }] }
 }
 
-export function newList(title: string): Page {
-  return { ...newPage(null, title, 'clipboard'), taskRecord: 'list', listColor: 'blue', blocks: [], listRank: Date.now() }
+export function newList(title: string, parentId: string | null = null): Page {
+  return { ...newPage(parentId, title, 'clipboard'), taskRecord: 'list', listColor: 'blue', blocks: [], listRank: Date.now() }
+}
+
+export function newListFolder(title: string): Page {
+  return { ...newPage(null, title, 'folder'), taskRecord: 'folder', blocks: [] }
+}
+
+export function moveList(w: Workspace, id: string, parentId: string | null, targetId?: string): Workspace {
+  const { lists, children } = listIndex(w.pages)
+  const source = lists.find((list) => list.id === id)
+  const siblings = children.get(parentId)
+  if (!source || !siblings || (source.parentId === parentId && !targetId)) return w
+  const target = siblings.find((list) => list.id === targetId)
+  const sameFolder = source.parentId === parentId
+  const ranks = target
+    ? reorder(
+        sameFolder ? siblings : [...siblings, source],
+        source,
+        target,
+        sameFolder && siblings.indexOf(source) < siblings.indexOf(target),
+        (p) => p.listRank ?? 0,
+      )
+    : new Map([[source, (siblings.at(-1)?.listRank ?? 0) + 1024]])
+  return {
+    ...w,
+    pages: w.pages.map((p) => ranks.has(p) ? revisePage(p, { ...p, parentId, listRank: ranks.get(p) }) : p),
+  }
 }
 
 export function editTask(w: Workspace, target: Task, patch: TaskChange | 'remove' | 'detach'): Workspace {
@@ -106,7 +141,11 @@ export function removeRecord(w: Workspace, record: Page) {
   if (!page) return w
   return {
     ...w,
-    pages: w.pages.filter((p) => p !== page),
+    pages: w.pages.filter((p) => p !== page).map((p) =>
+      page.taskRecord === 'folder' && p.taskRecord === 'list' && p.parentId === page.id
+        ? revisePage(p, { ...p, parentId: null })
+        : p,
+    ),
     purgedPages: mergeDeletionPages(w.purgedPages, { [page.id]: [pageFingerprint(page)] }),
   }
 }

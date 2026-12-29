@@ -616,8 +616,10 @@ test('文档待办和独立任务通过已有空间协议双设备同步，双�
   const a = device(workspace()), b = device(workspace())
   const sync = async client => assert.equal((await syncSpaces(remote, client.repo, client.storage, 'tasks')).errors.length, 0)
   await sync(a); await sync(b)
-  const todo = { id: 'block', kind: 'todo', text: '发布', task: { tags: ['开发'], due: '2027-01-02' } }
-  a.edit(workspace(page('task', '发布', { taskRecord: 'item', blocks: [todo] }), page('doc','记录',{blocks:[todo]})))
+  const todo = { id: 'block', kind: 'todo', text: '发布', task: { listId: 'list', tags: ['开发'], due: '2027-01-02' } }
+  const folder = page('folder', '', { taskRecord: 'folder', blocks: [] })
+  const list = page('list', '', { taskRecord: 'list', parentId: folder.id, listColor: 'blue', listRank: 1, blocks: [] })
+  a.edit(workspace(folder, list, page('task', '发布', { taskRecord: 'item', blocks: [todo] }), page('doc','记录',{blocks:[todo]})))
   await sync(a); await sync(b)
   const first = a.get(), second = b.get()
   first.pages.find(p=>p.id==='doc').blocks[0].checked=true
@@ -628,6 +630,9 @@ test('文档待办和独立任务通过已有空间协议双设备同步，双�
     const rows=client.get().pages
     assert.equal(rows.find(p=>p.id==='doc').blocks[0].checked,true)
     assert.equal(rows.find(p=>p.taskRecord==='item').blocks[0].task.priority,'high')
-    assert.equal(rows.length,3)
+    assert.equal(rows.find(p=>p.taskRecord==='list').parentId,folder.id)
+    assert.equal(rows.find(p=>p.taskRecord==='folder').parentId,null)
+    assert.equal(rows.find(p=>p.id==='doc').blocks[0].task.listId,list.id)
+    assert.equal(rows.length,5)
   }
 })

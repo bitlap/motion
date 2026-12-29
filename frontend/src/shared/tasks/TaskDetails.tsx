@@ -4,17 +4,37 @@ import { key, titleOf, type Page, type TaskData } from '../data/model'
 import { textColors } from '../editor/text/text-colors'
 import { useTranslation } from '../i18n'
 import { Modal, PageGlyph } from '../ui/primitives'
-import type { Task, TaskChange } from './tasks'
+import type { Task, TaskChange, taskIndex } from './tasks'
 
 const icons = ['clipboard', 'book', 'home', 'target', 'star', 'inbox', 'calendar', 'folder'] as const
 
+type ListGroups = Pick<ReturnType<typeof taskIndex>, 'folders' | 'children' | 'listIds'>
+
+export function ListOptions({ groups, manage }: { groups: ListGroups; manage?: boolean }) {
+  const t = useTranslation()
+  const options = (id: string | null) => groups.children.get(id)?.map((list) => (
+    <option key={list.id} value={list.id}>{titleOf(list)}</option>
+  ))
+  return <>
+    {options(null)}
+    {groups.folders.map((folder) => (
+      <optgroup key={folder.id} label={titleOf(folder)}>
+        {options(folder.id)}
+        {manage && <option value={folder.id}>{t('编辑文件夹')}</option>}
+      </optgroup>
+    ))}
+  </>
+}
+
 export function ListEditor({
   list,
+  folders,
   close,
   save,
   remove,
 }: {
   list: Page
+  folders: Page[]
   close: () => void
   save: (list: Page) => void
   remove?: () => void
@@ -23,8 +43,11 @@ export function ListEditor({
   const [draft, set] = useState(list)
   const [confirm, ask] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const folder = list.taskRecord === 'folder'
+  const title = folder ? (remove ? t('编辑文件夹') : t('新建文件夹')) : (remove ? t('编辑清单') : t('新建清单'))
+  const name = folder ? t('文件夹名称') : t('清单名称')
   return (
-    <Modal title={remove ? t('编辑清单') : t('新建清单')} close={close} initialFocus={input}>
+    <Modal title={title} close={close} initialFocus={input}>
       <form
         className="form-stack task-config"
         onSubmit={(event) => {
@@ -36,12 +59,21 @@ export function ListEditor({
       >
         <input
           ref={input}
-          aria-label={t('清单名称')}
-          placeholder={t('清单名称')}
+          aria-label={name}
+          placeholder={name}
           value={draft.title}
           onChange={(e) => set({ ...draft, title: e.target.value })}
         />
-        <div style={{ color: 'var(--text-' + draft.listColor + ')' }}>
+        {!folder && folders.length > 0 && (
+          <label>
+            {t('所属文件夹')}
+            <select value={draft.parentId ?? ''} onChange={(e) => set({ ...draft, parentId: e.target.value || null })}>
+              <option value="">{t('无文件夹')}</option>
+              {folders.map((p) => <option key={p.id} value={p.id}>{titleOf(p)}</option>)}
+            </select>
+          </label>
+        )}
+        {!folder && <div style={{ color: 'var(--text-' + draft.listColor + ')' }}>
           {icons.map((icon) => (
             <button
               key={icon}
@@ -53,8 +85,8 @@ export function ListEditor({
               <PageGlyph icon={icon} size={19} />
             </button>
           ))}
-        </div>
-        <div>
+        </div>}
+        {!folder && <div>
           {textColors.map(([color, label]) => (
             <button
               key={color}
@@ -66,10 +98,10 @@ export function ListEditor({
               <i style={{ background: 'var(--text-' + color + ')' }} />
             </button>
           ))}
-        </div>
+        </div>}
         {confirm ? (
           <div className="modal-actions">
-            <span>{t('任务将移至收集箱')}</span>
+            <span>{folder ? t('清单将移回顶层，待办不变') : t('任务将移至收集箱')}</span>
             <button type="button" onClick={() => ask(false)}>
               {t('取消')}
             </button>
@@ -88,7 +120,7 @@ export function ListEditor({
           <div className="modal-actions">
             {remove && (
               <button type="button" className="danger" onClick={() => ask(true)}>
-                {t('删除清单')}
+                {folder ? t('删除文件夹') : t('删除清单')}
               </button>
             )}
             <button type="button" className="soft-button" onClick={close}>
@@ -122,14 +154,14 @@ export function TaskCheck({ task, toggle }: { task: Task; toggle: () => void }) 
 
 export function TaskDetails({
   task,
-  lists,
+  groups,
   close,
   source,
   update,
   remove,
 }: {
   task: Task
-  lists: Page[]
+  groups: ListGroups
   close: () => void
   source: () => void
   update: (patch: TaskChange) => void
@@ -186,15 +218,11 @@ export function TaskDetails({
       <label>
         {t('清单')}
         <select
-          value={lists.some((l) => l.id === data.listId) ? data.listId : ''}
+          value={data.listId && groups.listIds.has(data.listId) ? data.listId : ''}
           onChange={(e) => update({ listId: e.target.value || undefined })}
         >
           <option value="">{t('收集箱')}</option>
-          {lists.map((l) => (
-            <option key={l.id} value={l.id}>
-              {titleOf(l)}
-            </option>
-          ))}
+          <ListOptions groups={groups} />
         </select>
       </label>
       <label>

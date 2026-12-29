@@ -24,6 +24,7 @@ function valid(data: TaskData) {
 }
 
 export function validateTasks(w: Workspace) {
+  const folderIds = new Set(w.pages.filter((p) => p.taskRecord === 'folder').map((p) => p.id))
   for (const page of w.pages) {
     if (
       page.taskRecord !== undefined &&
@@ -32,7 +33,9 @@ export function validateTasks(w: Workspace) {
         page.sheet ||
         page.id === w.homeId ||
         !(
+          (page.taskRecord === 'folder' && page.parentId === null && !page.blocks.length) ||
           (page.taskRecord === 'list' &&
+            (page.parentId === null || folderIds.has(page.parentId)) &&
             !page.blocks.length &&
             isTextColor(page.listColor) &&
             Number.isFinite(page.listRank)) ||

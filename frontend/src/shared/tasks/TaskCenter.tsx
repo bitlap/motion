@@ -1,6 +1,6 @@
 import './tasks.css'
-import { useEffect, useMemo, useState, useSyncExternalStore, type DragEvent } from 'react'
-import { CalendarDays, CheckCheck, Flag, Inbox, ListTodo, Pencil, Plus, Search, Sun, ListChecks, FileText } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { CalendarDays, CheckCheck, ChevronRight, Flag, Folder, FolderPlus, Inbox, ListTodo, Pencil, Plus, Search, Sun, ListChecks, FileText } from 'lucide-react'
 import { dateKey, revisePage, titleOf, type Page, type ProjectSpace, type Workspace } from '../data/model'
 import { useTranslation } from '../i18n'
 import { getLocale } from '../i18n/locale'
@@ -10,7 +10,9 @@ import {
   editTask,
   independentTask,
   matches,
+  moveList,
   newList,
+  newListFolder,
   removeRecord,
   reorder,
   smart,
@@ -19,7 +21,7 @@ import {
   weekDates,
   type Task,
 } from './tasks'
-import { TaskCheck, TaskDetails, ListEditor } from './TaskDetails'
+import { TaskCheck, TaskDetails, ListEditor, ListOptions } from './TaskDetails'
 
 const filters = {
   all: [ListTodo, '全部待办'],
@@ -91,13 +93,16 @@ function PeerToday({ session, name, today, report }: Pick<Props, 'session' | 'to
 export default function TaskCenter({ session, initial, spaces, today, getSession, open, report }: Props) {
   const t = useTranslation()
   const { workspace } = useSyncExternalStore(session.subscribe, session.snapshot)
-  const { tasks, lists, listIds } = useMemo(() => taskIndex(workspace.pages), [workspace.pages])
+  const index = useMemo(() => taskIndex(workspace.pages), [workspace.pages])
+  const { tasks, lists, listIds, folders, children } = index
+  const [collapsed, collapse] = useState(new Set<string>())
   const [view, setView] = useState(() => (tasks.find((task) => task.id === initial)?.item.checked ? 'done' : 'all'))
   const [selected, select] = useState(initial)
   const [query, search] = useState('')
   const [tag, filter] = useState('')
   const [draft, setDraft] = useState('')
   const [editor, edit] = useState<Page>()
+  const editing = editor && (listIds.has(editor.id) || children.has(editor.id))
   const [others, include] = useState(false)
   const [drag, dragging] = useState<{ task?: Task; list?: Page }>()
   const [over, mark] = useState<string>()
@@ -149,6 +154,20 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
     search('')
     filter('')
   }
+  function toggleFolder(id: string, hide: boolean) {
+    collapse((previous) => {
+      const next = new Set(previous)
+      if (hide) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+  function dropList(parentId: string | null, targetId?: string) {
+    const source = drag?.list
+    if (!source) return
+    commit((w) => moveList(w, source.id, parentId, targetId))
+    if (parentId) toggleFolder(parentId, false)
+  }
   function finish() {
     dragging(undefined)
     mark(undefined)
@@ -185,6 +204,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
       <button
         key={id}
         data-view={id}
+        data-nested={custom?.parentId ? true : undefined}
         aria-current={active === id ? 'page' : undefined}
         onClick={() => choose(id)}
         draggable={!!custom}
@@ -197,19 +217,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
           id,
           () => {
             const { task, list: source } = drag!
-            if (source && custom) {
-              const ranks = reorder(
-                lists,
-                source,
-                custom,
-                lists.indexOf(source) < lists.indexOf(custom),
-                (p) => p.listRank ?? 0,
-              )
-              commit((w) => ({
-                ...w,
-                pages: w.pages.map((p) => (ranks.has(p) ? revisePage(p, { ...p, listRank: ranks.get(p) }) : p)),
-              }))
-            }
+            if (source && custom) dropList(custom.parentId, custom.id)
             if (task)
               commit((w) =>
                 editTask(
@@ -253,29 +261,56 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
     >
       <nav>
         {smart.map((id) => nav(id, t(filters[id][1])))}
-        <h4>
-          {t('我的清单')}
+        <h4 {...zone('root', () => dropList(null), !!drag?.list)}>
+          <span>{t('我的清单')}</span>
+          <button className="icon-button" title={t('新建文件夹')} onClick={() => edit(newListFolder(''))}>
+            <FolderPlus size={15} />
+          </button>
           <button className="icon-button" title={t('新建清单')} onClick={() => edit(newList(''))}>
             <Plus size={16} />
           </button>
         </h4>
-        {lists.map((p) => nav(p.id, titleOf(p), p))}
+        {folders.map((folder) => {
+          const hidden = collapsed.has(folder.id)
+          return (
+            <Fragment key={folder.id}>
+              <div className="task-folder" {...zone(folder.id, () => dropList(folder.id), !!drag?.list)}>
+                <button aria-expanded={!hidden} onClick={() => toggleFolder(folder.id, !hidden)}>
+                  <ChevronRight size={13} />
+                  <Folder size={15} />
+                  <span>{titleOf(folder)}</span>
+                </button>
+                <button className="icon-button" title={t('编辑文件夹')} onClick={() => edit(folder)}>
+                  <Pencil size={13} />
+                </button>
+                <button className="icon-button" title={t('新建清单')} onClick={() => edit(newList('', folder.id))}>
+                  <Plus size={15} />
+                </button>
+              </div>
+              {!hidden && children.get(folder.id)?.map((p) => nav(p.id, titleOf(p), p))}
+            </Fragment>
+          )
+        })}
+        {children.get(null)?.map((p) => nav(p.id, titleOf(p), p))}
       </nav>
       <section className="task-main">
         <header>
           <h2>{title}</h2>
-          <select className="task-switch" aria-label={t('清单')} value={active} onChange={(e) => choose(e.target.value)}>
+          <select className="task-switch" aria-label={t('清单')} value={active} onChange={(e) => {
+            const folder = folders.find((p) => p.id === e.target.value)
+            if (folder) edit(folder)
+            else choose(e.target.value)
+          }}>
             {smart.map((id) => (
               <option key={id} value={id}>
                 {t(filters[id][1])}
               </option>
             ))}
-            {lists.map((p) => (
-              <option key={p.id} value={p.id}>
-                {titleOf(p)}
-              </option>
-            ))}
+            <ListOptions groups={index} manage />
           </select>
+          <button className="icon-button task-switch" title={t('新建文件夹')} onClick={() => edit(newListFolder(''))}>
+            <FolderPlus size={16} />
+          </button>
           <button className="icon-button task-switch" title={t('新建清单')} onClick={() => edit(newList(''))}>
             <Plus size={16} />
           </button>
@@ -420,7 +455,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
         <TaskDetails
           key={current.id}
           task={current}
-          lists={lists}
+          groups={index}
           close={() => select(undefined)}
           source={() => open(current)}
           update={(patch) => commit((w) => editTask(w, current, patch))}
@@ -433,26 +468,28 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
       {editor && (
         <ListEditor
           list={editor}
+          folders={folders}
           close={() => edit(undefined)}
           save={(draft) => {
-            const existing = listIds.has(editor.id)
-            commit((w) => ({
-              ...w,
-              pages: existing
-                ? w.pages.map((p) =>
-                    p.id === editor.id
-                      ? revisePage(p, { ...p, title: draft.title, icon: draft.icon, listColor: draft.listColor })
-                      : p,
-                  )
-                : [...w.pages, draft],
-            }))
-            choose(draft.id)
+            commit((w) => {
+              // 编辑期间文件夹可能被另一台设备删除，此时清单回到顶层。
+              const parentId = w.pages.some((p) => p.id === draft.parentId && p.taskRecord === 'folder')
+                ? draft.parentId : null
+              if (!editing) return { ...w, pages: [...w.pages, { ...draft, parentId }] }
+              const { title, icon, listColor } = draft
+              const pages = w.pages.map((p) => p.id === editor.id
+                ? revisePage(p, { ...p, title, icon, listColor, parentId })
+                : p)
+              return { ...w, pages }
+            })
+            if (draft.parentId) toggleFolder(draft.parentId, false)
+            if (draft.taskRecord === 'list') choose(draft.id)
           }}
           remove={
-            listIds.has(editor.id)
+            editing
               ? () => {
                   commit((w) => removeRecord(w, editor))
-                  choose('inbox')
+                  if (editor.taskRecord === 'list') choose('inbox')
                 }
               : undefined
           }

@@ -19,6 +19,8 @@ const {
   createEmptyWorkspace,
   block,
   newList,
+  newListFolder,
+  moveList,
   independentTask,
   editTask,
   taskIndex,
@@ -75,6 +77,83 @@ test('跨年七天、逾期、排序、删除清单回收至收集箱以及离�
   assert.equal(taskIndex(mergeDocuments([next, w], w).workspace.pages).tasks.length, 3)
   const conflict = mergeDocuments([next, editTask(w, tasks[0], { notes: '离线修改' })], w)
   assert.ok(taskIndex(conflict.workspace.pages).tasks.some((row) => row.data.notes === '离线修改'))
+})
+
+test('清单只能放入一级文件夹，删除文件夹或离线合并均保留清单和任务', () => {
+  const w = createEmptyWorkspace()
+  const folder = newListFolder('工作'), first = newList('开发'), second = newList('文档', folder.id)
+  const task = independentTask('写用例', { listId: first.id })
+  w.pages.push(folder, first, second, task)
+  assert.throws(() => validateTasks({ ...w, pages: [...w.pages, { ...newListFolder('二级'), parentId: folder.id }] }))
+  assert.equal(moveList(w, folder.id, folder.id), w)
+  assert.equal(moveList(w, first.id, second.id), w)
+  const moved = moveList(w, first.id, folder.id, second.id)
+  validateTasks(moved)
+  const index = taskIndex(moved.pages)
+  assert.deepEqual(index.children.get(folder.id).map(p => p.id), [first.id, second.id])
+  assert.equal(index.listIds.has(folder.id), false)
+  assert.equal(accessiblePages(moved.pages).length, 1)
+  assert.equal(taskIndex(moveList(moved, first.id, null).pages).children.get(null)[0].id, first.id)
+  const removed = removeRecord(moved, folder)
+  const offline = editTask(moved, index.tasks[0], { checked: true })
+  const merged = mergeDocuments([removed, offline], moved).workspace
+  for (const result of [removed, merged]) {
+    validateTasks(result)
+    const { folders, children, tasks } = taskIndex(result.pages)
+    assert.equal(folders.length, 0)
+    assert.equal(children.get(null).length, 2)
+    assert.equal(tasks[0].data.listId, first.id)
+    assert.equal(tasks[0].item.checked, result === merged)
+  }
+})
+
+test('清单文件夹可新建、折叠、重命名和删除，任务选择器只列出清单', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import TaskCenter from './frontend/src/shared/tasks/TaskCenter'
+    import {createEmptyWorkspace} from './frontend/src/shared/data/model'
+    import {independentTask} from './frontend/src/shared/tasks/tasks'
+    let state={workspace:createEmptyWorkspace()}, listener
+    state.workspace.pages.push(independentTask('验证清单',{}))
+    const session={spaceId:'default',snapshot:()=>state,subscribe:fn=>{listener=fn;return ()=>{}},
+      commit:change=>{state={workspace:change(state.workspace)};listener();return Promise.resolve()}}
+    const root=createRoot(document.body.appendChild(document.createElement('main')))
+    const find=s=>document.querySelector(s)
+    const click=s=>flushSync(()=>find(s).click())
+    const save=name=>{
+      const input=find('.task-config input')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,name)
+      flushSync(()=>input.dispatchEvent(new Event('input',{bubbles:true})))
+      click('.task-config [type=submit]')
+    }
+    try {
+      flushSync(()=>root.render(React.createElement(TaskCenter,{session,today:'2026-12-30',spaces:[]})))
+      click('nav h4 button:first-of-type')
+      const flat=!find('.task-config select')
+      save('工作')
+      click('.task-folder button:last-child')
+      save('开发')
+      const nested=find('[data-nested]').textContent
+      click('.task-folder [aria-expanded]')
+      const hidden=!find('[data-nested]')
+      click('.task-folder [aria-expanded]')
+      click('.task-folder .icon-button')
+      save('项目')
+      const name=find('.task-folder span').textContent
+      click('nav button[data-view=all]')
+      click('.task-line')
+      const group=find('.task-detail optgroup')
+      const choices=[group.label,...Array.from(group.children,option=>option.textContent)]
+      click('.task-folder .icon-button')
+      click('.task-config .danger')
+      click('.task-config .danger')
+      window.finishFixture([flat,nested,hidden,name,choices,!find('.task-folder'),find('nav > button:last-child').textContent,
+        !find('.task-detail optgroup'),find('.task-detail select option:last-child').textContent])
+    } catch(e){window.finishFixture(String(e))}
+  `)
+  assert.deepEqual(result, [true, '开发', true, '项目', ['项目','开发'], true, '开发', true, '开发'])
 })
 
 test('文档加入待办、中心勾选、回到来源以及新建任务', { skip: !chrome }, async () => {

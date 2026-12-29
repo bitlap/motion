@@ -16,6 +16,19 @@
 }
 .task-center nav small, .task-center h4 small { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .task-center h4 { display: flex; align-items: center; justify-content: space-between; font-size: 12px; margin: 22px 0 6px 8px; color: var(--muted); }
+.task-center nav h4 span { margin-right: auto; }
+.task-center nav .icon-button { width: 24px; height: 24px; flex: none; }
+.task-center nav > button[data-nested] { padding-left: 29px; }
+.task-folder { display: flex; align-items: center; border-radius: 7px; padding-right: 3px; }
+.task-folder:hover, .task-folder[data-over] { background: var(--accent-soft); }
+.task-folder > button:first-child { display: flex; flex: 1; min-width: 0; align-items: center; gap: 5px; padding: 8px 3px; }
+.task-folder svg { flex: none; color: var(--muted); }
+.task-folder [aria-expanded=true] svg:first-child { transform: rotate(90deg); }
+.task-folder .icon-button { display: none; }
+.task-folder:is(:hover, :focus-within) .icon-button { display: inline-grid; }
+@media (hover: none) {
+  .task-folder .icon-button { display: inline-grid; }
+}
 .task-main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 24px clamp(16px, 3cqw, 44px) 0; }
 .task-main header, .task-detail header, .task-search, .task-create, .task-step, .task-cross, .task-tags, .task-origin, .task-detail footer {
   display: flex; align-items: center; gap: 8px;
@@ -69,6 +82,7 @@
 .task-step input:checked + input { text-decoration: line-through; opacity: .65; }
 .task-detail footer { justify-content: space-between; flex-wrap: wrap; margin-top: 28px; font-size: 12px; }
 .task-config > div:not(.modal-actions) { display: flex; flex-wrap: wrap; gap: 5px; }
+.task-config label select { min-width: 0; max-width: 100%; }
 .task-config button[aria-pressed] { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 7px; }
 .task-config button[aria-pressed=true], .task-config button:hover { background: var(--accent-soft); }
 .task-config i { width: 16px; height: 16px; border-radius: 50%; }
