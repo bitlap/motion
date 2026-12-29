@@ -386,7 +386,7 @@ test('文件提及保留正文，独立文件块可切换视图、预览和跟�
       window.finishFixture({ intact, path, linked, card, name, preview, renamed, label, content })
     }
     run().catch(e => window.finishFixture({ error:String(e), trace:String(e.stack).slice(0,180), body:document.body.innerText.slice(-165) }))
-  `, { virtualTimeBudget: 9000 })
+  `, { virtualTimeBudget: 9000, inMemoryAssets: true })
   assert.deepEqual(result, { intact:true, path:true, linked:true, card:'card', name:'name', preview:'preview', renamed:'revised.txt', label:'@revised.txt', content:'sample text' })
 })
 
