@@ -53,7 +53,7 @@
 .task-check[aria-checked=true] + .task-line .task-name { text-decoration: line-through; color: var(--muted); }
 .task-center [data-over] { box-shadow: inset 0 -2px var(--accent); }
 .task-center .danger { color: var(--text-red); }
-.task-detail { z-index: 1; flex: none; width: clamp(276px, 29cqw, 360px); background: var(--surface); border-left: 1px solid var(--line); padding: 18px 20px; }
+.task-detail { z-index: 1; flex: none; width: min(35cqw, 460px); background: var(--surface); border-left: 1px solid var(--line); padding: 18px 20px; }
 .task-detail header { color: var(--muted); margin-bottom: 14px; }
 .task-detail header button:last-child { margin-left: auto; }
 .task-detail textarea { width: 100%; resize: none; padding: 4px 0; line-height: 1.55; }
@@ -80,7 +80,7 @@
 @container tasks (max-width: 900px) {
   .task-center nav { width: 152px; padding-inline: 6px; }
   .task-list-label,.task-tag { display: none; }
-  .task-detail { position: absolute; right: 0; inset-block: 0; width: min(330px,100%); box-shadow: -8px 0 24px #11182712; }
+  .task-detail { position: absolute; right: 0; inset-block: 0; width: min(380px,55%); box-shadow: -8px 0 24px #11182712; }
 }
 @container tasks (max-width: 620px) {
   .task-center nav, .task-main h2 { display: none; }
