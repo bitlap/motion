@@ -348,10 +348,15 @@ test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原�
     const key = key => flushSync(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles:true })))
     const paints = []
     const onFirstPaint = () => paints.push(document.querySelectorAll('.clip-card').length)
-    flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(React.createElement(ClipboardCards, {onFirstPaint})))
-    const input = find('input')
-    const initial = document.activeElement !== input
+    // 先提交首批零延迟查询，再检查首帧，避免浏览器冷启动把它当成长查询。
     ;(async () => {
+      const root = createRoot(document.body.appendChild(document.createElement('div')))
+      await React.act(async () => {
+        flushSync(() => root.render(React.createElement(ClipboardCards, {onFirstPaint})))
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+      const input = find('input')
+      const initial = document.activeElement !== input
       await wait(() => paints.length)
       input.focus()
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '记录')
@@ -370,7 +375,7 @@ test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原�
       flushSync(() => find('.clip-bottom button[aria-expanded]').click())
       window.finishFixture({paints, initial, selected, preview, previous, restored, reopened:!!find('.clip-expanded')})
     })().catch(e => window.finishFixture({error: e.message}))
-  `, { virtualTimeBudget: 7500 })
+  `, { waitForResult: true })
   assert.deepEqual(result, {paints:[2], initial:true, selected:true, preview:'原文2', previous:'原文1', restored:true, reopened:true})
 })
 
@@ -677,16 +682,20 @@ test('搜索预览、导出和同步管理使用同一空间数据，备份默�
       }}
       let restored
       render(Backups,{cloud,visible:true,dataDirectory:'test',catalog:{activeId:'s',spaces:[space]},restoreSpace:(_,w)=>restored=w})
-      const tick=()=>new Promise(r=>setTimeout(r,60))
-      await tick()
-      document.querySelector('.manage-list button')?.click()
-      await tick()
-      document.querySelector('dialog .primary')?.click()
-      await tick()
+      // 按钮与恢复回调由异步读取触发，不能假设浏览器在固定毫秒内已经提交界面。
+      const wait=async ready=>{
+        for(let i=0;i<150&&!ready();i++) await new Promise(r=>setTimeout(r,20))
+        if(!ready()) throw Error('等待备份操作超时')
+      }
+      await wait(()=>document.querySelector('.manage-list button'))
+      document.querySelector('.manage-list button').click()
+      await wait(()=>!document.querySelector('.manage-list') && document.querySelector('dialog .manage-actions .primary:not(:disabled)'))
+      document.querySelector('dialog .manage-actions .primary:not(:disabled)').click()
+      await wait(()=>restored)
       finishFixture({preview,options,status,html:html.includes('images/photo.png')&&!html.includes('example.invalid')&&!html.includes('bad()'),
         calls,restored:!!restored&&restored.homeId!==workspace.homeId})
     })().catch(e=>finishFixture({error:String(e)}))
-  `,{virtualTimeBudget:3000})
+  `,{waitForResult:true})
   assert.deepEqual(result,{preview:true,options:[3,4],status:true,html:true,calls:['list','open','restore'],restored:true})
 })
 
