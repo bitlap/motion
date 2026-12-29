@@ -593,7 +593,7 @@ test('同名同内容文件隔离编辑，离开前确认、保留草稿和快�
       window.finishFixture({ ...out, recovered, original:await read(b), copy:await read(workspace.pages.at(-1)) })
     }
     run().catch(e => window.finishFixture({ error:String(e) }))
-  `, { virtualTimeBudget: 15000 })
+  `, { waitForResult: true })
   assert.deepEqual(result, { A:'draft for A', B:'original', recovered:'second draft', original:'remote', copy:'third draft' })
 })
 
@@ -769,7 +769,7 @@ test('Mac 扩展同步通过实际适配器写入独立目录，口令错误重�
       const text=[...objects.values()].map(v=>new TextDecoder().decode(v)).join('')
       finishFixture({ok,blocked,retried:!ext.failed&&!ext.locked,writes,safe:!['enabled','local-only','sample-group'].some(s=>text.includes(s))})
     })().catch(e=>finishFixture({error:String(e)}))
-  `, {nativePlatform:'macos',virtualTimeBudget:10000})
+  `, { nativePlatform: 'macos', waitForResult: true })
   assert.deepEqual(result,{ok:true,blocked:true,retried:true,writes:4,safe:true})
 })
 
@@ -809,7 +809,7 @@ test('页面图标弹窗可连续切换封面并继续选图标，空间图标�
       render(true)
       window.finishFixture({space, added, removed, uploaded, preview:!!document.querySelector('.cover-art'), open:!!document.querySelector('dialog[open] .icon-grid button:enabled')})
     })().catch(e => window.finishFixture({error:String(e)}))
-  `)
+  `, { waitForResult: true })
   assert.deepEqual(result, { space:true, added:true, removed:true, uploaded:'test.png', preview:true, open:true })
 })
 
@@ -822,27 +822,33 @@ test('剪贴板卡片慢查询先显示加载页，失败时显示错误，每�
     import { translate as t } from './frontend/src/shared/i18n'
     const root = createRoot(document.body.appendChild(document.createElement('div')))
     const paints = []
-    let reject
+    let requests = 0
+    let failFirst
     window.__TAURI_INTERNALS__ = {invoke: async cmd => {
-      if (cmd === 'clipboard_history') return new Promise((_, fail) => { reject = fail })
-      return {}
+      if (cmd !== 'clipboard_history') return {}
+      if (++requests === 1) return new Promise((_, reject) => { failFirst = reject })
+      throw new Error('读取失败')
     }}
     const open = key => flushSync(() => root.render(React.createElement(ClipboardCards, {
       key, onFirstPaint:() => paints.push(document.querySelector('.clip-empty')?.textContent)
     })))
-    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+    const wait = async ready => {
+      for (let i = 0; i < 150; i++) {
+        if (ready()) return
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      throw new Error('等待卡片首帧超时')
+    }
     ;(async () => {
       open(1)
-      await sleep(350)
-      reject()
-      await sleep(250)
+      await wait(() => failFirst && paints.length)
+      failFirst()
+      await wait(() => document.querySelector('.clip-empty')?.textContent === t('无法读取剪贴板历史'))
       open(2)
-      await sleep(30)
-      reject()
-      await sleep(350)
+      await wait(() => paints.length === 2)
       window.finishFixture({ first:paints[0] === t('正在加载…'), second:paints[1] === t('无法读取剪贴板历史'), count:paints.length })
     })().catch(e => window.finishFixture({error:e.message}))
-  `)
+  `, { virtualTimeBudget: 5000 })
   assert.deepEqual(result, {first:true, second:true, count:2})
 })
 
