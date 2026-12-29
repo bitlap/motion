@@ -83,6 +83,9 @@ jobs:
         include:
           - platform: macos-x64
             runner: macos-26-intel
+          # 商店版的特性和构建模式不同，独立检查并按平台分别缓存。
+          - platform: macos-store-x64
+            runner: macos-26-intel
           - platform: windows-x64
             runner: windows-2025
     steps:
@@ -94,29 +97,35 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+          # 只去掉调试符号，保留调试断言和溢出检查。
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            echo "CARGO_PROFILE_TEST_DEBUG=0" >> "$GITHUB_ENV"
+            echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: native -> target
-          key: desktop-${{ matrix.platform }}-debug
+          key: desktop-${{ matrix.platform }}-${{ runner.os == 'macOS' && 'no-symbols' || 'debug' }}
           cache-bin: false
           save-if: ${{ github.event_name != 'pull_request' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-frontend
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: runner.os == 'macOS'
+        if: matrix.platform == 'macos-x64'
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
-        if: runner.os == 'macOS'
+        if: matrix.platform == 'macos-x64'
       - run: npm run test:icloud
-        if: runner.os == 'macOS'
+        if: matrix.platform == 'macos-x64'
       - name: 检查与测试原生后端
+        if: matrix.platform != 'macos-store-x64'
         run: cargo test --workspace --locked --manifest-path native/Cargo.toml
 
       - name: 检查 macOS 商店后端特性
-        if: runner.os == 'macOS'
+        if: matrix.platform == 'macos-store-x64'
         run: cargo check --locked --lib --no-default-features --features macos-app-store --manifest-path native/Cargo.toml
 
   ios:

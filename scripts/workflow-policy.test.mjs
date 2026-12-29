@@ -31,8 +31,17 @@ test('普通 CI 不调用发布渠道、不构建安装包或商店 Universal，
     assert.doesNotMatch(text, /universal-apple-darwin|ios:archive|ios:build|desktop -- build|secrets\./, name)
   }
   assert.match(JSON.stringify(ci.jobs.ios), /cargo check --locked --lib --target aarch64-apple-ios/)
-  assert.equal(ci.jobs.desktop.strategy.matrix.include.length, 2)
   for (const platform of ['desktop', 'ios']) assert.equal(ci.jobs[platform].if, `needs.changes.outputs.${platform} == 'true'`)
+})
+
+test('macOS 常规测试和商店特性检查分开运行并隔离缓存', () => {
+  const { strategy, steps } = workflows['ci.yml'].jobs.desktop
+  assert.deepEqual(strategy.matrix.include.map(row => row.platform).sort(), ['macos-store-x64', 'macos-x64', 'windows-x64'])
+  assert.match(steps.find(step => step.uses?.startsWith('Swatinem/rust-cache@')).with.key, /matrix\.platform/)
+  const condition = command => steps.find(step => step.run?.includes(command)).if
+  assert.equal(condition('cargo test --workspace --locked'), "matrix.platform != 'macos-store-x64'")
+  assert.equal(condition('--features macos-app-store'), "matrix.platform == 'macos-store-x64'")
+  assert.equal(condition('npm run test:icloud'), "matrix.platform == 'macos-x64'")
 })
 
 test('桌面 Release 只汇总本工作流的桌面包，不等待 TestFlight 或 IPA', () => {
@@ -96,8 +105,6 @@ test('官网与应用构建隔离，日常前端检查覆盖四种分发模式',
   assert.ok(ci.jobs.changes.steps.some(step => step.run === 'node --test scripts/ci-changes.test.mjs'))
   const commands = ci.jobs.frontend.steps.map(step => step.run ?? '').join('\n')
   for (const mode of ['ios', 'android', 'macos-store']) assert.ok(commands.includes(`--mode ${mode}`), mode)
-  assert.match(JSON.stringify(ci.jobs.desktop), /cargo test --workspace --locked/)
-  assert.match(JSON.stringify(ci.jobs.desktop), /--features macos-app-store/)
   const pages = workflows['pages.yml']
   assert.equal(pages.jobs.deploy.needs, 'build')
   assert.match(pages.jobs.deploy.if, /github.event_name != 'pull_request'/)
