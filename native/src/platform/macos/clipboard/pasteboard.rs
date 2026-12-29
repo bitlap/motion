@@ -1,6 +1,9 @@
 use super::store::{Body, Entry};
 use image::{ImageFormat, ImageReader};
-use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSWorkspace};
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSRunningApplication, NSWorkspace,
+};
 use objc2_foundation::{NSData, NSDataBase64EncodingOptions, NSDictionary, NSString};
 use std::{collections::HashSet, io::Cursor};
 
@@ -100,6 +103,16 @@ pub(super) fn thumbnail(bytes: &[u8], width: u32) -> Option<String> {
 }
 
 pub fn capture(board: &NSPasteboard, known: &mut HashSet<String>) -> Option<Entry> {
+    capture_with_source(board, known, || {
+        NSWorkspace::sharedWorkspace().frontmostApplication()
+    })
+}
+
+fn capture_with_source(
+    board: &NSPasteboard,
+    known: &mut HashSet<String>,
+    source_app: impl FnOnce() -> Option<Retained<NSRunningApplication>>,
+) -> Option<Entry> {
     let types = board.types()?;
     let has = |name: &str| types.containsObject(&NSString::from_str(name));
     // 在读取内容前检查敏感、临时和自行写入的标记。
@@ -116,7 +129,7 @@ pub fn capture(board: &NSPasteboard, known: &mut HashSet<String>) -> Option<Entr
     {
         return None;
     }
-    let app = NSWorkspace::sharedWorkspace().frontmostApplication();
+    let app = source_app();
     let source = app
         .as_ref()
         .and_then(|a| a.localizedName())
@@ -200,20 +213,22 @@ mod tests {
         objc2::rc::autoreleasepool(|_| {
             // 测试只使用独立命名的粘贴板，不碰用户正在使用的通用粘贴板。
             let board = NSPasteboard::pasteboardWithUniqueName();
+            // 独立粘贴板没有前台来源。避免测试线程在无应用主循环时请求桌面应用图标。
             let mut known = HashSet::new();
+            let mut read = || capture_with_source(&board, &mut known, || None);
             board.clearContents();
             assert!(board
                 .setString_forType(&NSString::from_str("SELECT 1;"), &NSString::from_str(TEXT)));
-            assert_eq!(capture(&board, &mut known).unwrap().format, "SQL");
+            assert_eq!(read().unwrap().format, "SQL");
             board.setString_forType(
                 &NSString::from_str("1"),
                 &NSString::from_str("org.nspasteboard.ConcealedType"),
             );
-            assert!(capture(&board, &mut known).is_none());
+            assert!(read().is_none());
             board.clearContents();
             let image = include_bytes!("../../../../icons/128x128.png");
             board.setData_forType(Some(&NSData::with_bytes(image)), &NSString::from_str(PNG));
-            let item = capture(&board, &mut known).unwrap();
+            let item = read().unwrap();
             assert!(item.thumb.is_some());
             assert!(replay(
                 &board,
@@ -230,7 +245,7 @@ mod tests {
                     .to_vec(),
                 image
             );
-            assert!(capture(&board, &mut known).is_none());
+            assert!(read().is_none());
             board.clearContents();
         })
     }
