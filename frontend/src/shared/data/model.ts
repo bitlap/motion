@@ -41,7 +41,15 @@ export type SheetData = SheetFilters & SheetDimensions & { version: 1; rows: She
 export const codeBlockHeight = { min: 72, max: 1200 } as const
 export type CodeDisplay = { codeHeight?: number; codeWrap?: boolean; codeTitle?: string; codeCollapsed?: boolean }
 export type FileDisplay = 'name' | 'card' | 'preview'
+export type TaskRepeat = {
+  unit: 'day' | 'weekday' | 'week' | 'month' | 'year'
+  interval: number
+  weekdays?: number[]
+  anchorDay?: number
+  until?: string
+}
 export type TaskData = {
+  repeat?: TaskRepeat
   listId?: string; rank?: number; due?: string; time?: string; completedAt?: string
   priority?: 'high' | 'medium' | 'low'; notes?: string; tags?: string[]
   steps?: { id: string; text: string; done: boolean }[]

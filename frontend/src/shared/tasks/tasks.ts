@@ -13,6 +13,9 @@ import {
 import { keepPreviousPageVersion } from '../data/page-versions'
 import { shiftTextColors } from '../editor/text/text-colors'
 import { mergeDeletionPages, pageFingerprint } from '../sync/deletions'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { nextDue, validRepeat } from './repeat'
 
 export const TASKS_ID = 'motion-tasks-root'
 export const taskId = (page: string, id: string) => JSON.stringify([page, id])
@@ -113,26 +116,73 @@ export function moveList(w: Workspace, id: string, parentId: string | null, targ
   }
 }
 
-export function editTask(w: Workspace, target: Task, patch: TaskChange | 'remove' | 'detach'): Workspace {
+// 原块始终指向下一期，单独保留本期快照。相同任务、相同到期日使用相同标识，
+// 完成时间取快照的 updatedAt，避免两台设备仅因勾选时间不同生成冲突副本。
+export function advanceTask(pageId: string, item: Block, today = dateKey(new Date())) {
+  const data = item.task
+  if (item.checked || !data?.repeat || !data.due) return
+  const due = nextDue(data.due, data.repeat, today)
+  if (!due) return
+  const repeat = { ...data.repeat }
+  if (repeat.unit === 'month' || repeat.unit === 'year') repeat.anchorDay ??= Number(data.due.slice(-2))
+  const seed = JSON.stringify([pageId, item.id, data.due])
+  const id = 'occurrence-' + bytesToHex(sha256(new TextEncoder().encode(seed)))
+  const record = independentTask(item.text, { ...data, repeat: undefined, completedAt: undefined }, true)
+  record.id = id
+  record.blocks[0].id = id
+  const task = { ...data, due, repeat, completedAt: undefined, steps: data.steps?.map(s => ({ ...s, done: false })) }
+  return { next: { ...item, checked: false, task }, record }
+}
+
+export function recordOccurrence(w: Workspace, record: Page, undo = false): Workspace {
+  // 撤销后再次完成必须避开已有的永久删除标记。
+  let id = record.id
+  for (let i = 1; w.purgedPages?.[id]; i++) id = record.id + '-' + i
+  const existing = w.pages.find(p => p.id === id)
+  if (undo) return existing?.blocks === record.blocks ? removeRecord(w, existing) : w
+  if (existing) return w
+  return { ...w, pages: [...w.pages, { ...record, id }] }
+}
+
+export function editTask(w: Workspace, target: Task, patch: TaskChange | 'remove' | 'detach', today?: string): Workspace {
   const page = w.pages.find((p) => p.id === target.page.id && !p.deleted)
   const item = page?.blocks.find((b) => b.id === target.item.id && b.kind === 'todo' && b.task)
   if (!page || !item?.task) return w
   if (patch === 'remove' && page.taskRecord) return removeRecord(w, page)
   let next: Block
+  let record: Page | undefined
   if (typeof patch === 'string') {
     next = { ...item, task: undefined }
   } else {
     const { text = item.text, checked = item.checked, ...data } = patch
     const task = { ...item.task, ...data }
-    if (checked !== item.checked) task.completedAt = checked ? now() : undefined
-    if (!task.due) task.time = undefined
-    next = { ...item, text, checked, task, colors: shiftTextColors(item.colors, item.text, text) }
+    if (task.repeat && !task.due && data.repeat) task.due = today ?? dateKey(new Date())
+    if (!task.due) {
+      task.time = undefined
+      task.repeat = undefined
+    } else if (task.repeat && !data.repeat && task.due !== item.task.due) {
+      task.repeat = { ...task.repeat, anchorDay: undefined }
+    }
+    if (task.repeat && !validRepeat(task.repeat, task.due)) return w
+    if (checked && !item.checked && target.data.due !== item.task.due) return w
+    const changed = { ...item, text, task, colors: shiftTextColors(item.colors, item.text, text) }
+    const advance = checked && !item.checked && task.repeat ? advanceTask(page.id, changed, today) : undefined
+    if (advance) {
+      next = advance.next
+      record = advance.record
+    } else {
+      if (checked !== item.checked) task.completedAt = checked ? now() : undefined
+      else if (checked) task.completedAt ??= page.updatedAt
+      if (checked) task.repeat = undefined
+      next = { ...changed, checked }
+    }
   }
   const changed = { ...page, blocks: page.blocks.map((b) => (b === item ? next : b)) }
   const updated = revisePage(page, page.taskRecord ? { ...changed, title: next.text } : keepPreviousPageVersion(page, changed))
   const pages = w.pages.map((p) => (p === page ? updated : p))
   if (patch === 'detach') pages.push(independentTask(item.text, item.task, item.checked))
-  return { ...w, pages }
+  const result = { ...w, pages }
+  return record ? recordOccurrence(result, record) : result
 }
 
 // 清单消失后任务按未归类处理，避免删除清单时批量重写用户的文档。

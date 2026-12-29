@@ -74,6 +74,14 @@
 .task-origin { width: 100%; color: var(--accent); margin: 7px 0; }
 .task-detail > label { min-height: 39px; display: flex; align-items: center; justify-content: space-between; color: var(--muted); border-top: 1px solid var(--line); }
 .task-detail > label :is(input,select) { text-align: right; color: var(--ink); max-width: 66%; }
+.task-repeat-options { display: grid; gap: 10px; padding: 10px; border-radius: 8px; background: var(--canvas); }
+.task-repeat-options :is(div,label), .task-repeat-next { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.task-repeat-options input { margin-left: auto; color: var(--ink); }
+.task-repeat-options input[type=number] { width: 54px; padding: 4px; background: var(--surface); border-radius: 5px; text-align: center; }
+.task-repeat-options .task-repeat-days { gap: 2px; }
+.task-repeat-days button { flex: 1; padding: 6px 0; font-size: 11px; border-radius: 5px; }
+.task-repeat-days button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.task-repeat-next { padding: 3px 0 10px; justify-content: flex-end; }
 .task-tags { border-block: 1px solid var(--line); padding: 10px 0; flex-wrap: wrap; }
 .task-tags button { color: var(--accent); overflow-wrap: anywhere; }
 .task-tags input { width: 100px; }

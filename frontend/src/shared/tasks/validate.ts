@@ -1,10 +1,12 @@
 import { isTextColor, type TaskData, type Workspace } from '../data/model'
+import { validRepeat } from './repeat'
 
 function valid(data: TaskData) {
   return (
     !!data &&
     typeof data === 'object' &&
     !Array.isArray(data) &&
+    (data.repeat === undefined || validRepeat(data.repeat, data.due)) &&
     (data.listId === undefined || typeof data.listId === 'string') &&
     (data.rank === undefined || Number.isFinite(data.rank)) &&
     (data.priority === undefined || ['high', 'medium', 'low'].includes(data.priority)) &&

@@ -1,6 +1,6 @@
 import './tasks.css'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
-import { CalendarDays, CheckCheck, ChevronRight, Flag, Folder, FolderPlus, Inbox, ListTodo, Pencil, Plus, Search, Sun, ListChecks, FileText } from 'lucide-react'
+import { CalendarDays, CheckCheck, ChevronRight, Flag, Folder, FolderPlus, Inbox, ListTodo, Pencil, Plus, Repeat2, Search, Sun, ListChecks, FileText } from 'lucide-react'
 import { dateKey, revisePage, titleOf, type Page, type ProjectSpace, type Workspace } from '../data/model'
 import { useTranslation } from '../i18n'
 import { getLocale } from '../i18n/locale'
@@ -13,6 +13,7 @@ import {
   moveList,
   newList,
   newListFolder,
+  pageTasks,
   removeRecord,
   reorder,
   smart,
@@ -146,6 +147,23 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
     if (!groups.has(group)) groups.set(group, [])
     groups.get(group)!.push(task)
   }
+  const [completion, setCompletion] = useState<{ before: Task; after: Task; record: Page }>()
+  useEffect(() => {
+    if (!completion) return
+    const timer = window.setTimeout(() => setCompletion(undefined), 5000)
+    return () => window.clearTimeout(timer)
+  }, [completion])
+  function toggleTask(task: Task) {
+    commit((w) => {
+      const result = editTask(w, task, { checked: !task.item.checked })
+      if (task.data.repeat && result.pages.length > w.pages.length) {
+        const page = result.pages.find(p => p.id === task.page.id)!
+        const after = pageTasks(page).find(t => t.id === task.id)!
+        setCompletion({ before: task, after, record: result.pages.at(-1)! })
+      }
+      return result
+    })
+  }
   function commit(change: (w: Workspace) => Workspace) {
     save(session, change, report)
   }
@@ -229,6 +247,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
           () => {
             const { task, list: source } = drag!
             if (source && custom) dropList(custom.parentId, custom.id)
+            if (task && id === 'done') return toggleTask(task)
             if (task)
               commit((w) =>
                 editTask(
@@ -238,9 +257,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
                     ? { due: today }
                     : id === 'important'
                       ? { priority: 'high' }
-                      : id === 'done'
-                        ? { checked: true }
-                        : { listId: custom?.id },
+                      : { listId: custom?.id },
                 ),
               )
           },
@@ -425,7 +442,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
                       !!drag?.task && active !== 'done' && drag.task !== task,
                     )}
                   >
-                    <TaskCheck task={task} toggle={() => commit((w) => editTask(w, task, { checked: !item.checked }))} />
+                    <TaskCheck task={task} toggle={() => toggleTask(task)} />
                     <button className="task-line" onClick={() => select(selected === id ? undefined : id)}>
                       <span className="task-name">{item.text || t('未命名待办')}</span>
                       {data.tags?.length ? <small className="task-tag">#{data.tags[0]}</small> : null}
@@ -438,6 +455,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
                       {label && !list && <small className="task-list-label">{titleOf(label)}</small>}
                       {data.due && (
                         <small className={data.due < today && !item.checked ? 'danger' : ''}>
+                          {data.repeat && <Repeat2 size={13} aria-label={t('重复')} />}
                           {data.due === today ? t('今天') : data.due.slice(5)} {data.time}
                         </small>
                       )}
@@ -470,12 +488,25 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
           groups={index}
           close={() => select(undefined)}
           source={() => open(current)}
-          update={(patch) => commit((w) => editTask(w, current, patch))}
+          update={(patch) => patch.checked !== undefined ? toggleTask(current) : commit((w) => editTask(w, current, patch))}
           remove={(detach) => {
             commit((w) => editTask(w, current, detach ? 'detach' : 'remove'))
             select(undefined)
           }}
         />
+      )}
+      {completion && tasks.some(task => task.item === completion.after.item) && (
+        <div className="toast" role="status">
+          <span>{t('本次已完成，下次 {0}', completion.after.data.due!)}</span>
+          <button className="soft-button" onClick={() => {
+            const { before, after, record } = completion
+            setCompletion(undefined)
+            commit(w => {
+              if (!w.pages.includes(record) || !w.pages.find(p => p.id === after.page.id)?.blocks.includes(after.item)) return w
+              return editTask(removeRecord(w, record), after, before.data)
+            })
+          }}>{t('撤销')}</button>
+        </div>
       )}
       {editor && (
         <ListEditor

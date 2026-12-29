@@ -1,6 +1,6 @@
-import type { Block } from '../../data/model'
+import type { Block, Page } from '../../data/model'
 
-type EditState = { blocks: Block[]; caret?: { id: string; offset: number } }
+type EditState = { blocks: Block[]; caret?: { id: string; offset: number }; occurrence?: Page }
 
 export type BlockHistory = {
   past: EditState[]
@@ -29,7 +29,7 @@ export function restoreBlocks(history: BlockHistory, before: EditState, redo: bo
   const entry = (redo ? history.future : history.past).pop()
   if (!entry) return
   const opposite = redo ? history.past : history.future
-  opposite.push(before)
+  opposite.push(entry.occurrence ? { ...before, occurrence: entry.occurrence } : before)
   history.current = entry.blocks
   history.group = undefined
   return entry

@@ -1,4 +1,5 @@
 import './blocks/editing.css'
+import { advanceTask } from '../tasks/tasks'
 import { readCodeMeta, type CodeMeta } from './code/code-meta'
 import type { CodeDisplay } from '../data/model'
 import { createPortal } from 'react-dom'
@@ -47,7 +48,7 @@ import { PageGlyph } from '../ui/primitives'
 import { useCompactLayout } from '../ui/useCompactLayout'
 import { isMobile } from '../../platform/runtime'
 import { InsertBlockMenu } from './blocks/InsertBlockMenu'
-import { Copy, Redo2, Undo2 } from 'lucide-react'
+import { Copy, Redo2, Repeat2, Undo2 } from 'lucide-react'
 import { BoardBlock } from './board/BoardBlock'
 import type { OpenPage } from '../workspace/navigation/tabs'
 import { paintText, remarkTextColors, shiftTextColors, textColors } from './text/text-colors'
@@ -570,7 +571,7 @@ type EditorProps = {
   sections: ReturnType<typeof documentLayout>; folded: ReadonlySet<string>
   toggleFold: (id: string) => void; reveal: (id: string) => void
   history: BlockHistory
-  update: (blocks: Block[]) => void; openPage: OpenPage
+  update: (blocks: Block[], occurrence?: Page, undo?: boolean) => void; openPage: OpenPage
   readPageBlocks: () => Block[] | undefined
   addAttachment: (file: File, asFile?: boolean) => Promise<string>; report: (message: string) => void
   renderDatabase?: (item: Block, patch: (value: Partial<Block>) => void) => ReactNode
@@ -693,12 +694,12 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
     }
   }
 
-  function update(blocks: Block[], typing?: string) {
+  function update(blocks: Block[], typing?: string, occurrence?: Page) {
     if (!typing) blocks = normalizeListDepths(blocks)
-    recordBlocks(history, editState(), blocks, typing)
+    recordBlocks(history, { ...editState(), occurrence }, blocks, typing)
     current.current = blocks
     if (blocks.some(item => item.id === draft.id)) setDraft(block())
-    saveBlocks(blocks)
+    saveBlocks(blocks, occurrence)
   }
 
   function undoOrRedo(redo: boolean) {
@@ -711,7 +712,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
     setEditing(caret?.id)
     setMenu(undefined)
     current.current = entry.blocks
-    saveBlocks(entry.blocks)
+    saveBlocks(entry.blocks, entry.occurrence, !redo)
   }
 
   useEffect(() => {
@@ -720,7 +721,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
       if (target === document.body) return true
       if (!editor.current?.contains(target)) return false
       return !target.matches('input, textarea, [contenteditable]') || target === input.current ||
-        target.matches('.cm-content, .code-title, .table-cell-input, .inline-block-input, .document-range-input')
+        target.matches('.cm-content, .code-title, .table-cell-input, .inline-block-input, .document-range-input, .task-list-item > input[type=checkbox]')
     }
     function shortcut(event: globalThis.KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing || event.keyCode === 229 || !canRestore(event.target)) return
@@ -1451,10 +1452,18 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
       case 'h2':
       case 'h3': return <div className="block-heading" role="heading" aria-level={headingLevel(item.kind)}>{content}</div>
       case 'todo': return <ul className="document-list contains-task-list"><li className={`task-list-item ${item.checked ? 'checked' : ''}`}>
-        <input aria-label={t('切换待办完成状态')} type="checkbox" checked={!!item.checked} onChange={event => change(item.id, {
-          checked: event.target.checked,
-          ...(item.task && { task: { ...item.task, completedAt: event.target.checked ? new Date().toISOString() : undefined } }),
-        })} />
+        <input aria-label={t('切换待办完成状态')} type="checkbox" checked={!!item.checked} onChange={event => {
+          const checked = event.target.checked
+          const advance = checked && item.task?.repeat && pageId ? advanceTask(pageId, item) : undefined
+          if (advance) {
+            update(current.current.map(b => b.id === item.id ? advance.next : b), undefined, advance.record)
+          } else {
+            change(item.id, {
+              checked,
+              ...(item.task && { task: { ...item.task, repeat: undefined, completedAt: checked ? new Date().toISOString() : undefined } }),
+            })
+          }
+        }} />
         <div className="list-item-content">{content}</div>
         {openTask && <button type="button" className="doc-task" data-linked={item.task ? true : undefined}
           title={item.task ? t('查看待办') : t('加入待办')} onMouseDown={e => e.preventDefault()}
@@ -1463,7 +1472,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
             if (!item.task) change(item.id, { task: { completedAt: item.checked ? new Date().toISOString() : undefined } })
             else openTask(item.id)
           }}>
-          {item.task ? <CheckSquare size={13}/> : <Plus size={13}/>}
+          {item.task?.repeat ? <Repeat2 size={13}/> : item.task ? <CheckSquare size={13}/> : <Plus size={13}/>}
           {item.task ? item.task.due || t('待办') : t('加入待办')}
         </button>}
       </li></ul>

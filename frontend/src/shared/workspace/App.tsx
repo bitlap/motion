@@ -6,7 +6,7 @@ import { forgetFiles, recordFiles } from '../files/operations'
 import { useLinkedFiles } from '../files/useLinkedFiles'
 import { freezeReferences } from '../files/references'
 import { flushDrafts, queueDraft } from '../files/drafts'
-import { TASKS_ID, taskId, pageTasks } from '../tasks/tasks'
+import { TASKS_ID, taskId, pageTasks, recordOccurrence } from '../tasks/tasks'
 import { FILES_ID } from '../files/parts'
 import { storeFile } from '../files/storage'
 import { recordBlocks } from '../editor/blocks/block-history'
@@ -876,15 +876,16 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
             </div>}
             {page.database ? <DatabaseView standalone database={page.database} pages={available} {...databaseActions(page.id)} />
               : <Editor pageId={page.id} openTask={id => navigate(TASKS_ID, undefined, { pageId: TASKS_ID, taskId: taskId(page.id, id) })} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
-                requestFiles={catalog.spaces.length>1 ? ()=>requestFiles(true) : undefined} pages={linked.pages} spaceNames={linked.names} spaceName={space.name} assets={linked.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
+                requestFiles={catalog.spaces.length>1 ? ()=>requestFiles(true) : undefined} pages={linked.pages} spaceNames={linked.names} spaceName={space.name} assets={linked.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={(blocks, occurrence, undo) => {
                 session.editHistory.set(page.id, blockHistory)
                 void commit(latest => {
                   let assets = latest.assets
                   if (linked.peers?.length) for (const id of blockAssetIds(blocks)) {
                     if (!assets[id] && linked.assets[id]) assets = { ...assets, [id]: linked.assets[id] }
                   }
-                  return { ...latest, assets, pages: latest.pages.map(p => p.id === page.id
+                  const result = { ...latest, assets, pages: latest.pages.map(p => p.id === page.id
                     ? revisePage(p, keepPreviousPageVersion(p, { ...p, blocks })) : p) }
+                  return occurrence ? recordOccurrence(result, occurrence, undo) : result
                 })
               }}
                 openPage={navigate} addAttachment={addAttachment}

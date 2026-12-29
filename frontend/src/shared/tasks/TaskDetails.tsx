@@ -4,6 +4,7 @@ import { key, titleOf, type Page, type TaskData } from '../data/model'
 import { textColors } from '../editor/text/text-colors'
 import { useTranslation } from '../i18n'
 import { Modal, PageGlyph } from '../ui/primitives'
+import { RepeatField } from './RepeatField'
 import type { Task, TaskChange, taskIndex } from './tasks'
 
 const icons = ['clipboard', 'book', 'home', 'target', 'star', 'inbox', 'calendar', 'folder'] as const
@@ -235,6 +236,7 @@ export function TaskDetails({
           <input type="time" value={data.time ?? ''} onChange={(e) => update({ time: e.target.value || undefined })} />
         </label>
       )}
+      {!item.checked && <RepeatField data={data} update={update} />}
       <label>
         {t('优先级')}
         <select

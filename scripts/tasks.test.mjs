@@ -5,7 +5,7 @@ import { chrome, runEditorFixture } from './editor-browser-fixture.mjs'
 
 const { outputFiles } = await build({
   stdin: {
-    contents: ['tasks/tasks', 'tasks/validate', 'data/model', 'data/page-links', 'sync/merge-documents']
+    contents: ['tasks/tasks', 'tasks/repeat', 'tasks/validate', 'data/model', 'data/page-links', 'sync/merge-documents']
       .map((path) => "export * from './frontend/src/shared/" + path + "'")
       .join('\n'),
     resolveDir: process.cwd(),
@@ -23,6 +23,7 @@ const {
   moveList,
   independentTask,
   editTask,
+  nextDue,
   taskIndex,
   accessiblePages,
   validateTasks,
@@ -33,6 +34,55 @@ const {
   weekDates,
   reorder,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'))
+
+test('重复按本地日历推进，跳过错过的周期，周起点为周一，结束日包含当天', () => {
+  const rule = (unit, interval=1) => ({ unit, interval })
+  const due = '2026-01-02'
+  assert.equal(nextDue(due, rule('weekday'), due), '2026-01-05')
+  assert.equal(nextDue(due, rule('day', 3), '2026-01-10'), '2026-01-11')
+  assert.equal(nextDue(due, rule('week', 2), '2025-12-31'), '2026-01-16')
+  const weekly = { ...rule('week', 2), weekdays: [1, 3, 5] }
+  assert.equal(nextDue(due, weekly, due), '2026-01-12')
+  assert.equal(nextDue('2026-01-12', weekly, '2026-01-12'), '2026-01-14')
+  assert.equal(nextDue('2024-02-29', rule('year'), '2024-02-29'), '2025-02-28')
+  assert.equal(nextDue('2027-02-28', { ...rule('year'), anchorDay:29 }, '2027-02-28'), '2028-02-29')
+  const end = { ...rule('day'), until:'2027-01-01' }
+  assert.equal(nextDue('2026-12-31', end, '2026-12-31'), end.until)
+  assert.equal(nextDue(end.until, end, end.until), undefined)
+})
+
+test('两端完成同一期只保留一份历史，月末回归原日期，子任务重置，清空日期停止重复', () => {
+  const w = createEmptyWorkspace(), list = newList('工作')
+  const item = independentTask('月报', {
+    listId:list.id, due:'2027-01-31', time:'08:30', notes:'原备注', tags:['报告'], repeat:{unit:'month',interval:1},
+    steps:[{id:'a',text:'汇总',done:true}],
+  })
+  w.pages.push(list,item)
+  const target=taskIndex(w.pages).tasks[0]
+  const complete=()=>editTask(w,target,{checked:true},'2027-01-31')
+  const first=complete(), second=complete()
+  second.pages.at(-1).updatedAt='2027-02-01T00:00:01Z'
+  const {workspace,conflicts}=mergeDocuments([first,second],w)
+  validateTasks(JSON.parse(JSON.stringify(workspace)))
+  assert.equal(conflicts,0)
+  const {tasks}=taskIndex(workspace.pages)
+  assert.equal(tasks.length,2)
+  const active=tasks.find(t=>!t.item.checked), archived=tasks.find(t=>t.item.checked)
+  assert.equal(active.id,target.id)
+  assert.deepEqual(active.data, {...target.data,completedAt:undefined,due:'2027-02-28',repeat:{unit:'month',interval:1,anchorDay:31},
+    steps:[{id:'a',text:'汇总',done:false}]})
+  assert.equal(archived.data.due,'2027-01-31')
+  assert.equal(archived.data.steps[0].done,true)
+  assert.equal(archived.data.repeat,undefined)
+  assert.equal(editTask(workspace,target,{checked:true}),workspace)
+  const next=editTask(workspace,active,{checked:true},'2027-02-28')
+  assert.equal(taskIndex(next.pages).tasks.find(t=>!t.item.checked).data.due,'2027-03-31')
+  const cleared=editTask(workspace,active,{due:undefined})
+  assert.equal(taskIndex(cleared.pages).tasks.find(t=>!t.item.checked).data.repeat,undefined)
+  for(const repeat of [{unit:'day',interval:0},{unit:'week',interval:1,weekdays:[8]},{unit:'year',interval:1,until:'2027-02-30'}]){
+    assert.throws(()=>validateTasks({...w,pages:[...w.pages,independentTask('异常',{repeat,due:'2027-01-31'})]}))
+  }
+})
 
 test('普通复选框保持原样，任务中心只编辑已关联的原块，可保留原文转独立任务', () => {
   const w = createEmptyWorkspace(),
@@ -156,7 +206,7 @@ test('清单文件夹可新建、折叠、重命名和删除，任务选择器�
   assert.deepEqual(result, [true, '开发', true, '项目', ['项目','开发'], true, '开发', true, '开发'])
 })
 
-test('文档加入待办、中心勾选、回到来源以及新建任务', { skip: !chrome }, async () => {
+test('文档加入待办、中心勾选、回到来源、新建和重复任务撤销', { skip: !chrome }, async () => {
   const result = await runEditorFixture(`
     import React from 'react'
     import {createRoot} from 'react-dom/client'
@@ -165,14 +215,21 @@ test('文档加入待办、中心勾选、回到来源以及新建任务', { ski
     import {documentLayout} from './frontend/src/shared/editor/sections/section-layout'
     import TaskCenter from './frontend/src/shared/tasks/TaskCenter'
     import {createEmptyWorkspace,block} from './frontend/src/shared/data/model'
+    import {recordOccurrence} from './frontend/src/shared/tasks/tasks'
+    import {translate} from './frontend/src/shared/i18n'
     const root=createRoot(document.body.appendChild(document.createElement('main')))
     let state={workspace:createEmptyWorkspace()}, listener, opened
     const page=state.workspace.pages[0]
     page.blocks=[block('todo','检查发布')]
     const session={spaceId:'default',snapshot:()=>state,subscribe:fn=>{listener=fn;return ()=>{}},
       commit:change=>{state={workspace:change(state.workspace)};listener();return Promise.resolve()}}
-    const render=()=>root.render(React.createElement(Editor,{blocks:page.blocks,pages:[],assets:{},openTask:()=>{},
-      history:{past:[],future:[]},sections:documentLayout(page.blocks),folded:new Set(),update:blocks=>{page.blocks=blocks;render()}}))
+    const history={past:[],future:[]}
+    const render=()=>root.render(React.createElement(Editor,{pageId:page.id,blocks:page.blocks,pages:[],assets:{},openTask:()=>{},
+      history,sections:documentLayout(page.blocks),folded:new Set(),update:(blocks,record,undo)=>{
+        page.blocks=blocks
+        if(record) state.workspace=recordOccurrence(state.workspace,record,undo)
+        render()
+      }}))
     const find=s=>document.querySelector(s)
     const click=s=>flushSync(()=>find(s).click())
     try {
@@ -193,11 +250,41 @@ test('文档加入待办、中心勾选、回到来源以及新建任务', { ski
       const closed=!find('.task-detail') && !find('.task-row[data-active]')
       click('.task-line')
       const reopened=find('.task-title').value
+      const rule=find('.task-detail select[aria-label="'+translate('重复')+'"]')
+      rule.value='custom'
+      flushSync(()=>rule.dispatchEvent(new Event('change',{bubbles:true})))
+      const interval=find('.task-repeat-options input[type=number]')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(interval,'3')
+      flushSync(()=>interval.dispatchEvent(new Event('input',{bubbles:true})))
+      click('.task-repeat-days button[aria-pressed=false]')
+      const repeat=state.workspace.pages[1].blocks[0].task.repeat
+      if(repeat.interval!==3 || repeat.weekdays.length!==2) throw Error('自定义重复设置未保存')
+      const before=find('.task-detail input[type=date]').value
+      click('.task-detail .task-check')
+      const advanced=!!before && find('.task-detail input[type=date]').value>before
+      click('.task-center .toast button')
+      const undone=find('.task-detail input[type=date]').value===before && state.workspace.pages.length===2
+      rule.value=''
+      flushSync(()=>rule.dispatchEvent(new Event('change',{bubbles:true})))
+      if(state.workspace.pages[1].blocks[0].task.repeat) throw Error('未能停止重复')
       click('.task-center > nav')
-      window.finishFixture([opened===page.blocks[0].id,state.workspace.pages[0].blocks[0].checked,title,closed,reopened,!find('.task-detail')])
+      const checks=[opened===page.blocks[0].id,state.workspace.pages[0].blocks[0].checked,title,closed,reopened,!find('.task-detail'),advanced,undone]
+      page.blocks=[{...block('todo','月报'),task:{due:'2096-01-31',repeat:{unit:'month',interval:1}}}]
+      flushSync(render)
+      const box=find('.task-list-item > input[type=checkbox]')
+      box.focus()
+      flushSync(()=>box.click())
+      const snapshot=()=>[page.blocks[0].task.due,state.workspace.pages.length]
+      const dates=[snapshot()]
+      for(const shiftKey of [false,true]){
+        flushSync(()=>box.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,shiftKey,bubbles:true})))
+        dates.push(snapshot())
+      }
+      window.finishFixture({checks,dates})
     } catch(e){window.finishFixture(String(e))}
   `)
-  assert.deepEqual(result, [true, true, '测试', true, '测试', true])
+  assert.deepEqual(result, {checks:[true,true,'测试',true,'测试',true,true,true],
+    dates:[['2096-02-29',3],['2096-01-31',2],['2096-02-29',3]]})
 })
 
 test('资料库跨空间搜索任务，区分普通复选框并在已打开的待办页重新定位', { skip: !chrome }, async () => {
