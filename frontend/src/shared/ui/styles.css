@@ -1488,3 +1488,14 @@ p.markdown-paragraph { white-space: pre-line; }
 .formula-display .katex-display > .katex { min-width: max-content; }
 .formula-error { color: var(--text-red); white-space: pre-wrap; overflow-wrap: anywhere; }
 .editor-row[data-kind="formula"] textarea { font-family: ui-monospace, monospace; }
+
+.sidebar-tasks { width: 100%; margin-bottom: 10px; }
+.sidebar-tasks small { margin-right: 7px; font-size: 11px; color: var(--sidebar-muted); }
+.document-list .task-list-item:has(.doc-task) { display: flex; gap: 6px; align-items: flex-start; }
+.document-list .list-item-content { flex: 1; min-width: 0; }
+.doc-task { display: inline-flex; align-items: center; white-space: nowrap; gap: 3px; padding: 2px 5px; margin-top: 2px; font-size: 11px; line-height: 17px; border-radius: 5px; color: var(--accent); }
+.doc-task:hover, .doc-task[data-linked] { background: var(--accent-soft); }
+@media (hover: hover) {
+  .editor-row:not(:hover,:focus-within) .doc-task:not([data-linked]) { opacity: 0; }
+}
+@media print { .doc-task { display: none; } }

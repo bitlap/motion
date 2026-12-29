@@ -561,6 +561,7 @@ function InlinePreview({ text, colors }: { text: string; colors?: ColorRange[] }
 }
 
 type EditorProps = {
+  openTask?: (id: string) => void
   requestFiles?:()=>void
   spaceName?: string; spaceNames?: Map<string,string>
   pageId?: string
@@ -594,7 +595,7 @@ const EditorRow = memo(function EditorRow({ render, ...row }: RowPresentation & 
   return render.current(row)
 })
 
-export function Editor({ requestFiles, spaceNames, spaceName, pageId, blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
+export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const [inserting, setInserting] = useState(false)
@@ -795,7 +796,7 @@ export function Editor({ requestFiles, spaceNames, spaceName, pageId, blocks, se
     update(source.map(item => item.id === id ? { ...item,
       ...(patch.text !== undefined && { colors: shiftTextColors(item.colors, item.text, patch.text) }),
       ...(patch.kind !== undefined && patch.kind !== item.kind && {
-        sheetData: undefined, fileDisplay: undefined, targetBlock: undefined, disclosure: undefined, bookmark: undefined,
+        task: undefined, sheetData: undefined, fileDisplay: undefined, targetBlock: undefined, disclosure: undefined, bookmark: undefined,
         codeHeight: undefined, codeWrap: undefined, codeTitle: undefined, codeCollapsed: undefined,
         imageWidth: undefined, imageCaption: undefined, imageAlign: undefined, imageOriginal: undefined, imageCrop: undefined,
       }),
@@ -1450,8 +1451,21 @@ export function Editor({ requestFiles, spaceNames, spaceName, pageId, blocks, se
       case 'h2':
       case 'h3': return <div className="block-heading" role="heading" aria-level={headingLevel(item.kind)}>{content}</div>
       case 'todo': return <ul className="document-list contains-task-list"><li className={`task-list-item ${item.checked ? 'checked' : ''}`}>
-        <input aria-label={t('切换待办完成状态')} type="checkbox" checked={!!item.checked} onChange={event => change(item.id, { checked: event.target.checked })} />
+        <input aria-label={t('切换待办完成状态')} type="checkbox" checked={!!item.checked} onChange={event => change(item.id, {
+          checked: event.target.checked,
+          ...(item.task && { task: { ...item.task, completedAt: event.target.checked ? new Date().toISOString() : undefined } }),
+        })} />
         <div className="list-item-content">{content}</div>
+        {openTask && <button type="button" className="doc-task" data-linked={item.task ? true : undefined}
+          title={item.task ? t('查看待办') : t('加入待办')} onMouseDown={e => e.preventDefault()}
+          onClick={e => {
+            e.stopPropagation()
+            if (!item.task) change(item.id, { task: { completedAt: item.checked ? new Date().toISOString() : undefined } })
+            else openTask(item.id)
+          }}>
+          {item.task ? <CheckSquare size={13}/> : <Plus size={13}/>}
+          {item.task ? item.task.due || t('待办') : t('加入待办')}
+        </button>}
       </li></ul>
       case 'bullet': return <ul className="document-list"><li>{content}</li></ul>
       case 'numbered': return <ol className="document-list" start={listNumber ?? listStart(item)}><li>{content}</li></ol>

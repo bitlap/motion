@@ -610,3 +610,24 @@ test('暂停后不发布未完成快照，恢复及管理面板异常均不改�
   assert.equal(JSON.parse(new TextDecoder().decode(remote.data.get(path))).version,1)
   assert.equal((await run()).uploaded,0)
 })
+
+test('文档待办和独立任务通过已有空间协议双设备同步，双方分别编辑后合并', async () => {
+  const remote = remoteStore()
+  const a = device(workspace()), b = device(workspace())
+  const sync = async client => assert.equal((await syncSpaces(remote, client.repo, client.storage, 'tasks')).errors.length, 0)
+  await sync(a); await sync(b)
+  const todo = { id: 'block', kind: 'todo', text: '发布', task: { tags: ['开发'], due: '2027-01-02' } }
+  a.edit(workspace(page('task', '发布', { taskRecord: 'item', blocks: [todo] }), page('doc','记录',{blocks:[todo]})))
+  await sync(a); await sync(b)
+  const first = a.get(), second = b.get()
+  first.pages.find(p=>p.id==='doc').blocks[0].checked=true
+  second.pages.find(p=>p.id==='task').blocks[0].task.priority='high'
+  a.edit(first); b.edit(second)
+  await sync(a); await sync(b); await sync(a)
+  for (const client of [a,b]) {
+    const rows=client.get().pages
+    assert.equal(rows.find(p=>p.id==='doc').blocks[0].checked,true)
+    assert.equal(rows.find(p=>p.taskRecord==='item').blocks[0].task.priority,'high')
+    assert.equal(rows.length,3)
+  }
+})

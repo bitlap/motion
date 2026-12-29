@@ -1,3 +1,4 @@
+import { validateTasks } from '../tasks/validate'
 import { validateFiles } from '../files/parts'
 import { deletedWorkspacePages, mergeDeletionPages, validDeletionPages } from '../sync/deletions'
 import { translate } from '../i18n'
@@ -49,6 +50,7 @@ function parseWorkspace(saved: unknown): Workspace | undefined {
     || (page.database && (!Array.isArray(page.database.fields) || !validDatabaseFormats(page.database))))) {
     throw new Error('无法打开当前版本的资料库')
   }
+  validateTasks(workspace)
   validateFiles(workspace)
   return workspace
 }

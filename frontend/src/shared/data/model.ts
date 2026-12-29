@@ -41,7 +41,13 @@ export type SheetData = SheetFilters & SheetDimensions & { version: 1; rows: She
 export const codeBlockHeight = { min: 72, max: 1200 } as const
 export type CodeDisplay = { codeHeight?: number; codeWrap?: boolean; codeTitle?: string; codeCollapsed?: boolean }
 export type FileDisplay = 'name' | 'card' | 'preview'
+export type TaskData = {
+  listId?: string; rank?: number; due?: string; time?: string; completedAt?: string
+  priority?: 'high' | 'medium' | 'low'; notes?: string; tags?: string[]
+  steps?: { id: string; text: string; done: boolean }[]
+}
 export type Block = {
+  task?: TaskData
   fileDisplay?: FileDisplay
   id: string; kind: BlockKind; text: string; checked?: boolean; target?: string; targetBlock?: string; asset?: string; extra?: string; indent?: number; fence?: string
   disclosure?: boolean; bookmark?: { description: string }; background?: TextColor
@@ -54,6 +60,10 @@ export type Row = { pageId: string; values: Record<string, Cell> }
 export type Database = DatabaseViewSettings & { fields: Field[]; rows: Row[]; titleFormat?: CellFormat }
 export type PageVersion = { id: string; capturedAt: string; title: string; blocks: Block[] }
 export type Page = {
+  // 独立任务与清单复用页面的版本和删除协议，不进入文档树。
+  taskRecord?: 'item' | 'list'
+  listColor?: TextColor
+  listRank?: number
   fileKind?: 'file' | 'folder'
   id: string; title: string; parentId: string | null; icon: PageIcon; blocks: Block[]
   favorite: boolean; updatedAt: string; deleted?: boolean; cover?: boolean; coverUrl?: string; coverAsset?: string; fullWidth?: boolean
@@ -151,7 +161,7 @@ export function isEmptyWorkspace(workspace: Workspace) {
     placeholder.text === '' && Object.keys(placeholder).length === 3
 }
 
-export function accessiblePages(pages: Page[]): Page[] {
+export function accessiblePages(pages: Page[], includeTasks = false): Page[] {
   const byId = new Map(pages.map(page => [page.id, page]))
   const availability = new Map<string, boolean>()
   function available(page: Page, visiting: Set<string>): boolean {
@@ -163,7 +173,7 @@ export function accessiblePages(pages: Page[]): Page[] {
     availability.set(page.id, result)
     return result
   }
-  return pages.filter(page => available(page, new Set()))
+  return pages.filter(page => (includeTasks || !page.taskRecord) && available(page, new Set()))
 }
 
 export function ancestry(pageId: string, pages: Page[]): Page[] {

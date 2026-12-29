@@ -1,3 +1,4 @@
+import { TASKS_ID } from '../../tasks/tasks'
 import { FILES_ID } from '../../files/parts'
 import { useDialogMotion } from '../../ui/useDialogMotion'
 import { useCompactLayout } from '../../ui/useCompactLayout'
@@ -14,9 +15,9 @@ import { Modal, PageGlyph } from '../../ui/primitives'
 type PageMenu = MenuAnchor & { page?: Page }
 type TreeDrag = { id: string; pointer: number; startX: number; startY: number; x: number; y: number; active: boolean }
 
-export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen, closeMobile, desktopOpen = true, search, create, move,
+export function Sidebar({ dueCount, switcher, pages, homeId, current, navigate, mobileOpen, closeMobile, desktopOpen = true, search, create, move,
   trash, duplicate, place, showArchive, showTrash, showSettings, showExtensions }: {
-  switcher: ReactNode; pages: Page[]; homeId: string; current: string; navigate: OpenPage
+  dueCount?: number; switcher: ReactNode; pages: Page[]; homeId: string; current: string; navigate: OpenPage
   mobileOpen: boolean; closeMobile: () => void; desktopOpen?: boolean; search: () => void; create: (parentId: string | null) => void
   move: (id: string) => void; trash: (id: string) => void; duplicate: (page: Page) => void
   place: (id: string, target: Placement) => void; showArchive: () => void; showTrash: () => void; showSettings: () => void
@@ -197,6 +198,12 @@ export function Sidebar({ switcher, pages, homeId, current, navigate, mobileOpen
           onClick={event => compact ? drawerMotion.dismissThen(() => navigate(FILES_ID, event)) : navigate(FILES_ID, event)}>
           <span className="nav-chevron" aria-hidden="true" />
           <span className="nav-page"><PageGlyph icon="folder-open" /><span>{t('文件')}</span></span>
+        </button>
+        <button className={`nav-row sidebar-tasks ${current === TASKS_ID ? 'nav-current' : ''}`} aria-current={current === TASKS_ID ? 'page' : undefined}
+          onClick={event => compact ? drawerMotion.dismissThen(() => navigate(TASKS_ID, event)) : navigate(TASKS_ID, event)}>
+          <span className="nav-chevron" aria-hidden="true" />
+          <span className="nav-page"><PageGlyph icon="to-do" /><span>{t('待办')}</span></span>
+          {!!dueCount && <small title={t('今天和逾期')}>{dueCount}</small>}
         </button>
         {favorites.length > 0 && <div className="nav-section">
           <div className="nav-label"><span>{t('收藏')}</span></div>

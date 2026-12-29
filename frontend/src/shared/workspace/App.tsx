@@ -6,6 +6,7 @@ import { forgetFiles, recordFiles } from '../files/operations'
 import { useLinkedFiles } from '../files/useLinkedFiles'
 import { freezeReferences } from '../files/references'
 import { flushDrafts, queueDraft } from '../files/drafts'
+import { TASKS_ID, taskId, pageTasks } from '../tasks/tasks'
 import { FILES_ID } from '../files/parts'
 import { storeFile } from '../files/storage'
 import { recordBlocks } from '../editor/blocks/block-history'
@@ -37,7 +38,7 @@ import { createSheetBlock } from '../sheet/sheet'
 import { remapBlockPageLinks } from '../data/page-links'
 import { documentLayout, revealSection, toggleHeading } from '../editor/sections/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { blockAssetIds, accessiblePages, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { blockAssetIds, accessiblePages, dateKey, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './pages/PageMovePanel'
 import { restoreTrashedPage } from './pages/restore-pages'
 import { subtreeIds, placeFiles, placePage, purgeTrashedPages, selectionRoots, trashSelectedPages, type Placement } from './navigation/page-tree'
@@ -80,6 +81,7 @@ type Notice = { id: string; message: string; error?: boolean }
 const noHeadingsFolded: ReadonlySet<string> = new Set()
 const noBlocks: Block[] = []
 
+const TaskCenter = lazy(() => import('../tasks/TaskCenter'))
 const FileBrowser = lazy(() => import('../files/FileBrowser'))
 
 function DocumentCover({ page, workspace, save }: { page: Page; workspace: Workspace; save?: (file: File) => Promise<void> }) {
@@ -161,6 +163,14 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const space = catalog.spaces.find(item => item.id === spaceId)!
   const { workspace, saveStatus } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { commit } = session
+  const [taskSelection, selectTask] = useState<string>()
+  const [today, setToday] = useState(() => dateKey(new Date()))
+  useEffect(() => {
+    const refresh = () => setToday(dateKey(new Date()))
+    const timer = window.setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [])
   const [tabState, dispatchTab] = useReducer(updateTabs, entry, action => {
     const previous = session.tabs ?? initialTabs(null)
     if (!session.tabs && action?.type === 'follow') return initialTabs(action.pageId)
@@ -271,7 +281,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     const open = () => {
       const latest = session.snapshot().workspace
       if (gesture?.blockId) jump = { pageId: id, blockId: gesture.blockId }
-      if (id !== FILES_ID && !accessiblePages(latest.pages).some(page => page.id === id)) {
+      if (id !== FILES_ID && id !== TASKS_ID && !accessiblePages(latest.pages).some(page => page.id === id)) {
         void followPage(id, newTab, foreground, undefined, jump).then(spaceName => {
           if (!spaceName) inform(t('页面不存在或已移入回收站'), true)
           else if (!foreground) inform(t('已在「{0}」打开新标签', spaceName))
@@ -376,14 +386,25 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     else history.replaceState({ motionVisit: visit }, '', url)
   }, [active, selectedTab.id, selectedTab.cursor, session, spaceId, tabState])
 
-  const available = useMemo(() => accessiblePages(workspace.pages), [workspace.pages])
+  const visible = useMemo(() => accessiblePages(workspace.pages, true), [workspace.pages])
+  const available = useMemo(() => visible.filter(p => !p.taskRecord), [visible])
+  const dueCount = useMemo(() => {
+    let count = 0
+    for (const p of visible) {
+      for (const task of pageTasks(p)) if (!task.item.checked && task.data.due && task.data.due <= today) count++
+    }
+    return count
+  }, [visible, today])
   const pageById = new Map(available.map(item => [item.id, item]))
   const iconPage = overlay?.kind === 'page-icon' ? pageById.get(overlay.pageId) : undefined
+  pageById.set(TASKS_ID, { id: TASKS_ID, title: t('待办'), icon: 'to-do', blocks: [], parentId: null, updatedAt: '', favorite: false })
   pageById.set(FILES_ID, { id: FILES_ID, title: t('文件'), icon: 'folder-open', blocks: [], parentId: null, updatedAt: '', favorite: false })
   const home = pageById.get(workspace.homeId) ?? available[0]
   const page = active === null ? home : pageById.get(active)
   const browsing = page?.id === FILES_ID || !!page?.fileKind
-  const dataPage = !!(browsing || page?.sheet || page?.database)
+  const tasksOpen = page?.id === TASKS_ID
+  useEffect(() => { if (!tasksOpen) selectTask(undefined) }, [tasksOpen])
+  const dataPage = !!(tasksOpen || browsing || page?.sheet || page?.database)
   const view = page?.database?.view
   useLayoutEffect(() => {
     const body = scroll.current
@@ -438,7 +459,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     })
     return () => { cancelAnimationFrame(frame); window.clearTimeout(timeout); target.classList.remove('search-hit') }
   }, [page?.id, selectedTab.id, searchJumpCount, session])
-  const chain = browsing ? [pageById.get(FILES_ID)!, ...ancestry(page!.id, available)] : page ? ancestry(page.id, available) : []
+  const chain = tasksOpen ? [page!] : browsing ? [pageById.get(FILES_ID)!, ...ancestry(page!.id, available)] : page ? ancestry(page.id, available) : []
   const parent = page?.parentId ? available.find(item => item.id === page.parentId) : undefined
   const children = available.filter(item => item.parentId === page?.id && !item.row)
   const row = page?.row ? parent?.database?.rows.find(item => item.pageId === page.id) : undefined
@@ -713,7 +734,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const canGoBack = selectedTab.cursor > 0
   const canGoForward = selectedTab.cursor < selectedTab.visits.length - 1
   const multipleTabs = tabState.tabs.length > 1
-  const currentPage = !browsing ? page : undefined
+  const currentPage = !tasksOpen && !browsing ? page : undefined
   useMacMenu(overlay || switching || print ? {} : {
     'new-page': () => setOverlay({ kind: 'new', parentId: null }),
     'new-space': () => leaveFile(() => setOverlay({ kind: 'space-editor' })),
@@ -752,7 +773,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
       sidebarOpen={sidebarOpen} mobileOpen={mobileOpen} toggleSidebar={() => setSidebarOpen(previous => !previous)}
       toggleMobile={() => setMobileOpen(previous => !previous)} canGoBack={canGoBack} canGoForward={canGoForward}
       step={step} activate={activateTab} close={closeTab} add={addTab} />
-    <Sidebar switcher={<SpaceSwitcher catalog={catalog} busy={switching} select={id => leaveFile(() => void selectSpace(id).catch(() => inform(t('无法切换项目空间，请重试'), true)))}
+    <Sidebar dueCount={dueCount} switcher={<SpaceSwitcher catalog={catalog} busy={switching} select={id => leaveFile(() => void selectSpace(id).catch(() => inform(t('无法切换项目空间，请重试'), true)))}
       create={() => leaveFile(() => setOverlay({ kind: 'space-editor' }))} edit={space => setOverlay({ kind: 'space-editor', space })}
       remove={space => setOverlay({ kind: 'delete-space', space })} />}
       pages={available} homeId={workspace.homeId} current={page?.id ?? ''} navigate={navigate} desktopOpen={sidebarOpen} mobileOpen={mobileOpen} closeMobile={() => setMobileOpen(false)}
@@ -788,14 +809,14 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
             setPageMenu(false)
             setOverlay(cloud.config ? {kind:'sync-manager'} : { kind: 'settings', section: 'sync' })
           }} />}
-          {page && page.id !== FILES_ID && <button className={`icon-button favorite-toggle ${page.favorite ? 'marked' : ''} ${favoritePulse === page.id ? 'favorite-pulse' : ''}`}
+          {page && !tasksOpen && page.id !== FILES_ID && <button className={`icon-button favorite-toggle ${page.favorite ? 'marked' : ''} ${favoritePulse === page.id ? 'favorite-pulse' : ''}`}
             title={page.favorite ? t('取消收藏') : t('收藏页面')} aria-pressed={page.favorite}
             onAnimationEnd={() => setFavoritePulse(undefined)}
             onClick={event => {
               setFavoritePulse(!page.favorite && event.detail > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches ? page.id : undefined)
               patchPage(page.id, currentPage => ({ ...currentPage, favorite: !currentPage.favorite }))
             }}><Star size={18} /></button>}
-          {page && !browsing && <DocumentMenu page={page} pages={available} open={pageMenu} setOpen={setPageMenu} outline={showOutline} navigate={navigate}
+          {page && !tasksOpen && !browsing && <DocumentMenu page={page} pages={available} open={pageMenu} setOpen={setPageMenu} outline={showOutline} navigate={navigate}
             find={() => setOverlay({ kind: 'search', scope: 'page' })}
             setAppearance={value => setPageAppearance(page.id, value)}
             history={() => setOverlay({ kind: 'history', pageId: page.id })}
@@ -819,7 +840,11 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
           positions.set(JSON.stringify([active, element.dataset.workspaceScroll]), { left: element.scrollLeft, top: element.scrollTop })
           scrollPositions.current.set(selectedTab.id, positions)
         }}>
-        {page && browsing ? <Suspense fallback={null}>
+        {tasksOpen ? <Suspense fallback={null}>
+          <TaskCenter key={selectedTab.id} session={session} spaces={catalog.spaces} getSession={getSession} today={today}
+            initial={taskSelection} open={task => navigate(task.page.id, { blockId: task.item.id })}
+            report={() => inform(t('无法读写待办，请重试'), true)} />
+        </Suspense> : page && browsing ? <Suspense fallback={null}>
           <FileBrowser linked={linked} pinAndTrash={pinAndTrash} ref={fileCommands} onDirty={setFileDirty} key={page.id} active={page} workspace={workspace} pages={available} cloud={cloud} navigate={navigate} commit={commit}
             inform={inform} move={ids => setOverlay({ kind: 'move', ids })}
             history={id => setOverlay({ kind: 'history', pageId: id })} trash={trashPages} />
@@ -846,7 +871,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
             {page.database ? <DatabaseView standalone database={page.database} pages={available} {...databaseActions(page.id)} />
-              : <Editor pageId={page.id} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
+              : <Editor pageId={page.id} openTask={id => { selectTask(taskId(page.id, id)); navigate(TASKS_ID) }} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
                 requestFiles={catalog.spaces.length>1 ? ()=>requestFiles(true) : undefined} pages={linked.pages} spaceNames={linked.names} spaceName={space.name} assets={linked.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={blocks => {
                 session.editHistory.set(page.id, blockHistory)
                 void commit(latest => {
@@ -1015,7 +1040,14 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
         navigate(snapshot.homeId)
       }} />}
     {(overlay?.kind === 'sync-manager' || settingsChild === 'sync-manager') && <SyncManager extension={overlay?.kind === 'sync-manager' && overlay.extension} cloud={cloud} space={space} workspace={workspace} active={page?.id}
-      close={closeChild} configure={()=>setOverlay({ kind:'settings',section:'sync' })} open={id=>{close();navigate(id)}} />}
+      close={closeChild} configure={()=>setOverlay({ kind:'settings',section:'sync' })} open={id=>{
+        close()
+        const record = workspace.pages.find(p=>p.id===id)
+        if (record?.taskRecord) {
+          selectTask(record.blocks[0] && taskId(id,record.blocks[0].id))
+          navigate(TASKS_ID)
+        } else navigate(id)
+      }} />}
     {overlay?.kind === 'settings' && <SettingsPanel manageSync={() => setOverlay({ ...overlay, child: 'sync-manager' })} showBackups={isDesktop && storage ? () => setOverlay({ ...overlay, child: 'backups' }) : undefined} section={overlay.section} select={section => setOverlay({ kind: 'settings', section })}
       display={display} changeDisplay={changeDisplay} close={close}
       cloud={cloud} storage={storage} moveStorage={moveStorage} checkForUpdates={checkForUpdates} showArchive={() => setOverlay({ ...overlay, child: 'archive' })} />}

@@ -10,6 +10,7 @@ export function remapBlockPageLinks(block: Block, pageIds: ReadonlyMap<string, s
   return {
     ...block,
     text: remap(block.text),
+    ...(block.task?.listId && pageIds.has(block.task.listId) && { task: { ...block.task, listId: pageIds.get(block.task.listId) } }),
     ...(block.extra !== undefined && { extra: remap(block.extra) }),
     ...(block.target !== undefined && { target: pageIds.get(block.target) ?? block.target }),
     ...(block.target && block.targetBlock && { targetBlock: anchors?.get(block.target)?.get(block.targetBlock) ?? block.targetBlock }),

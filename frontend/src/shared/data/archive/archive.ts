@@ -1,3 +1,4 @@
+import { validateTasks } from '../../tasks/validate'
 import { copyPages } from '../../files/references'
 import { physicalIds, validateFiles, verifyFile } from '../../files/parts'
 import { remarkMath } from '../../editor/text/remark-math'
@@ -531,6 +532,7 @@ export function readSnapshot(contents: string): Workspace {
   }
   if (Object.keys(data.purgedPages ?? {}).some(id => ids.has(id))) throw new Error('已永久删除的页面不能重复出现在资料库中')
   if (!ids.has(data.homeId)) throw new Error('Motion 备份缺少首页')
+  validateTasks(data as Workspace)
   validateFiles(data as Workspace)
   return data as Workspace
 }
