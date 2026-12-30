@@ -863,7 +863,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
                 change={value => updateRecord(parent.id, page.id, field.id, value)} /></label>)}
             </div>}
             {page.database ? <DatabaseView standalone database={page.database} pages={available} {...databaseActions(page.id)} />
-              : <Editor pageId={page.id} openTask={id => navigate(TASKS_ID, undefined, { pageId: TASKS_ID, taskId: taskId(page.id, id) })} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
+              : <Editor pageId={page.id} taskPages={visible} openTask={id => navigate(TASKS_ID, undefined, { pageId: TASKS_ID, taskId: taskId(page.id, id) })} blocks={blocks} sections={sections} folded={folded} toggleFold={id => changeFolds(previous => toggleHeading(previous, id))} reveal={revealBlock}
                 requestFiles={catalog.spaces.length>1 ? ()=>requestFiles(true) : undefined} pages={linked.pages} spaceNames={linked.names} spaceName={space.name} assets={linked.assets} history={blockHistory} sheet={page.sheet} autoFocusBody={!page.title.trim()} update={(blocks, occurrence, undo) => {
                 session.editHistory.set(page.id, blockHistory)
                 void commit(latest => {

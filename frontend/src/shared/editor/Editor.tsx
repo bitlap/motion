@@ -1,5 +1,6 @@
 import './blocks/editing.css'
 import { advanceTask } from '../tasks/tasks'
+import { DocumentTaskMenu } from '../tasks/DocumentTaskMenu'
 import { readCodeMeta, type CodeMeta } from './code/code-meta'
 import type { CodeDisplay } from '../data/model'
 import { createPortal } from 'react-dom'
@@ -563,6 +564,7 @@ function InlinePreview({ text, colors }: { text: string; colors?: ColorRange[] }
 
 type EditorProps = {
   openTask?: (id: string) => void
+  taskPages?: Page[]
   requestFiles?:()=>void
   spaceName?: string; spaceNames?: Map<string,string>
   pageId?: string
@@ -578,7 +580,7 @@ type EditorProps = {
 }
 
 type BlockMenuState = {
-  id: string; mode: 'type' | 'options' | 'link' | 'color' | 'mention'; query: string
+  id: string; mode: 'type' | 'options' | 'link' | 'color' | 'mention' | 'task'; query: string
   anchor?: HTMLElement; selected?: number; animated?: boolean; range?: [number, number]; command?: [number, number]
 }
 
@@ -587,6 +589,7 @@ type RowPresentation = {
   grouped: boolean; foldable: boolean; folded: boolean; hidden: boolean; listNumber?: number
   entry: boolean; focusEnd: boolean
   visibleMenu?: BlockMenuState; dropSide?: BlockSide; dragging: boolean
+  taskPages?: Page[]
   definitions: string; assets: Record<string, Asset>; pages?: Page[]; t: ReturnType<typeof useTranslation>
 }
 
@@ -596,7 +599,7 @@ const EditorRow = memo(function EditorRow({ render, ...row }: RowPresentation & 
   return render.current(row)
 })
 
-export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
+export function Editor({ openTask, taskPages, requestFiles, spaceNames, spaceName, pageId, blocks, sections, folded, toggleFold, reveal, pages, assets, history, update: saveBlocks, openPage, readPageBlocks, addAttachment, report, autoFocusBody, sheet, renderDatabase }: EditorProps) {
   const t = useTranslation()
   const compact = useCompactLayout()
   const [inserting, setInserting] = useState(false)
@@ -747,8 +750,11 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
   useEffect(() => {
     if (!menu) return
     const outside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || (!popover.current?.contains(event.target) &&
-        event.target.closest('[data-editor-block]')?.getAttribute('data-editor-block') !== menu.id)) setMenu(undefined)
+      if (!(event.target instanceof Element)) return setMenu(undefined)
+      if (popover.current?.contains(event.target)) return
+      const inside = menu.mode === 'task' ? menu.anchor?.contains(event.target)
+        : event.target.closest('[data-editor-block]')?.getAttribute('data-editor-block') === menu.id
+      if (!inside) setMenu(undefined)
     }
     window.addEventListener('pointerdown', outside)
     return () => window.removeEventListener('pointerdown', outside)
@@ -1490,14 +1496,18 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
         }} />
         <div className="list-item-content">{content}</div>
         {openTask && <button type="button" className="doc-task" data-linked={item.task ? true : undefined}
-          title={item.task ? t('查看待办') : t('加入待办')} onMouseDown={e => e.preventDefault()}
+          title={item.task ? t('待办') : t('加入待办')} onMouseDown={e => e.preventDefault()}
+          aria-haspopup={item.task ? 'menu' : undefined}
+          aria-expanded={item.task ? menu?.mode === 'task' && menu.id === item.id : undefined}
           onClick={e => {
             e.stopPropagation()
             if (!item.task) change(item.id, { task: { completedAt: item.checked ? new Date().toISOString() : undefined } })
-            else openTask(item.id)
+            else if (menu?.mode === 'task' && menu.id === item.id) setMenu(undefined)
+            else setMenu({ id: item.id, mode: 'task', query: '', anchor: e.currentTarget, animated: true })
           }}>
           {item.task?.repeat ? <Repeat2 size={13}/> : item.task ? <CheckSquare size={13}/> : <Plus size={13}/>}
           {item.task ? item.task.due || t('待办') : t('加入待办')}
+          {item.task && <ChevronDown size={12} />}
         </button>}
       </li></ul>
       case 'bullet': return <ul className="document-list"><li>{content}</li></ul>
@@ -1566,7 +1576,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
     }
   }
 
-  function renderRow({ item, index, grouped, selected, retained, foldable, folded, hidden, listNumber, entry, focusEnd, visibleMenu, dropSide, dragging, definitions, assets, pages, t }: RowPresentation) {
+  function renderRow({ item, index, grouped, selected, retained, foldable, folded, hidden, listNumber, entry, focusEnd, visibleMenu, dropSide, dragging, definitions, assets, pages, taskPages, t }: RowPresentation) {
       const table = readSheetTable(item)
       const linkedFile = item.kind === 'page' && (item.fileDisplay || pages?.some(p => p.id === item.target && p.fileKind === 'file'))
       const kind = table ? 'table' : linkedFile ? 'file' : item.kind === 'toggle' ? 'h3' : item.kind
@@ -1745,9 +1755,13 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
           {item.kind === 'formula' ? <Formula tex={item.text} display /> : item.text ? <RenderedMarkdownBlock pages={pages} item={item} definitions={definitions} assets={assets} actions={markdownActions} />
             : item.kind !== 'text' && <span className="block-placeholder">{t('输入正文')}</span>}
         </div></> : null, selected, focusEnd, pages, assets, listNumber)}
-        {visibleMenu?.anchor && <BlockPopover anchor={visibleMenu.anchor} atCaret={!!visibleMenu.command || visibleMenu.mode === 'mention'} animated={visibleMenu.animated}
-          insertMenu={addMenuOpen}
+        {visibleMenu?.anchor && (visibleMenu.mode !== 'task' || item.task) && <BlockPopover anchor={visibleMenu.anchor} atCaret={!!visibleMenu.command || visibleMenu.mode === 'mention'} animated={visibleMenu.animated}
+          insertMenu={addMenuOpen} alignEnd={visibleMenu.mode === 'task'}
           focusFirst={visibleMenu.mode === 'options' && !visibleMenu.animated} panel={popover}>
+          {visibleMenu.mode === 'task' && item.task && openTask && <DocumentTaskMenu origin={visibleMenu.anchor}
+            pages={taskPages ?? []} listId={item.task.listId} close={() => setMenu(undefined)}
+            view={() => openTask(item.id)} move={listId => change(item.id, { task: { ...item.task, listId } })}
+            remove={() => change(item.id, { task: undefined })} />}
           {controls && <SuggestionMenu id={listId} query={visibleMenu.query} selected={visibleMenu.selected ?? 0} matching={suggestions} grouped={addMenuOpen}
             label={t(visibleMenu.mode === 'mention' ? '提及页面或文件' : '块类型')}
             empty={t(visibleMenu.mode === 'mention' ? '没有匹配的页面或文件' : '没有匹配的块')}
@@ -1827,6 +1841,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
     const visibleMenu = menu?.id === item.id ? menu : undefined
     return <EditorRow key={item.id} item={item} index={index}
       grouped={groupIds.has(item.id)} selected={editing === item.id} retained={retainedBlock.current === item.id} visibleMenu={visibleMenu}
+      taskPages={visibleMenu?.mode === 'task' ? taskPages : undefined}
       entry={entryId === item.id} focusEnd={pendingCaret.current?.id === item.id && pendingCaret.current.atEnd === true}
       foldable={sections.foldable.has(item.id)} folded={folded.has(item.id)} hidden={isHidden(item)} listNumber={sections.numbers.get(item.id)}
       dropSide={(drag.target?.indicator ?? drag.target?.id) === item.id ? drag.target?.side : undefined} dragging={drag.dragging === item.id || !!drag.dragging && groupIds.has(drag.dragging) && groupIds.has(item.id)}

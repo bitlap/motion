@@ -206,6 +206,52 @@ test('清单文件夹可新建、折叠、重命名和删除，任务选择器�
   assert.deepEqual(result, [true, '开发', true, '项目', ['项目','开发'], true, '开发', true, '开发'])
 })
 
+test('文档待办菜单支持跳转、移动到文件夹内的清单、移回收集箱和撤销删除', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import {Editor} from './frontend/src/shared/editor/Editor'
+    import {documentLayout} from './frontend/src/shared/editor/sections/section-layout'
+    import {block} from './frontend/src/shared/data/model'
+    import {newList,newListFolder} from './frontend/src/shared/tasks/tasks'
+    const folder=newListFolder('工作'), list=newList('发布',folder.id)
+    const task={due:'2096-01-31',repeat:{unit:'month',interval:1},steps:[{id:'a',text:'检查',done:false}]}
+    let blocks=[{...block('todo','月报'),task}], opened
+    const root=createRoot(document.body.appendChild(document.createElement('main')))
+    const history={past:[],future:[]}
+    const pages=[folder,list,newList('个人')]
+    const render=()=>root.render(React.createElement(Editor,{pageId:'doc',blocks,pages:[],assets:{},history,
+      taskPages:pages,openTask:id=>{opened=id},sections:documentLayout(blocks),folded:new Set(),
+      update:next=>{blocks=next;render()}}))
+    const get=s=>document.querySelector(s)
+    const click=s=>flushSync(()=>get(s).click())
+    const menu='.doc-task-menu '
+    const targets=()=>{click('.doc-task');click(menu+'[aria-haspopup]')}
+    try {
+      flushSync(render)
+      click('.task-list-item .block-content')
+      click('.doc-task')
+      const stays=!opened && get('.doc-task').ariaExpanded==='true'
+      click(menu+'[role=menuitem]')
+      const jumped=opened===blocks[0].id && !get(menu)
+      targets()
+      click(menu+'[role=group] button')
+      const moved=blocks[0].task.listId===list.id && blocks[0].task.repeat===task.repeat && blocks[0].task.steps===task.steps
+      targets()
+      const marked=get(menu+'[aria-checked=true]').title
+      click(menu+'[role=menuitemradio]')
+      const inbox=!blocks[0].task.listId
+      click('.doc-task')
+      click(menu+'.danger')
+      const kept=!blocks[0].task && blocks[0].text==='月报' && blocks[0].kind==='todo'
+      flushSync(()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true})))
+      finishFixture({stays,jumped,moved,marked,inbox,kept,undo:blocks[0].task?.due===task.due})
+    } catch (error) {finishFixture(String(error))}
+  `, {virtualTimeBudget:3000})
+  assert.deepEqual(result,{stays:true,jumped:true,moved:true,marked:'发布',inbox:true,kept:true,undo:true})
+})
+
 test('文档加入待办、中心勾选、回到来源、新建和重复任务撤销', { skip: !chrome }, async () => {
   const result = await runEditorFixture(`
     import React from 'react'

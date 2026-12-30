@@ -1,12 +1,13 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
-export function BlockPopover({ anchor, atCaret, animated, focusFirst, insertMenu, panel, children, className = '' }: {
+export function BlockPopover({ anchor, atCaret, animated, focusFirst, insertMenu, alignEnd, panel, children, className = '' }: {
   anchor: HTMLElement
   atCaret?: boolean
   animated?: boolean
   focusFirst?: boolean
   insertMenu?: boolean
+  alignEnd?: boolean
   panel: RefObject<HTMLDivElement | null>
   children: ReactNode
   className?: string
@@ -62,7 +63,8 @@ export function BlockPopover({ anchor, atCaret, animated, focusFirst, insertMenu
 
       popover.style.maxHeight = `${maxHeight}px`
       popover.style.top = `${opensAbove ? source.top - gap - popover.offsetHeight : source.bottom + gap}px`
-      popover.style.left = `${Math.max(viewportLeft + margin, Math.min(source.left, viewportRight - margin - popover.offsetWidth))}px`
+      const left = alignEnd ? source.right - popover.offsetWidth : source.left
+      popover.style.left = `${Math.max(viewportLeft + margin, Math.min(left, rightEdge - popover.offsetWidth))}px`
     }
 
     function schedule() {
@@ -85,7 +87,7 @@ export function BlockPopover({ anchor, atCaret, animated, focusFirst, insertMenu
       viewport?.removeEventListener('resize', schedule)
       viewport?.removeEventListener('scroll', schedule)
     }
-  }, [anchor, atCaret, insertMenu, panel, children])
+  }, [anchor, atCaret, insertMenu, alignEnd, panel, children])
 
   useLayoutEffect(() => {
     if (focusFirst) panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })

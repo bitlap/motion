@@ -32,6 +32,8 @@
   "没有可用的局域网地址": "No private network address available",
   "无法监听此端口，请更换端口": "Unable to listen on this port. Try another port.",
   "查看待办": "View task",
+  "移动到": "Move to",
+  "暂无清单": "No lists yet",
   "加入待办": "Add to tasks",
   "今天和逾期": "Today and overdue",
   "无法读写待办，请重试": "Could not load or save tasks. Try again.",

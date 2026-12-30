@@ -36,7 +36,7 @@ export function pageTasks(page: Page) {
   return tasks
 }
 
-function listIndex(visible: Page[]) {
+export function listIndex(visible: Page[]) {
   const lists = visible.filter((p) => p.taskRecord === 'list').sort((a, b) => (a.listRank ?? 0) - (b.listRank ?? 0))
   const folders = visible.filter((p) => p.taskRecord === 'folder')
   const children = new Map<string | null, Page[]>([[null, []]])
