@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 import { unzipSync, strFromU8 } from 'fflate'
 
 const { outputFiles } = await build({
-  stdin: { contents: ['files/references','data/archive/portable','workspace/tools/backup-policy','workspace/tools/search-index','sync/activity','files/catalog', 'files/operations', 'files/drop', 'files/storage', 'workspace/navigation/page-tree', 'data/model', 'data/archive/archive']
+  stdin: { contents: ['files/references','data/archive/portable','workspace/tools/backup-policy','workspace/tools/search-index','workspace/tools/workspace-index','sync/activity','files/catalog', 'files/operations', 'files/drop', 'files/storage', 'workspace/navigation/page-tree', 'data/model', 'data/archive/archive']
     .map(path => `export * from './frontend/src/shared/${path}'`).join('\n'), resolveDir:process.cwd() },
   bundle: true, write: false, format: 'esm', platform: 'node',
   plugins: [{ name:'in-memory-assets', setup(build) {
@@ -24,7 +24,7 @@ const { outputFiles } = await build({
     ` }))
   } }],
 })
-const { freezeReferences, changes, activityTracker, recoveredCopy, expiredBackups, parseSearch, accepts, indexFile, portableExport, defaults, duplicateFiles, forgetFiles, recordFiles, undoFiles, importDrop, createEmptyWorkspace, storeFile, insertFiles, changeFile, favoriteFiles, placeFiles, trashSelectedPages, canPlace, reference, sources, transferPages,
+const { freezeReferences, changes, activityTracker, recoveredCopy, expiredBackups, nextBackup, indexWorkspace, parseSearch, accepts, indexFile, portableExport, defaults, duplicateFiles, forgetFiles, recordFiles, undoFiles, importDrop, createEmptyWorkspace, storeFile, insertFiles, changeFile, favoriteFiles, placeFiles, trashSelectedPages, canPlace, reference, sources, transferPages,
   readSnapshot, exportArchive, importArchive } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`)
 
 test('旧空间、重名文件、目录移动、固定版本、跨空间引用和两种备份往返', async () => {
@@ -232,4 +232,28 @@ test('仅确认后的快照参与页面状态比较，不把同期编辑误报�
   tracker.observe({kind:'failed',identity:'s',name:'test'})
   assert.equal(changes(edited,current.baseline.s).pending.length,1)
   assert.deepEqual(changes({...w,pages:[]},base).removed,[w.homeId])
+})
+
+test('备份计划以最早到期的空间为准，未备份的空间立即执行', () => {
+  const rows = [{space:'a',created:800},{space:'b',created:100},{space:'b',created:600}]
+  assert.equal(nextBackup(rows,['a','b'],1,900),3600600)
+  assert.equal(nextBackup(rows,['a'],6,900),21600800)
+  assert.equal(nextBackup(rows,['x'],1,900),900)
+  assert.equal(nextBackup(rows,['a'],0,900),undefined)
+})
+
+test('搜索复用未改页面，更新目录路径、正文和附加属性',async()=>{
+  const library=createEmptyWorkspace()
+  const home={...library.pages[0],title:'目录'}
+  const page={...home,id:'child',parentId:home.id,blocks:[{kind:'text',id:'b',text:'第一次'}]}
+  const stable={...home,id:'other'}
+  const w={...library,pages:[home,page,stable]}
+  const before=await indexWorkspace(w)
+  assert.equal(await indexWorkspace(w),before)
+  const moved=await indexWorkspace({...w,pages:[{...home,title:'新目录'},page,stable]})
+  assert.equal(moved[1].path,'新目录')
+  assert.equal(moved[2],before[2])
+  const updated=await indexWorkspace({...w,pages:[home,{...page,blocks:[{...page.blocks[0],text:'第二次'}]},stable]})
+  assert.ok(updated[1].fields.some(f=>f.text==='第二次'))
+  assert.equal(updated[2],before[2])
 })

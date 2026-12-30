@@ -1,4 +1,5 @@
 import { openDB } from 'idb'
+import { readDraft as webDraft, storeDraft } from '../../platform/web/drafts'
 import { hosted } from '../../platform/web/client'
 
 // 文件 ID 在移动、改名后保持不变。草稿仅留在本机，不能按文件名或内容哈希共享。
@@ -15,13 +16,15 @@ let writing: Promise<void> | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 
 export async function readDraft(id: string): Promise<Draft | undefined> {
-  if (hosted || pending.has(id)) return pending.get(id) ?? undefined
+  if (hosted) return pending.get(id) ?? webDraft<Draft>('file:' + id)
+  if (pending.has(id)) return pending.get(id) ?? undefined
   return (await db()).get('drafts', id)
 }
 
 export function queueDraft(id: string, draft: Draft | null) {
   // 网页连接结束后不在浏览器里留存主机的文件正文。
   if (hosted) {
+    storeDraft('file:' + id, draft)
     if (draft) pending.set(id, draft)
     else pending.delete(id)
     return

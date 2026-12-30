@@ -1,6 +1,6 @@
 import { WebAccess } from '../../../platform/desktop/WebAccess'
 import { supportsWebHost } from '../../../platform/desktop/webHost'
-import { hosted, signOut } from '../../../platform/web/client'
+import { hosted, disconnect } from '../../../platform/web/client'
 import { isAndroid, isMacAppStore, supportsUpdater } from '../../../platform/runtime'
 import { HelpGuide } from '../../ui/HelpGuide'
 import { AppInformation } from '../../ui/AppInformation'
@@ -110,7 +110,7 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
         </SettingRow>
         {supportsWebHost && <WebAccess />}
         {hosted && <SettingRow label={t('Web 访问')} description={location.host}>
-          <button className="soft-button" onClick={signOut}>{t('断开连接')}</button>
+          <button className="soft-button" onClick={disconnect}>{t('断开连接')}</button>
         </SettingRow>}
         {languageError && <p className="settings-feedback form-error" role="alert">{t('无法保存语言设置')}</p>}
         {isMobile && <SettingRow label={t('软件更新')} description={isAndroid

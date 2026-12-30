@@ -1,3 +1,7 @@
+import { translate } from '../../shared/i18n/locale'
+import { clearDrafts, hasDrafts, pendingEdit, readDraft, recoverEdit, storeDraft } from './drafts'
+import { changes, patch } from './delta'
+export { changes } from './delta'
 import type { SpaceCatalog, Workspace } from '../../shared/data/model'
 import type { ProjectSession } from '../../shared/workspace/spaces/spaces'
 import { mergeDocuments } from '../../shared/sync/merge-documents'
@@ -7,6 +11,14 @@ export const hosted = typeof document !== 'undefined' && !!document.querySelecto
 const sessionKey = 'motion-web-session'
 type Snapshot = { version: string; workspace: Workspace }
 const snapshots = new Map<string, Snapshot>()
+let watched: Map<string, ProjectSession> | undefined
+
+export function disconnect() {
+  const unsaved = watched && Array.from(watched.values()).some(s => s.snapshot().saveStatus !== 'saved')
+  if ((unsaved || hasDrafts()) && !window.confirm(translate('断开连接会清除当前标签页的未保存草稿，仍要断开吗？'))) return
+  signOut()
+}
+
 export function signOut() {
   if (authorized()) void request('logout').catch(() => {})
   clearSession()
@@ -14,6 +26,7 @@ export function signOut() {
 function clearSession() {
   sessionStorage.removeItem(sessionKey)
   snapshots.clear()
+  if (hosted) clearDrafts()
   window.dispatchEvent(new Event('motion-signout'))
 }
 export async function request(action: string, body: BodyInit = '', signal?: AbortSignal) {
@@ -45,30 +58,33 @@ export async function catalog(): Promise<SpaceCatalog> {
   if (id && data.spaces.some((space) => space.id === id)) data.activeId = id
   return data
 }
-async function read(id: string, version?: string): Promise<Snapshot | null> {
-  return (await request('read', JSON.stringify({ id, version }))).json()
+type Reply = { version: string; workspace?: Workspace; delta?: ReturnType<typeof changes> }
+function unpack(reply: Reply, base?: Snapshot): Snapshot {
+  if (reply.workspace) return { version: reply.version, workspace: reply.workspace }
+  if (!base || !reply.delta) throw Error('无法打开当前版本的资料库')
+  return { version: reply.version, workspace: patch(base.workspace, reply.delta) }
+}
+async function read(id: string, base?: Snapshot): Promise<Snapshot | null> {
+  const reply = await (await request('read', JSON.stringify({ id, version: base?.version }))).json()
+  return reply && unpack(reply, base)
 }
 export async function load(id: string) {
   const snapshot = await read(id)
   if (!snapshot || !authorized()) throw new Error('找不到这个项目空间的资料库')
   snapshots.set(id, snapshot)
-  return snapshot.workspace
+  const edit = hosted && readDraft<ReturnType<typeof pendingEdit>>('space:' + id)
+  if (!edit) return snapshot.workspace
+  const restored = recoverEdit(snapshot.workspace, snapshot.version, edit)
+  await save(id, restored.workspace)
+  window.dispatchEvent(new Event(restored.conflicts ? 'motion-web-conflict' : 'motion-draft-restored'))
+  return restored.workspace
 }
 
-// 传输变化的页面，保留页面顺序。版本过期则用浏览器上次确认的基线合并，再次比较后提交。
-export function changes(previous: Workspace, next: Workspace) {
-  const pages = new Map(previous.pages.map((page) => [page.id, page]))
-  return {
-    ids: next.pages.map((page) => page.id),
-    pages: next.pages.filter((page) => page !== pages.get(page.id)),
-    assets: previous.assets === next.assets ? undefined : next.assets,
-    purgedPages: next.purgedPages,
-    homeId: next.homeId,
-  }
-}
 export async function save(id: string, workspace: Workspace) {
   const base = snapshots.get(id)
   if (!base) throw new Error('请在桌面端管理项目空间')
+  const delta = changes(base.workspace, workspace)
+  if (hosted) storeDraft('space:' + id, pendingEdit(base.version, base.workspace, delta))
   let latest = base
   let conflicts = 0
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -79,23 +95,30 @@ export async function save(id: string, workspace: Workspace) {
       next = result.workspace
       conflicts = result.conflicts
     }
-    const result: { version: string; workspace?: Workspace } = await (
+    const result: Reply = await (
       await request(
         'save',
         JSON.stringify({
           id,
           version: latest.version,
-          delta: changes(latest.workspace, next),
+          delta: latest === base ? delta : changes(latest.workspace, next),
         }),
       )
     ).json()
-    if (result.workspace) {
-      latest = result as Snapshot
+    if (result.workspace || result.delta) {
+      latest = unpack(result, latest)
       continue
     }
     // 写入期间仍可能继续键入。合并后要等本地队列清空才能替换页面。
     if (snapshots.get(id) !== base) throw new Error('项目空间列表正在更新，请重试')
-    snapshots.set(id, { version: next === workspace ? result.version : '', workspace })
+    const version = next === workspace ? result.version : ''
+    snapshots.set(id, { version, workspace })
+    if (hosted) {
+      // 旧请求返回时，下一批输入可能仍在防抖队列里。
+      const current = watched?.get(id)?.snapshot().workspace
+      const pending = current && current !== workspace ? pendingEdit(version, workspace, changes(workspace, current)) : null
+      storeDraft('space:' + id, pending)
+    }
     if (conflicts) window.dispatchEvent(new Event('motion-web-conflict'))
     return
   }
@@ -104,26 +127,51 @@ export async function save(id: string, workspace: Workspace) {
 export function watch(sessions: Map<string, ProjectSession>, onCatalog: (value: SpaceCatalog) => void) {
   const controller = new AbortController()
   const { signal } = controller
+  watched = sessions
+  // 页面卸载时无法等待正在发送的请求，先同步留下最新一批输入。
+  window.addEventListener('pagehide', () => {
+    for (const [id, session] of sessions) {
+      const base = snapshots.get(id)
+      const { workspace, saveStatus } = session.snapshot()
+      if (base && saveStatus !== 'saved')
+        storeDraft('space:' + id, pendingEdit(base.version, base.workspace, changes(base.workspace, workspace)))
+    }
+  }, { signal })
   async function run() {
     let version = ''
+    let failures = 0
     while (!signal.aborted && authorized()) {
       try {
         const changed = await (await request('watch', version, signal)).text()
         window.dispatchEvent(new Event('motion-web-connected'))
-        if (changed === version && !Array.from(snapshots.values()).some((item) => !item.version)) continue
+        const retry = Array.from(sessions.values()).some(s => s.snapshot().saveStatus === 'error')
+        if (!retry && changed === version && !Array.from(snapshots.values()).some(item => !item.version)) continue
         const spaces = await catalog()
         if (signal.aborted) return
         onCatalog(spaces)
+        let failed = false
         for (const [id, session] of sessions) {
           if (!spaces.spaces.some((space) => space.id === id)) {
             sessions.delete(id)
             snapshots.delete(id)
             continue
           }
-          await session.settle()
+          // settle 会重抛最后一次写入错误。重排最新内容，单个空间失败不能阻塞其他空间。
+          try {
+            if (session.snapshot().saveStatus === 'error') {
+              const retry = session.commit(current => current)
+              await session.flush()
+              await retry
+            }
+            await session.settle()
+          } catch {
+            failed = true
+            continue
+          }
+          if (signal.aborted) return
           const start = session.snapshot()
           const base = snapshots.get(id)
-          const fresh = await read(id, base?.version)
+          const fresh = await read(id, base)
           if (signal.aborted) return
           if (!fresh) continue
           if (start !== session.snapshot() || base !== snapshots.get(id)) throw new Error('pending')
@@ -132,7 +180,7 @@ export function watch(sessions: Map<string, ProjectSession>, onCatalog: (value: 
             const old = new Map(start.workspace.pages.map((p) => [p.id, p]))
             fresh.workspace.pages = fresh.workspace.pages.map((p) => {
               const before = old.get(p.id)
-              if (before && JSON.stringify(before) === JSON.stringify(p)) return before
+              if (before && (before === p || JSON.stringify(before) === JSON.stringify(p))) return before
               session.editHistory.delete(p.id)
               return p
             })
@@ -142,14 +190,22 @@ export function watch(sessions: Map<string, ProjectSession>, onCatalog: (value: 
             lock.release()
           }
         }
+        if (failed) {
+          version = ''
+          throw Error('pending')
+        }
+        failures = 0
         version = changed
       } catch (error) {
         if (signal.aborted) return
         if (error instanceof TypeError) window.dispatchEvent(new Event('motion-web-disconnected'))
-        await new Promise((resolve) => setTimeout(resolve, 1200))
+        await new Promise((resolve) => setTimeout(resolve, Math.min(12000, 800 * 2 ** failures++)))
       }
     }
   }
   void run()
-  return () => controller.abort()
+  return () => {
+    controller.abort()
+    if (watched === sessions) watched = undefined
+  }
 }

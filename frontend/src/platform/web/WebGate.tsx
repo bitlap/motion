@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { App } from '../../windows'
 import { useTranslation } from '../../shared/i18n'
-import { authorized, login, signOut } from './client'
+import { authorized, login, disconnect } from './client'
 import './web.css'
 
 export function WebGate() {
@@ -10,10 +10,12 @@ export function WebGate() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
+  const [notice, setNotice] = useState('')
   const [conflict, setConflict] = useState(false)
   useEffect(() => {
     const logout = () => {
       setConnected(false)
+      setNotice('')
       setError(t('连接已结束，请重新登录'))
       setOffline(false)
       setConflict(false)
@@ -21,11 +23,17 @@ export function WebGate() {
     const disconnected = () => setOffline(true)
     const restored = () => setOffline(false)
     const notify = () => setConflict(true)
+    const restoredDraft = () => setNotice('已恢复未保存的编辑')
+    const full = () => setNotice('浏览器草稿空间不足，保存成功前请勿刷新或关闭页面')
+    window.addEventListener('motion-draft-full', full)
+    window.addEventListener('motion-draft-restored', restoredDraft)
     window.addEventListener('motion-signout', logout)
     window.addEventListener('motion-web-disconnected', disconnected)
     window.addEventListener('motion-web-connected', restored)
     window.addEventListener('motion-web-conflict', notify)
     return () => {
+      window.removeEventListener('motion-draft-full', full)
+      window.removeEventListener('motion-draft-restored', restoredDraft)
       window.removeEventListener('motion-signout', logout)
       window.removeEventListener('motion-web-disconnected', disconnected)
       window.removeEventListener('motion-web-connected', restored)
@@ -34,9 +42,9 @@ export function WebGate() {
   }, [t])
   if (connected) return <>
     <App />
-    {(offline || conflict) && <div className="web-notice" role="status">
-      {offline ? t('连接已中断，请保持桌面端运行') : t('检测到同时编辑，已保留冲突副本')}
-      <button className="soft-button" onClick={offline ? signOut : () => setConflict(false)}>
+    {(offline || conflict || notice) && <div className="web-notice" role="status">
+      {offline ? t('连接已中断，请保持桌面端运行') : conflict ? t('检测到同时编辑，已保留冲突副本') : t(notice)}
+      <button className="soft-button" onClick={offline ? disconnect : () => conflict ? setConflict(false) : setNotice('')}>
         {offline ? t('断开连接') : t('关闭')}
       </button>
     </div>}

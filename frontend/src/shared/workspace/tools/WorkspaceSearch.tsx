@@ -1,91 +1,20 @@
 import { ReplacePanel } from './ReplacePanel'
 import { accepts, parseSearch, normalize, indexFile, kinds } from './search-index'
-import type { Asset, Block } from '../../data/model'
+import { indexWorkspace, type SearchEntry } from './workspace-index'
+import type { Block } from '../../data/model'
 import { ArrowUpRight, Circle, CircleCheck, Search } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { accessiblePages, titleOf, type Page, type ProjectSpace, type Workspace } from '../../data/model'
-import { blockPlainText } from '../../sheet/sheet'
-import { boardText } from '../../data/board'
+import { titleOf, type Page, type ProjectSpace, type Workspace } from '../../data/model'
 import { translate, useTranslation } from '../../i18n'
-import { pageTasks, taskId, TASKS_ID, type Task } from '../../tasks/tasks'
+import { taskId, TASKS_ID, type Task } from '../../tasks/tasks'
 import { Modal, PageGlyph } from '../../ui/primitives'
 import type { OpenPage } from '../navigation/tabs'
 
 export type SearchScope = 'all' | 'space' | 'page'
 export type SearchJump = { pageId: string; blockId?: string; taskId?: string }
 type SearchResult = SearchJump & { space: ProjectSpace; page: Page; task?: Task; path:string; text: string; score: number }
-type SearchField = { blockId?: string; text: string; normalized: string; score: number }
-type SearchEntry = { page: Page; task?: Task; path:string; fields: SearchField[]; files:{id:string;asset:Asset;name:string;blockId?:string}[] }
-
 function resultTitle(result: SearchResult) {
   return result.task ? result.task.item.text || translate('未命名待办') : titleOf(result.page)
-}
-
-function taskEntry(task: Task, byId: Map<string, Page>): SearchEntry {
-  const { page, item, data } = task
-  const list = data.listId ? byId.get(data.listId) : undefined
-  const folder = list?.parentId ? byId.get(list.parentId) : undefined
-  const path = [
-    folder?.taskRecord === 'folder' && titleOf(folder),
-    list?.taskRecord === 'list' ? titleOf(list) : translate('收集箱'),
-    !page.taskRecord && titleOf(page),
-  ].filter(Boolean).join(' / ')
-  const detail = [
-    data.tags?.map(tag => '#' + tag).join(' '), data.notes,
-    ...(data.steps ?? []).map(step => (step.done ? '☑ ' : '☐ ') + step.text),
-  ].filter(Boolean).join('\n')
-  const fields = [item.text, detail, [path, data.due, data.time].filter(Boolean).join(' ')]
-    .map((text, i) => ({ text, normalized: normalize(text), score: 4 - i }))
-  return { page, task, path, fields, files: [] }
-}
-
-const fieldsByBlock = new WeakMap<Block,SearchField>()
-function blockField(block:Block) {
-  const cached = fieldsByBlock.get(block)
-  if (cached) return cached
-  const text = [blockPlainText(block),block.extra,block.imageCaption,boardText(block.board)].filter(Boolean).join(' ')
-  const field = { blockId:block.id,text,normalized:normalize(text),score:2 }
-  fieldsByBlock.set(block,field)
-  return field
-}
-
-function indexWorkspace(workspace: Workspace): SearchEntry[] {
-  const properties = new Map<string, string>()
-  const visible = accessiblePages(workspace.pages, true)
-  const pages = visible.filter(page => !page.taskRecord)
-  for (const page of pages) {
-    for (const row of page.database?.rows ?? []) {
-      properties.set(row.pageId, Object.values(row.values).map(String).join(' '))
-    }
-  }
-  const byId = new Map(visible.map(page => [page.id,page]))
-  const entries: SearchEntry[] = pages.map(page => {
-    let parent = page.parentId
-    const path:string[] = []
-    const seen = new Set<string>()
-    while (parent && !seen.has(parent)) {
-      seen.add(parent)
-      const item = byId.get(parent)
-      if (!item) break
-      path.unshift(titleOf(item))
-      parent = item.parentId
-    }
-    const files = page.blocks.flatMap(block => {
-      if (block.kind!=='file' || !block.asset) return []
-      const asset=workspace.assets[block.asset]
-      return asset?[{id:block.asset,asset,name:page.fileKind?page.title:asset.name,blockId:page.fileKind?undefined:block.id}]:[]
-    })
-    const fields = [
-      { text: titleOf(page), score: 3 },
-      ...page.blocks.map(blockField),
-      { text: properties.get(page.id) ?? '', score: 2 },
-    ].filter(field => field.text).map(field => 'normalized' in field ? field as SearchField : { ...field, normalized: normalize(field.text) })
-    return { page, fields, path:path.join(' / '), files }
-  })
-  for (const page of visible) {
-    for (const task of pageTasks(page)) entries.push(taskEntry(task, byId))
-  }
-  return entries
 }
 
 function search(entries: SearchEntry[], space: ProjectSpace, terms: string[], filters:Map<string,string>, pageId?: string): SearchResult[] {
@@ -174,22 +103,44 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
   const searchFiles = scope !== 'page' && terms.length > 0 &&
     !['task', 'todo', kinds.task].includes(filters.get('type') ?? '') && !['done', 'open'].includes(filters.get('is') ?? '')
   const searchingAll = scope === 'all' && filtered
-  const current = useMemo(() => indexWorkspace(workspace), [workspace])
-
+  const [indexed, setIndexed] = useState<{ workspace: Workspace; entries: SearchEntry[] }>()
+  const current = indexed?.workspace === workspace ? indexed.entries : undefined
+  const targets = useMemo(() => spaces.filter(candidate => candidate.id !== space.id), [spaces, space.id])
+  const loadingOthers = searchingAll && (other?.length ?? 0) + unavailable < targets.length
   useEffect(() => {
-    if (!searchingAll || other) return
-    let live = true
-    const targets = spaces.filter(candidate => candidate.id !== space.id)
-    void Promise.allSettled(targets.map(async target => ({ space: target, entries: indexWorkspace(await loadSpace(target.id)) })))
-      .then(results => {
-        if (!live) return
-        setOther(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []))
-        setUnavailable(results.filter(result => result.status === 'rejected').length)
-      })
-    return () => { live = false }
-  }, [searchingAll, other, spaces, space.id, loadSpace])
+    const controller = new AbortController()
+    const { signal } = controller
+    void indexWorkspace(workspace, signal).then(entries => {
+      if (!signal.aborted) setIndexed({workspace, entries})
+    }).catch(() => { if (!signal.aborted) setError(true) })
+    return () => controller.abort()
+  }, [workspace, t])
 
-  const groups = useMemo(()=>[{space,entries:current},...(searchingAll?other??[]:[])],[space,current,searchingAll,other])
+  useLayoutEffect(() => {
+    setOther(undefined)
+    setUnavailable(0)
+    if (!searchingAll) return
+    const controller = new AbortController()
+    const { signal } = controller
+    // 同时最多读取三个空间，先完成的结果可以直接打开。
+    let cursor = 0
+    async function worker() {
+      while (!signal.aborted && cursor < targets.length) {
+        const target = targets[cursor++]
+        try {
+          const library = await loadSpace(target.id)
+          if (signal.aborted) return
+          const entries = await indexWorkspace(library, signal)
+          if (!signal.aborted) setOther(list => [...list ?? [], {space:target, entries}])
+        } catch { if (!signal.aborted) setUnavailable(n => n + 1) }
+      }
+    }
+    for (let i = 0; i < Math.min(3, targets.length); i++) void worker()
+    return () => controller.abort()
+  }, [searchingAll, targets, loadSpace, t])
+
+  const groups = useMemo(()=>[...(current ? [{space,entries:current}] : []),...(searchingAll?other??[]:[])],[space,current,searchingAll,other])
+  const building = (!current && !error) || loadingOthers
   const immediate = useMemo(()=>scope==='page' && (!page || !terms.length) ? [] :
     groups.flatMap(g=>search(g.entries,g.space,terms,filters,scope==='page'?page?.id:undefined)),[groups,scope,page,parsed])
   const [body,setBody] = useState<{base:SearchResult[]; hits:SearchResult[]; done:boolean}>()
@@ -286,8 +237,8 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
       }}>{t(label)}</button>)}
     </div>}
     <div className={scope==='page'?'':'search-columns'}>
-    <div className="search-results" hidden={scope === 'page' && replacing && !!replace} aria-busy={searchingAll && !other}>
-      <div className="search-label" role="status">{searchingAll && !other ? t('正在搜索其他空间…') : indexing ? t('正在检索本机文件…') : filtered
+    <div className="search-results" hidden={scope === 'page' && replacing && !!replace} aria-busy={building}>
+      <div className="search-label" role="status">{!current && !error ? t('正在建立索引…') : loadingOthers ? t('正在搜索其他空间…') : indexing ? t('正在检索本机文件…') : filtered
         ? t('{0} 条结果', matches.length) : scope !== 'page' ? t('近期修改') : ''}</div>
       {searchingAll && unavailable > 0 && <p className="quiet-empty">{t('{0} 个空间暂时无法搜索', unavailable)}</p>}
       {results.map((item, position) => <button key={`${item.space.id}:${item.pageId}:${item.taskId ?? item.blockId ?? position}`}
@@ -300,7 +251,7 @@ export function WorkspaceSearch({ replace, initialScope, page, workspace, space,
         {searchingAll && <small className="search-space-name">{item.space.name}</small>}
         <ArrowUpRight size={15} aria-hidden="true" />
       </button>)}
-      {!results.length && filtered && !indexing && !(searchingAll && !other) && <div className="quiet-empty">{t('没找到匹配的内容')}</div>}
+      {!results.length && filtered && !indexing && !building && <div className="quiet-empty">{t('没找到匹配的内容')}</div>}
       {error && <p className="form-error" role="alert">{t('无法打开页面')}</p>}
     </div>
     {scope!=='page' && <aside className="search-preview">{preview && <>

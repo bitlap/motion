@@ -18,3 +18,5 @@
 .storage-confirm strong { display: block; margin-bottom: 3px; }
 .storage-confirm > div:last-child { margin-left: auto; }
 .storage-confirm button:last-child { color: var(--accent); }
+
+.backup-health { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); }

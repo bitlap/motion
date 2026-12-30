@@ -4,8 +4,7 @@ import { isDesktop, isMacDesktop, isMacAppStore } from '../runtime'
 import { key, type Workspace } from '../../shared/data/model'
 import { loadSpaces, parseWorkspace } from '../../shared/data/storage'
 import type { ProjectSession } from '../../shared/workspace/spaces/spaces'
-import { validDeletionPages } from '../../shared/sync/deletions'
-import type { changes } from '../web/client'
+import { changes, diff, manifest, patch } from '../web/delta'
 
 export const supportsWebHost = isDesktop && !isMacAppStore && (isMacDesktop || /win/i.test(navigator.platform))
 
@@ -17,46 +16,31 @@ function versionOf(workspace: Workspace) {
 }
 
 export function applyDelta(previous: Workspace, delta: ReturnType<typeof changes>): Workspace {
-  const ids = new Set(delta.ids)
-  if (
-    !Array.isArray(delta.ids) ||
-    !Array.isArray(delta.pages) ||
-    ids.size !== delta.ids.length ||
-    !ids.has(delta.homeId) ||
-    delta.ids.some((id) => !id || typeof id !== 'string')
-  )
-    throw Error()
-  if (delta.purgedPages !== undefined && !validDeletionPages(delta.purgedPages)) throw Error()
-  if (delta.assets !== undefined && (!delta.assets || typeof delta.assets !== 'object' || Array.isArray(delta.assets)))
-    throw Error()
-  const pages = new Map(previous.pages.map((page) => [page.id, page]))
-  const changed = new Set<string>()
-  for (const page of delta.pages) {
-    if (
-      !ids.has(page.id) ||
-      changed.has(page.id) ||
-      typeof page.title !== 'string' ||
-      !Array.isArray(page.blocks) ||
-      page.blocks.some(
-        (b) => !b || typeof b.id !== 'string' || typeof b.kind !== 'string' || typeof b.text !== 'string',
-      )
-    )
-      throw Error()
-    changed.add(page.id)
-    pages.set(page.id, page)
+  return parseWorkspace(patch(previous, delta))!
+}
+
+export function webVersions() {
+  const recent = new Map<string, { id: string; index: ReturnType<typeof manifest> }>()
+  function remember(id: string, workspace: Workspace) {
+    const version = versionOf(workspace)
+    if (!recent.has(version)) {
+      recent.set(version, { id, index: manifest(workspace) })
+      if (recent.size > 8) recent.delete(recent.keys().next().value!)
+    }
+    return version
   }
-  if (delta.ids.some((id) => !pages.has(id))) throw Error()
-  return parseWorkspace({
-    ...previous,
-    homeId: delta.homeId,
-    pages: delta.ids.map((id) => pages.get(id)),
-    assets: delta.assets ?? previous.assets,
-    purgedPages: delta.purgedPages,
-  })!
+  function read(id: string, workspace: Workspace, previous?: string) {
+    const version = remember(id, workspace)
+    if (version === previous) return null
+    const base = previous && recent.get(previous)
+    return base && base.id === id ? { version, delta: diff(base.index, workspace) } : { version, workspace }
+  }
+  return { remember, read }
 }
 
 // Web 与原生窗口共用内存会话、落盘队列和云同步通知，避免两个写入者分别覆盖同一个文件。
 export function connectHost(getSession: (id: string) => Promise<ProjectSession>, busy: () => boolean) {
+  const versions = webVersions()
   const subscriptions = new Map<ProjectSession, () => void>()
   let disposed = false
   async function dispatch(action: string, data: string) {
@@ -65,6 +49,11 @@ export function connectHost(getSession: (id: string) => Promise<ProjectSession>,
     const request = JSON.parse(data)
     if (busy() || !spaces.some((space) => space.id === request.id)) throw Error()
     const session = await getSession(request.id)
+    if (action === 'save' && session.snapshot().saveStatus === 'error') {
+      const retry = session.commit(current => current)
+      await session.flush()
+      await retry
+    }
     await session.settle()
     if (disposed || busy()) throw Error()
     if (!subscriptions.has(session))
@@ -75,9 +64,8 @@ export function connectHost(getSession: (id: string) => Promise<ProjectSession>,
         }),
       )
     const { workspace } = session.snapshot()
-    const version = versionOf(workspace)
-    if (version !== request.version) return { version, workspace }
-    if (action === 'read') return null
+    const changed = versions.read(request.id, workspace, request.version)
+    if (action === 'read' || changed) return changed
     if (action !== 'save') throw Error()
     const next = applyDelta(workspace, request.delta)
     const saving = session.commit((latest) => {
@@ -89,7 +77,7 @@ export function connectHost(getSession: (id: string) => Promise<ProjectSession>,
     // 不依赖隐藏窗口的定时器。浏览器只有在桌面写入完成后才收到确认。
     await session.flush()
     await saving
-    return { version: versionOf(accepted) }
+    return { version: versions.remember(request.id, accepted) }
   }
   const ready = getCurrentWebviewWindow().listen<[string, string, string]>(
     'web-request',

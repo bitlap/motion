@@ -43,6 +43,9 @@ export function SyncManager({
   const [tab, select] = useState(showExtensions ? 'extensions' : activity.conflicts.length ? 'conflicts' : 'overview')
   const [query, search] = useState('')
   const [limit, more] = useState(40)
+  const [choices, choose] = useState(new Map<string, number>())
+  const decisions = new Map(activity.conflicts.flatMap(({decision}) =>
+    decision && choices.has(decision) ? [[decision, choices.get(decision)!] as const] : []))
   const identity = space.syncId ?? space.id
   const baseline = activity.baseline[identity]
   const { pending, removed } = useMemo(() => changes(workspace, baseline), [workspace, baseline])
@@ -200,14 +203,38 @@ export function SyncManager({
                           <p>{!choice || choice.deleted ? t('已删除') : choice.text}</p>
                         </article>
                       ))}
+                      {!!c.differences?.length && <div className="conflict-diff">
+                        <small>{t('差异预览 {0} / {1}', c.differences.length, c.total!)}</small>
+                        <div><strong>{t(c.local ? '本机' : '云端')}</strong><strong>{t('云端')}</strong></div>
+                        {c.differences.map((diff, n) => <div key={n}>
+                          <small>{t('第 {0} 块', diff.position)}</small>
+                          <span>{diff.left ?? t('无')}</span><span>{diff.right ?? t('无')}</span>
+                        </div>)}
+                      </div>}
+                      {c.decision && <label className="conflict-pick">
+                        {t('保留版本')}
+                        <select disabled={paused || busy} value={choices.get(c.decision) ?? -1}
+                          onChange={event => {
+                            const value = Number(event.target.value)
+                            const next = new Map(choices)
+                            if (value < 0) next.delete(c.decision!)
+                            else next.set(c.decision!, value)
+                            choose(next)
+                          }}>
+                          <option value={-1}>{t('保留两份')}</option>
+                          <option value={0}>{t('保留本机版本')}</option>
+                          <option value={1}>{t('保留云端版本')}</option>
+                        </select>
+                      </label>}
                     </details>
                   ))}
                 </div>
                 <small>
-                  {t('在原空间内保留冲突文档的两个版本，不创建新空间。')} {result.conflicts.join('、')}
+                  {decisions.size ? t('未选版本的正文会存入页面历史。未选择或已变化的冲突保留两份。')
+                    : t('在原空间内保留冲突文档的两个版本，不创建新空间。')} {result.conflicts.join('、')}
                 </small>
-                <button className="primary" disabled={paused || busy} onClick={() => void cloud.run('resolve')}>
-                  {t('保留两份并继续')}
+                <button className="primary" disabled={paused || busy} onClick={() => void cloud.run('resolve', undefined, decisions)}>
+                  {decisions.size ? t('应用选择并继续') : t('保留两份并继续')}
                 </button>
               </>
             )}

@@ -5,6 +5,7 @@ import type { FileCommands } from '../files/FileBrowser'
 import { forgetFiles, recordFiles } from '../files/operations'
 import { useLinkedFiles } from '../files/useLinkedFiles'
 import { freezeReferences } from '../files/references'
+import { indexWorkspace } from './tools/workspace-index'
 import { connectHost, supportsWebHost } from '../../platform/desktop/webHost'
 import { hosted, watch, signOut } from '../../platform/web/client'
 import { flushDrafts, queueDraft } from '../files/drafts'
@@ -164,6 +165,14 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const spaceId = catalog.activeId
   const space = catalog.spaces.find(item => item.id === spaceId)!
   const { workspace, saveStatus } = useSyncExternalStore(session.subscribe, session.snapshot)
+  useEffect(() => {
+    if (workspace.pages.length < 100 || saveStatus !== 'saved') return
+    const control = new AbortController()
+    const timer = window.setTimeout(() => {
+      void indexWorkspace(workspace, control.signal).catch(() => {})
+    }, 900)
+    return () => { clearTimeout(timer); control.abort() }
+  }, [workspace, saveStatus])
   const { commit } = session
   const [taskSelection, selectTask] = useState<{ tabId: string; id: string }>()
   const [today, setToday] = useState(() => dateKey(new Date()))
@@ -1037,7 +1046,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
         close()
         requestAnimationFrame(() => document.getElementById('block-' + entry.id)?.scrollIntoView({ block: 'center' }))
       } : undefined} />}
-    {isDesktop && storage && <Backups key={storage.dataDirectory} visible={settingsChild === 'backups'} close={closeChild}
+    {isDesktop && storage && <Backups key={storage.dataDirectory} onFailure={() => inform('本地备份失败，请在「存储和备份」中检查', true)} visible={settingsChild === 'backups'} close={closeChild}
       dataDirectory={storage.dataDirectory} cloud={cloud} catalog={catalog} getSession={getSession} restoreSpace={restoreSpace}
       replace={async (snapshot, previous) => {
         const reservation = session.reserve()

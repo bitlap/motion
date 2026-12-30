@@ -5,7 +5,7 @@ import { translate } from '../i18n'
 import { readSnapshot } from '../data/archive/archive'
 import { createEmptyWorkspace, defaultSpaceId, isDefaultSpaceName, key, type ProjectSpace, type SpaceCatalog, type SpaceDeletion, type Workspace } from '../data/model'
 import { hashAsset, readAsset, safeAssetId, writeAsset } from '../data/storage'
-import { mergeDocuments } from './merge-documents'
+import { mergeDocuments, type Decisions } from './merge-documents'
 
 export type SyncStore = {
   listHeads: () => Promise<string[]>
@@ -123,8 +123,8 @@ export type SyncEvent =
   | {kind:'failed'; identity:string; name:string}
 
 export async function syncSpaces(store: SyncStore, repo: SyncRepository, storage: Storage, target: string,
-  { resolveConflicts = false, restoreMissing = false, progress, signal, observe }: {
-    signal?:AbortSignal; observe?:(event:SyncEvent)=>void; resolveConflicts?: boolean; restoreMissing?: boolean; progress?: TransferProgress } = {},
+  { resolveConflicts = false, decisions, restoreMissing = false, progress, signal, observe }: {
+    signal?:AbortSignal; observe?:(event:SyncEvent)=>void; decisions?: Decisions; resolveConflicts?: boolean; restoreMissing?: boolean; progress?: TransferProgress } = {},
 ): Promise<SyncResult> {
   // 允许当前请求落盘并完成检查点，暂停只阻止后续请求。观察器不参与提交和冲突裁决。
   function guard() { if (signal?.aborted) throw new Error('同步已暂停') }
@@ -294,7 +294,7 @@ export async function syncSpaces(store: SyncStore, repo: SyncRepository, storage
     const branches = local && !pristine ? [local.workspace] : []
     for (const version of ordered) branches.push(await retrieve(version))
     const ids:string[] = []
-    const merged = mergeDocuments(branches, baseline, id=>ids.push(id))
+    const merged = mergeDocuments(branches, baseline, id=>ids.push(id), local && !pristine && decisions ? { identity, decisions } : undefined)
     const destination = asLocalSpace(ordered[0], identity, local?.space)
     const candidates = [...(local && !pristine ? [local.space] : []), ...ordered.map(head => head.space)]
     const details = (space: ProjectSpace) => JSON.stringify([space.name, space.icon ?? null])

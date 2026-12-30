@@ -8,14 +8,15 @@ import type { CloudSync } from '../../sync/useCloudSync'
 import { Modal } from '../../ui/primitives'
 import { SettingRow } from '../../ui/SettingRow'
 import type { ProjectSession } from '../spaces/spaces'
-import { expiredBackups, recoveredCopy, type BackupRow } from './backup-policy'
+import { nextBackup, expiredBackups, recoveredCopy, type BackupRow } from './backup-policy'
 
 type Index = { directory: string; rows: BackupRow[]; size: number }
-type Policy = { library: string; hours: number; keep: number; only: string }
+type Policy = { library: string; hours: number; keep: number; only: string; success?:number; failure?:number }
 const command = <T = Index,>(action: string, args: object = {}) => invoke<T>('local_backup', { action, args })
 let running = false
 
 export function Backups({
+  onFailure,
   visible,
   close,
   dataDirectory,
@@ -25,6 +26,7 @@ export function Backups({
   restoreSpace,
   replace,
 }: {
+  onFailure?: () => void
   visible: boolean
   close: () => void
   dataDirectory: string
@@ -72,14 +74,17 @@ export function Backups({
         if (live && value) configure(value)
       })
       .catch((e) => {
-        if (live) fail(String(e))
+        if (live) {
+          fail(String(e))
+          if (!visible) onFailure?.()
+        }
       })
     return () => {
       live = false
     }
   }, [dataDirectory, visible])
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, track = false) {
     if (running) return
     running = true
     start(true)
@@ -88,7 +93,12 @@ export function Backups({
     ask('')
     try {
       await action()
+      if (track) update({ success: Date.now(), failure: undefined })
     } catch (e) {
+      if (track) {
+        update({ failure: Date.now() })
+        if (!visible) onFailure?.()
+      }
       fail(t(e instanceof Error ? e.message : String(e)))
     } finally {
       running = false
@@ -109,13 +119,14 @@ export function Backups({
     return { next, workspace }
   }
 
+  const selected = catalog.spaces.filter(space => !policy?.only || policy.only === space.id)
+  const due = policy && index && nextBackup(index.rows, selected.map(source), policy.hours, Date.now())
   function backup(auto = false) {
     if (!index || !policy || running || (auto && (!policy.hours || visible || cloud.busy))) return
-    const targets = catalog.spaces.filter((space) => {
-      if (policy.only && policy.only !== space.id) return false
-      const latest = index.rows.find((row) => row.space === source(space))
-      return !auto || !latest || Date.now() - latest.created >= policy.hours * 3600000
-    })
+    const now = Date.now()
+    if (auto && policy.failure && now - policy.failure < 5 * 60000) return
+    const targets = selected.filter(space => !auto || policy.failure ||
+      nextBackup(index.rows, [source(space)], policy.hours, now)! <= now)
     if (!targets.length) return
     void run(() =>
       cloud.changeLocalSpaces(async () => {
@@ -129,8 +140,8 @@ export function Backups({
               show(next)
             }
           }
-        report(t('备份完成'))
-      }),
+        report(t('备份完成，校验通过'))
+      }), true,
     )
   }
   const tick = useRef(backup)
@@ -224,6 +235,11 @@ export function Backups({
                     ))}
                   </select>
                 </SettingRow>
+                <div className="backup-health" role="status">
+                  <span>{policy.success ? t('上次成功并校验 {0}', new Date(policy.success).toLocaleString()) : t('暂无成功记录')}</span>
+                  {due !== undefined && !policy.failure && <span>{due <= Date.now() ? t('下次备份将在关闭面板后执行') : t('下次备份 {0}', new Date(due).toLocaleString())}</span>}
+                  {policy.failure && <span className="form-error">{t('上次失败 {0}', new Date(policy.failure).toLocaleString())}</span>}
+                </div>
                 <div className="manage-actions">
                   <small>
                     {t('{0} 份备份', index.rows.length)} · {fileSize(index.size)}
@@ -233,7 +249,7 @@ export function Backups({
                     disabled={!!policy.only && !catalog.spaces.some((s) => s.id === policy.only)}
                     onClick={() => backup()}
                   >
-                    {t('立即备份')}
+                    {t(policy.failure ? '重试备份' : '立即备份')}
                   </button>
                 </div>
                 <div className="manage-list">

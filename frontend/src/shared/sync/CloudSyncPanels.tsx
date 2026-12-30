@@ -282,7 +282,7 @@ export function CloudSyncSettings({ cloud,manage }: { cloud: CloudSync; manage?:
       </SettingRow>
       {conflicts.length > 0 && <SettingRow label={t('同步冲突')} description={<span role="status">{t('本机与云端都有改动，已暂停同步 {0}。', new Intl.ListFormat(getLocale()).format(conflicts))}<br />{t('在原空间内保留冲突文档的两个版本，不创建新空间。')}</span>}>
         <button type="button" className="primary" disabled={pending || cloud.busy || cloud.paused}
-          onClick={() => void cloud.run('resolve')}>{t('保留两份并继续')}</button>
+          onClick={manage ?? (() => void cloud.run('resolve'))}>{t(manage ? '查看差异' : '保留两份并继续')}</button>
       </SettingRow>}
       {!!cloud.result?.recovered?.length && <p className="settings-feedback" role="status">{t('已将已删除空间的并发编辑保留到默认空间的「恢复的文档」中。')}</p>}
       {cloud.error && <p className="settings-feedback form-error" role="alert">{t(cloud.error)}</p>}

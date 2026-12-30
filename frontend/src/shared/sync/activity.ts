@@ -2,6 +2,7 @@ import type { Page, Workspace } from '../data/model'
 import type { SyncEvent } from './sync-spaces'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
+import { decisionKey } from './merge-documents'
 import { canonical } from './deletions'
 
 type Log = {
@@ -10,7 +11,10 @@ type Log = {
   action: 'upload' | 'download' | 'same' | 'delete' | 'conflict' | 'failed' | 'paused'
   changes: number
 }
-type Comparison = {
+export type Comparison = {
+  decision?: string
+  differences?: { position:number; left?:string; right?:string }[]
+  total?: number
   id: string
   name: string
   identity: string
@@ -28,6 +32,30 @@ export type Activity = {
   name?: string
   assets?: number
   completed?: number
+}
+
+function compareBlocks(pages: (Page | undefined)[]) {
+  if (pages.length !== 2 || !pages[0] || !pages[1]) return {}
+  const [left, right] = pages.map(p => p!.blocks)
+  const other = new Map(right.map((block, i) => [block.id, { block, i }]))
+  const differences: NonNullable<Comparison['differences']> = []
+  function describe(block: Page['blocks'][number], peer?: Page['blocks'][number]) {
+    const text = block.text || block.extra || block.kind
+    if (text === peer?.text && canonical(block) !== canonical(peer)) return block.kind + ' · ' + text.slice(0, 320)
+    let at = 0
+    if (peer) while (at < text.length && text[at] === peer.text[at]) at++
+    const start = Math.max(0, at - 90)
+    return (start ? '…' : '') + text.slice(start, start + 360) + (text.length > start + 360 ? '…' : '')
+  }
+  let total = 0
+  left.forEach((block, i) => {
+    const match = other.get(block.id)
+    other.delete(block.id)
+    if (match && match.i === i && canonical(block) === canonical(match.block)) return
+    if (++total <= 20) differences.push({ position:i + 1, left:describe(block,match?.block), right:match && describe(match.block,block) })
+  })
+  for (const {block,i} of other.values()) if (++total <= 20) differences.push({position:i+1, right:describe(block)})
+  return { differences, total }
 }
 
 const stamps = new WeakMap<Page, string>()
@@ -114,6 +142,8 @@ export function activityTracker(scope: string, render: (next: Activity) => void)
             id,
             name,
             identity: event.identity,
+            decision: event.local ? decisionKey(event.identity, indexes.map(index => index.get(id))) : undefined,
+            ...compareBlocks(indexes.map(index => index.get(id))),
             local: event.local,
             choices: indexes.map((index) => {
               const page = index.get(id)

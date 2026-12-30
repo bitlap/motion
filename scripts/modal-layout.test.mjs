@@ -665,6 +665,7 @@ test('搜索预览、导出和同步管理使用同一空间数据，备份默�
       const props={workspace,page,space,spaces:[space],close(){}}
       const render=(view,extra)=>flushSync(()=>root.render(h(view,{...props,...extra})))
       render(WorkspaceSearch,{initialScope:'space'})
+      for(let n=0;n<100 && !document.querySelector('.search-preview h3');n++) await new Promise(r=>setTimeout(r,10))
       const preview=document.querySelector('.search-preview')?.textContent.includes('select 1')
       render(ExportPanel,{format:'md'})
       const options=[document.querySelectorAll('dialog input').length]
@@ -996,4 +997,57 @@ test('存储和备份在通用下方独立展示，打开时才统计目录，�
     nav:['通用','存储和备份','云同步','帮助','关于 Motion'], before:[0,false,false], scans:1, backups:1, hints:[true,true,true], title:'Storage & backups',
     rows:['存储空间','数据目录','扩展数据目录','可清理缓存','本地备份'],
   })
+})
+
+test('同步管理应用选定版本，本地备份失败后重试显示校验与下次时间', {
+  skip: !chrome && '需要浏览器运行界面回归。',
+}, async () => {
+  const result = await runEditorFixture(`
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import {createElement as h} from 'react'
+    import {Backups} from './frontend/src/shared/workspace/tools/Backups'
+    import {SyncManager} from './frontend/src/shared/sync/SyncManager'
+    import {createEmptyWorkspace} from './frontend/src/shared/data/model'
+    ;(async()=>{
+      const root=createRoot(document.body.appendChild(document.createElement('div')))
+      const workspace=createEmptyWorkspace(), space={id:'s',name:'Fixture'}
+      const el=s=>document.querySelector(s)
+      const wait=async ready=>{
+        for(let i=0;i<150&&!ready();i++) await new Promise(r=>setTimeout(r,20))
+        if(!ready()) throw Error('等待界面超时 '+document.body.innerText.slice(-240))
+      }
+      const conflict={id:'a',identity:'s',name:'Fixture',decision:'v',local:true,
+        choices:['one','two'].map(text=>({title:'A',text,date:'2026-01-01'})),
+        differences:[{position:1,left:'one',right:'two'}],total:1}
+      let picked, attempts=0
+      const cloud={config:{provider:'cos',bucket:'bucket'},activity:{history:[],baseline:{},conflicts:[conflict]},
+        result:{errors:[],conflicts:['test']},changeLocalSpaces:fn=>fn(),
+        run:(mode,_,choices)=>{if(mode==='resolve') picked=choices.get('v')}}
+      const render=(view,extra)=>flushSync(()=>root.render(h(view,{workspace,space,spaces:[space],cloud,close(){},...extra})))
+      render(SyncManager,{active:workspace.homeId})
+      el('dialog details').open=true
+      const select=el('.conflict-pick select')
+      const compared=select.value==='-1' && [...document.querySelectorAll('.conflict-diff span')].map(s=>s.textContent)
+      select.value='1'
+      flushSync(()=>select.dispatchEvent(new Event('change',{bubbles:true})))
+      ;[...document.querySelectorAll('dialog button.primary')].at(-1).click()
+      window.__TAURI_INTERNALS__={invoke:async(cmd,{action,args})=>{
+        if(action==='list') return {directory:'mock',rows:[],size:0}
+        if(action==='save'){
+          if(!attempts++) throw Error('offline')
+          return {directory:'mock',rows:[{id:'v',name:'Fixture',created:args.created,space:args.space}],size:1}
+        }
+      }}
+      render(Backups,{visible:true,dataDirectory:'test',catalog:{activeId:'s',spaces:[space]},
+        getSession:async()=>({flush:async()=>{},snapshot:()=>({workspace})})})
+      await wait(()=>el('.backup-health'))
+      el('.manage-actions .primary').click()
+      await wait(()=>el('.backup-health .form-error'))
+      el('.manage-actions .primary').click()
+      await wait(()=>attempts===2 && !el('.backup-health .form-error') && el('.manage-list button'))
+      finishFixture({compared,picked,attempts,times:el('.backup-health').childElementCount})
+    })().catch(e=>finishFixture({error:String(e)}))
+  `,{waitForResult:true})
+  assert.deepEqual(result,{compared:['one','two'],picked:1,attempts:2,times:2})
 })

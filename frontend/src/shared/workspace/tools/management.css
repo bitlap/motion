@@ -30,3 +30,9 @@
   .search-preview { display:none; }
   .management select { max-width:44vw; }
 }
+
+.conflict-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.conflict-diff > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
+.conflict-diff > div small { grid-column: 1 / -1; }
+.conflict-diff span { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 5px; padding: 7px; background: var(--canvas); }
+.conflict-diff span + span { background: var(--accent-soft); }

@@ -23,10 +23,48 @@ function withHistory(pages: Page[]): Page {
   return { ...chosen, revision: Math.max(...pages.map(page => Number.isSafeInteger(page.revision) && page.revision! > 0 ? page.revision! : 1)), ...(versions.length ? { versions } : {}) }
 }
 
+function plain(page: Page | undefined): page is Page {
+  return !!page && !page.deleted && !page.database && !page.row && !page.sheet && !page.fileKind && !page.taskRecord
+}
+
+function metadata({ blocks, title, updatedAt, revision, versions, ...rest }: Page) {
+  return canonical(rest)
+}
+
+// 只合并能判定来源的块。两边同时改了顺序、同块修改或删除对编辑均转入人工处理。
+function mergeBlocks(base: Page, left: Page, right: Page) {
+  if (metadata(base) !== metadata(left)) return
+  if (left.title !== right.title && left.title !== base.title && right.title !== base.title) return
+  const pages = [base, left, right]
+  const maps = pages.map(p => new Map(p.blocks.map(b => [b.id, b])))
+  if (maps.some((map, i) => map.size !== pages[i].blocks.length || map.has(''))) return
+  const [original, a, b] = maps
+  const [initial, one, two] = maps.map(map => canonical([...map.keys()]))
+  if (initial !== one && initial !== two && one !== two) return
+  const order = initial === one ? b : a
+  const merged = new Map<string, Block>()
+  for (const id of new Set([...original.keys(), ...order.keys()])) {
+    const before = canonical(original.get(id))
+    const l = canonical(a.get(id)), r = canonical(b.get(id))
+    if (l !== r && l !== before && r !== before) return
+    const block = l === before ? b.get(id) : a.get(id)
+    if (block) merged.set(id, block)
+  }
+  const page = withHistory([left, right])
+  return { ...page, title: left.title === base.title ? right.title : left.title,
+    blocks: [...order.keys()].map(id => merged.get(id)!), revision: (page.revision ?? 1) + 1 }
+}
+
+export type Decisions = ReadonlyMap<string, number>
+export function decisionKey(identity: string, pages: (Page | undefined)[]) {
+  if (pages.length !== 2 || !pages.every(plain) || metadata(pages[0]) !== metadata(pages[1])) return
+  return digest([identity, ...pages])
+}
+
 type Selection = { page: Page; source: number; copy: boolean }
 
 /** 按共同基线做文档级合并；没有基线时保守保留不同正文，不把缺页当作删除。 */
-export function mergeDocuments(branches: Workspace[], baseline?: Workspace, conflict?: (id:string)=>void): { workspace: Workspace; conflicts: number } {
+export function mergeDocuments(branches: Workspace[], baseline?: Workspace, conflict?: (id:string)=>void, resolution?: { identity: string; decisions: Decisions }): { workspace: Workspace; conflicts: number } {
   if (!branches.length) throw new Error('没有可合并的文档版本')
   const indexes = branches.map(workspace => new Map(workspace.pages.map(page => [page.id, page])))
   const base = new Map(baseline?.pages.map(page => [page.id, page]))
@@ -88,6 +126,27 @@ export function mergeDocuments(branches: Workspace[], baseline?: Workspace, conf
     // 并发删除与编辑时保留删除状态，编辑版本作为可见副本留下；两个编辑版本按内容稳定排序。
     const ordered = [...variants.entries()].sort(([a, av], [b, bv]) =>
       Number(!!bv[0].page?.deleted || !bv[0].page) - Number(!!av[0].page?.deleted || !av[0].page) || compare(a, b))
+    if (ordered.length === 2 && candidates.length === 2) {
+      const [left, right] = candidates.map(c => c.page)
+      if (plain(left) && plain(right) && metadata(left) === metadata(right)) {
+        const auto = plain(previous) && mergeBlocks(previous, left, right)
+        if (auto) {
+          selections.set(id, {page:auto, source:0, copy:false})
+          continue
+        }
+        // 决策绑定两端的实际内容。确认前任一端发生变化，就不能套用旧选择。
+        const preferred = resolution?.decisions.get(decisionKey(resolution.identity, [left, right])!)
+        if (preferred === 0 || preferred === 1) {
+          const [keep, other] = preferred ? [right, left] : [left, right]
+          const history = withHistory([keep, other])
+          const version = { id: digest(other), capturedAt: other.updatedAt, title: other.title, blocks: other.blocks }
+          const versions = [version, ...(history.versions ?? []).filter(v => v.id !== version.id)].slice(0, 20)
+          selections.set(id, { page: { ...keep, versions, revision: (history.revision ?? 1) + 1,
+            updatedAt: history.updatedAt }, source:preferred, copy:false })
+          continue
+        }
+      }
+    }
     if (ordered.length > 1) { conflicts++; conflict?.(id) }
     const first = ordered[0][1]
     const existing = first.flatMap(candidate => candidate.page ? [candidate.page] : [])

@@ -6,6 +6,7 @@ import {
 import { useExtensionSync } from '../extensions/sync/useExtensionSync'
 import { isNative } from '../data/storage'
 import { activityTracker, readActivity, type Activity } from './activity'
+import type { Decisions } from './merge-documents'
 import { syncSpaces, type SyncRepository, type SyncResult } from './sync-spaces'
 
 function autoKey(config: StorageConfig) {
@@ -89,7 +90,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
     return () => { live = false }
   }, [installConnections])
 
-  const run = useCallback(async (mode: 'manual' | 'automatic' | 'resolve' | 'calendar' | 'clipboard' = 'manual', password?: string) => {
+  const run = useCallback(async (mode: 'manual' | 'automatic' | 'resolve' | 'calendar' | 'clipboard' = 'manual', password?: string, decisions?: Decisions) => {
     if (!config || running.current || configuring.current || localChange.current) return
     if (paused) return
     const scope = storageSyncScope(config)
@@ -112,7 +113,7 @@ export function useCloudSync(repository: SyncRepository, ready: boolean, localVe
           tracker?.observe(event)
         },
         progress: (name, completed, total) => setTransfer({ name, completed, total }),
-        resolveConflicts: mode === 'resolve', restoreMissing: mode !== 'automatic',
+        resolveConflicts: mode === 'resolve', decisions, restoreMissing: mode !== 'automatic',
       }).then(async result => {
         setTransfer(undefined)
         await syncExtensions(control.signal)

@@ -3,6 +3,14 @@ import { copyPages, referencedIds, subset, usedAssets } from '../../files/refere
 
 export type BackupRow = { id: string; space: string; name: string; created: number; bytes: number; pinned: boolean }
 
+// 显示时间和调度共用同一规则。
+export function nextBackup(rows: BackupRow[], sources: string[], hours: number, now: number) {
+  if (!hours || !sources.length) return undefined
+  const latest = new Map<string, number>()
+  for (const row of rows) latest.set(row.space, Math.max(latest.get(row.space) ?? 0, row.created))
+  return Math.min(...sources.map(id => latest.has(id) ? latest.get(id)! + hours * 3600000 : now))
+}
+
 // 只处理同一资料库同一空间。先保留最近七天的每日版本，再按周、月降采样。
 export function expiredBackups(rows: BackupRow[], source: string, now: number, keep: number) {
   const versions = rows.filter((row) => row.space === source && !row.pinned).sort((a, b) => b.created - a.created)

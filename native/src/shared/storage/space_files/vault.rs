@@ -115,6 +115,8 @@ fn execute(root: &Path, assets: &Path, action: &str, args: Value) -> Result<Valu
         if !rows.iter().any(|r| r.id == id) {
             let size = added + bytes.len() as u64;
             save_document_durable(path(&snapshots, &id)?, bytes)?;
+            // 附件已由 copy_objects 校验。再回读落盘的快照，确认摘要一致后才登记成功。
+            read(root, &id)?;
             rows.insert(
                 0,
                 Snapshot {
