@@ -461,6 +461,22 @@ test('单击标题上方的留白就近聚焦，优先已有空行，双击仍�
       return original.findIndex(b=>b.id===active())
     }
     const blank=click(2,13)
+    // 只派发 click 无法覆盖 WebKit 在按下时先失焦、松开时重新进入编辑的问题。
+    const field=document.activeElement
+    function stablePress(dy) {
+      const rect=row(2).getBoundingClientRect()
+      const p={clientX:rect.left+120,clientY:rect.top+dy,bubbles:true,cancelable:true,pointerId:1,pointerType:'mouse'}
+      const target=document.elementFromPoint(p.clientX,p.clientY)
+      flushSync(()=>{
+        if (target.dispatchEvent(new PointerEvent('pointerdown',p)) &&
+            target.dispatchEvent(new MouseEvent('mousedown',p))) field.blur()
+      })
+      const stable=document.activeElement===field && !document.querySelector('.block-marquee')
+      flushSync(()=>target.dispatchEvent(new PointerEvent('pointerup',p)))
+      click(2,dy)
+      return stable && document.activeElement===field
+    }
+    const steady=[7,-1,1,7].every(stablePress)
     const margin=click(2,-1)
     const above=click(4,3)
     const below=click(4,13)
@@ -468,7 +484,7 @@ test('单击标题上方的留白就近聚焦，优先已有空行，双击仍�
     click(2,6)
     click(2,6,2)
     const doubled=blocks.length===original.length+1 && blocks[2].kind==='text' && active()===blocks[2].id
-    finishFixture({blank,margin,above,below,unchanged,doubled})
+    finishFixture({blank,steady,margin,above,below,unchanged,doubled})
   `, {virtualTimeBudget:3000})
-  assert.deepEqual(result,{blank:1,margin:1,above:3,below:4,unchanged:true,doubled:true})
+  assert.deepEqual(result,{blank:1,steady:true,margin:1,above:3,below:4,unchanged:true,doubled:true})
 })

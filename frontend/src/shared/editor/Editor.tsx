@@ -821,7 +821,10 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
     if (sheet || event.button !== 0 || event.defaultPrevented || event.shiftKey || event.altKey ||
         event.ctrlKey || event.metaKey || composing.current || selection.group.length) return
     const insert = event.type === 'dblclick'
-    if (!insert && (event.detail > 1 || !window.getSelection()?.isCollapsed)) return
+    const pressing = event.type === 'mousedown'
+    if (pressing && document.activeElement !== input.current) return
+    if (event.type === 'click' && event.detail > 1) return
+    if (!insert && !window.getSelection()?.isCollapsed) return
     const gap = blockGap(event.currentTarget, event.target, event.clientY)
     if (!gap) return
     const { above, below, parent, up, down } = gap
@@ -829,15 +832,21 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
       const upper = above.hasAttribute('data-caret-target')
       const lower = below.hasAttribute('data-caret-target')
       if (!upper && !lower) return
+      // WebKit 在 mousedown 时就会让输入框失焦。保留焦点，等 click 再决定光标落点。
+      if (pressing) {
+        event.preventDefault()
+        return
+      }
       // 标题前已有空白正文时，整个上间距都可以点进去写，不让光标误入标题。
       const preferBlank = above.hasAttribute('data-blank-text') && below.dataset.kind?.startsWith('h')
       const forward = lower && (!upper || (!preferBlank && down < up))
       const row = forward ? below : above
       const id = row.dataset.editorBlock!
       const entry = { forward, x: event.clientX, pointer: true }
-      setMenu(undefined)
+      if (menu) setMenu(undefined)
       if (editing === id && input.current && row.contains(input.current)) {
-        input.current.focus({ preventScroll: true })
+        if (document.activeElement !== input.current) input.current.focus({ preventScroll: true })
+        else if (row.hasAttribute('data-blank-text')) return
         enterBlock(input.current, entry)
       } else {
         pendingCaret.current = { id, offset: 0, entry }
@@ -1824,7 +1833,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
       assets={assets} definitions={definitions} pages={item.kind === 'file' || item.text.includes('motion-page:') || item.kind === 'reference' || item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
       render={latestRow} t={t} />
   }
-  return <div ref={editor} className="editor" onClick={handleGap} onDoubleClick={handleGap} data-single-grid={sheet && blocks.length === 1 || undefined}
+  return <div ref={editor} className="editor" onMouseDown={handleGap} onClick={handleGap} onDoubleClick={handleGap} data-single-grid={sheet && blocks.length === 1 || undefined}
     data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onPointerDownCapture={() => { goalX.current = undefined }}
     onKeyDownCapture={event => {
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') goalX.current = undefined

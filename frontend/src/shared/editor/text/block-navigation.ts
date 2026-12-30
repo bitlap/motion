@@ -70,10 +70,18 @@ function contentRect(row: HTMLElement) {
   return (content ?? row).getBoundingClientRect()
 }
 
-export function blockGap(editor: HTMLElement, target: EventTarget, y: number) {
-  if (!(target instanceof HTMLElement) || !editor.contains(target)) return
-  const parent = target.matches('.editor-row,.block-heading') ? target.closest('.editor-row')?.parentElement : target
-  if (!parent || (parent !== editor && !parent.matches('.editor-column'))) return
+function gapRows(parent: HTMLElement, row: HTMLElement | null, y: number) {
+  // 命中行内留白时只检查相邻行，不为按下和松开各扫描一次长文档。
+  if (row) {
+    const rect = row.getBoundingClientRect()
+    const before = y < rect.top + rect.height / 2
+    let other = before ? row.previousElementSibling : row.nextElementSibling
+    while (other && !other.matches(':is(.editor-row, .editor-columns):not([hidden])')) {
+      other = before ? other.previousElementSibling : other.nextElementSibling
+    }
+    if (!(other instanceof HTMLElement)) return []
+    return before ? [other, row] : [row, other]
+  }
   const rows = parent.querySelectorAll<HTMLElement>(':scope > :is(.editor-row, .editor-columns):not([hidden])')
   // 同栏可见行按纵向排列。二分定位，避免每次点击都测量整篇文档。
   let start = 0, end = rows.length
@@ -83,7 +91,15 @@ export function blockGap(editor: HTMLElement, target: EventTarget, y: number) {
     if (y < rect.top + rect.height / 2) end = mid
     else start = mid + 1
   }
-  const above = rows[start - 1], below = rows[start]
+  return [rows[start - 1], rows[start]]
+}
+
+export function blockGap(editor: HTMLElement, target: EventTarget, y: number) {
+  if (!(target instanceof HTMLElement) || !editor.contains(target)) return
+  const row = target.matches('.editor-row,.block-heading') ? target.closest<HTMLElement>('.editor-row') : null
+  const parent = row ? row.parentElement : target
+  if (!parent || (parent !== editor && !parent.matches('.editor-column'))) return
+  const [above, below] = gapRows(parent, row, y)
   if (!above || !below) return
   const up = y - contentRect(above).bottom
   const down = contentRect(below).top - y

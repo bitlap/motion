@@ -66,8 +66,11 @@ export function useBlockSelection(editor: RefObject<HTMLDivElement | null>, disa
     const root = editor.current
     if (!root || disabled) return
     const body = root.closest<HTMLElement>('.workspace-body') ?? root
-    let drag: { x: number; y: number; offset: number; pointer: number; box: HTMLElement; rows: HTMLElement[] } | undefined
-    function finish() { drag?.box.remove(); drag = undefined }
+    let drag: {
+      x: number; y: number; offset: number; pointer: number; deferEdit: boolean
+      marquee?: { box: HTMLElement; rows: NodeListOf<HTMLElement> }
+    } | undefined
+    function finish() { drag?.marquee?.box.remove(); drag = undefined }
     function down(event: PointerEvent) {
       if (event.button !== 0 || !(event.target instanceof Element)) return
       const target = event.target
@@ -84,27 +87,33 @@ export function useBlockSelection(editor: RefObject<HTMLDivElement | null>, disa
       const bounds = root!.getBoundingClientRect()
       if (event.clientY < bounds.top || event.clientY > bounds.bottom ||
         event.clientX > bounds.left && event.clientX < bounds.right && target !== root) return
-      const rows = Array.from(root!.querySelectorAll<HTMLElement>('[data-editor-block]:not([hidden]):not([data-editor-draft])'))
-      if (!rows.length) return
       event.preventDefault()
-      live.current.options.edit()
+      const deferEdit = target === root && !!window.getSelection()?.isCollapsed
+      if (!deferEdit) live.current.options.edit()
       finish()
-      const box = document.body.appendChild(document.createElement('div'))
-      box.className = 'block-marquee'
-      drag = { x: event.clientX, y: event.clientY, offset: body.scrollTop, pointer: event.pointerId, box, rows }
+      drag = { x: event.clientX, y: event.clientY, offset: body.scrollTop, pointer: event.pointerId, deferEdit }
     }
     function move(event: PointerEvent) {
       if (!drag || event.pointerId !== drag.pointer) return
+      // 块间单击只定位光标，真正拖动后才结束编辑、收集行并显示选框。
+      if (!drag.marquee) {
+        if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) < 5) return
+        const rows = root!.querySelectorAll<HTMLElement>('[data-editor-block]:not([hidden]):not([data-editor-draft])')
+        if (!rows.length) return finish()
+        if (drag.deferEdit) live.current.options.edit()
+        const box = document.body.appendChild(document.createElement('div'))
+        box.className = 'block-marquee'
+        drag.marquee = { box, rows }
+      }
       const viewport = body.getBoundingClientRect()
       if (event.clientY > viewport.bottom - 24) body.scrollTop += 16
       else if (event.clientY < viewport.top + 24) body.scrollTop -= 16
       const y = drag.y + drag.offset - body.scrollTop
       const left = Math.min(drag.x, event.clientX), right = Math.max(drag.x, event.clientX)
       const top = Math.min(y, event.clientY), bottom = Math.max(y, event.clientY)
-      if (bottom - top + right - left < 5) return
-      Object.assign(drag.box.style, { left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' })
+      Object.assign(drag.marquee.box.style, { left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' })
       const hits = new Set<string>()
-      for (const row of drag.rows) {
+      for (const row of drag.marquee.rows) {
         const rect = row.getBoundingClientRect()
         if (rect.height && rect.bottom >= top && rect.top <= bottom && rect.right >= left && rect.left <= right) hits.add(row.dataset.editorBlock!)
       }
