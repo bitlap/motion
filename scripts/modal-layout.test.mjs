@@ -1051,3 +1051,57 @@ test('同步管理应用选定版本，本地备份失败后重试显示校验�
   `,{waitForResult:true})
   assert.deepEqual(result,{compared:['one','two'],picked:1,attempts:2,times:2})
 })
+
+test('新建页面可留空、切换或取消模板，子页面独立生成，表格不沿用模板', {
+  skip: !chrome && '需要浏览器运行新建页面检查。',
+}, async () => {
+  const result = await runEditorFixture(`
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import {createElement as h} from 'react'
+    import {setLocale} from './frontend/src/shared/i18n'
+    import {CreatePanel} from './frontend/src/shared/workspace/pages/CreatePanel'
+    setLocale('zh-CN')
+    const root=createRoot(document.body.appendChild(document.createElement('div')))
+    let page
+    const show=parentId=>flushSync(()=>root.render(h(CreatePanel,{key:parentId,parentId,close(){},create:p=>page=p})))
+    const submit=()=>{document.querySelector('form').requestSubmit();return page}
+    const templates=()=>document.querySelectorAll('.document-templates button')
+    const pick=i=>flushSync(()=>templates()[i].click())
+    const type=i=>flushSync(()=>document.querySelectorAll('.template-choices button')[i].click())
+    show(null)
+    const blank=submit()
+    const all=Array.from(templates(),(_,i)=>{pick(i);return submit()})
+    pick(5)
+    const cancelled=submit()
+    show('parent')
+    const name=document.querySelector('input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(name,'  项目组例会  ')
+    flushSync(()=>name.dispatchEvent(new Event('input',{bubbles:true})))
+    pick(0)
+    const child=submit()
+    const again=submit()
+    type(1)
+    const hidden=!templates().length, sheet=submit()
+    type(2)
+    const database=submit()
+    type(0)
+    const reset=submit()
+    flushSync(()=>setLocale('en'))
+    pick(0)
+    const translated=submit()
+    finishFixture({
+      blank:[blank.parentId,blank.title,blank.blocks.length,blank.blocks[0].kind,cancelled.title,cancelled.blocks.length],
+      templates:all.map(p=>p.title), headings:all.every(p=>p.blocks[0].kind==='h2'),
+      child:[child.parentId,child.title,child.blocks.at(-1).kind,child.id!==again.id,
+        child.blocks.every((b,i)=>b.id!==again.blocks[i].id)],
+      switched:[hidden,sheet.sheet,!!database.database,reset.title,reset.blocks.length],
+      translated:[translated.title,translated.blocks[0].text]
+    })
+  `)
+  assert.deepEqual(result,{
+    blank:[null,'',1,'text','',1], templates:['会议纪要','工作周报','项目计划','技术方案','故障复盘','阅读笔记'],
+    headings:true,child:['parent','项目组例会','todo',true,true],switched:[true,true,true,'项目组例会',1],
+    translated:['项目组例会','Attendees']
+  })
+})

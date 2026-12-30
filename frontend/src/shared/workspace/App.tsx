@@ -23,8 +23,8 @@ import { watchWorkspaceLifecycle } from '../../platform/lifecycle'
 import { useLocale, useTranslation } from '../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from 'react'
-import { ChevronRight, CircleCheck, FilePlus2, House, Star, Table2, TableProperties, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { ChevronRight, CircleCheck, House, Star, X } from 'lucide-react'
 import { exportArchive, exportPageCsv, exportPageMarkdown, type ImportResult } from '../data/archive/archive'
 import { keepPreviousPageVersion, savePageVersion } from '../data/page-versions'
 import { SyncManager } from '../sync/SyncManager'
@@ -37,11 +37,12 @@ import { DocumentOutline } from '../editor/document/DocumentOutline'
 import { RemoteImage } from '../editor/media/RemoteImage'
 import { useAssetUrl } from '../editor/media/asset-url'
 import { Editor } from '../editor/Editor'
-import { createSheetBlock } from '../sheet/sheet'
+import { CreatePanel } from './pages/CreatePanel'
+import { createTypedPage } from './pages/create-page'
 import { remapBlockPageLinks } from '../data/page-links'
 import { documentLayout, revealSection, toggleHeading } from '../editor/sections/section-layout'
 import { IconPicker } from '../ui/IconPicker'
-import { blockAssetIds, accessiblePages, dateKey, ancestry, createEmptyWorkspace, defaultDatabase, defaultSpaceId, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageType, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
+import { blockAssetIds, accessiblePages, dateKey, ancestry, createEmptyWorkspace, defaultSpaceId, headingLevel, key, newPage, now, pageOutlineSide, pageTextSize, revisePage, titleOf, type Block, type Cell, type Database, type Page, type PageAppearance, type PageVersion, type ProjectSpace, type SpaceCatalog, type SpaceDetails, type Workspace } from '../data/model'
 import { PageMovePanel } from './pages/PageMovePanel'
 import { restoreTrashedPage } from './pages/restore-pages'
 import { subtreeIds, placeFiles, placePage, purgeTrashedPages, selectionRoots, trashSelectedPages, type Placement } from './navigation/page-tree'
@@ -55,7 +56,7 @@ import { BreadcrumbTitle } from './navigation/BreadcrumbTitle'
 import { TrashPanel } from './pages/TrashPanel'
 import { installSyncedWorkspace, moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces/spaces'
 import { changeDesktopDirectory, deleteProjectSpace, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSpaceDeletion, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type NativeStorageSettings } from '../data/storage'
-import { Modal, PageGlyph } from '../ui/primitives'
+import { PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
 import { activeTab, initialTabs, makeTab, projectHref, projectRoute, tabPage, updateTabs, type OpenPage, type TabAction, type TabVisit } from './navigation/tabs'
@@ -117,29 +118,6 @@ function DocumentTitle({ page, change }: { page: Page; change: (title: string) =
       }}
       onChange={event => change(event.target.value.replace(/[\r\n]+/g, ' '))} />
   </div>
-}
-
-const pageTypes = [
-  { id: 'document', label: '文档', Icon: FilePlus2 },
-  { id: 'sheet', label: '表格', Icon: Table2 },
-  { id: 'database', label: '多维表格', Icon: TableProperties },
-] as const
-
-function CreatePanel({ parent, close, create }: { parent?: Page; close: () => void; create: (title: string, type: PageType) => void }) {
-  const t = useTranslation()
-  const [title, setTitle] = useState('')
-  const [type, setType] = useState<PageType>('document')
-  const name = useRef<HTMLInputElement>(null)
-  return <Modal title={parent ? t('新建子页面') : t('新建页面')} close={close} initialFocus={name}>{dismiss => <>
-    <form className="form-stack" onSubmit={(event: FormEvent) => { event.preventDefault(); create(title.trim(), type) }}>
-      <label>{t('页面名称')}<input ref={name} value={title} onChange={event => setTitle(event.target.value)} placeholder={t('未命名页面')} /></label>
-      <div className="template-choices">
-        {pageTypes.map(({ id, label, Icon }) => <button type="button" key={id} aria-pressed={type === id}
-          onClick={() => setType(id)}><Icon size={18} />{t(label)}</button>)}
-      </div>
-      <div className="modal-actions"><button type="button" className="soft-button" onClick={dismiss}>{t('取消')}</button><button className="primary" type="submit">{t('创建页面')}</button></div>
-    </form>
-  </>}</Modal>
 }
 
 type OpenProject = { catalog: SpaceCatalog; session: ProjectSession; entry?: TabAction }
@@ -594,19 +572,12 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     catch (failure) { inform(failure instanceof Error ? failure.message : t('无法移动页面'), true) }
   }
 
-  function createTypedPage(parentId: string | null, title: string, type: PageType) {
-    const next = newPage(parentId, title, type === 'document' ? 'file' : type)
-    if (type === 'database') { next.database = defaultDatabase(); next.blocks = [] }
-    if (type === 'sheet') {
-      next.sheet = true
-      next.blocks = [createSheetBlock(Array.from({ length: 6 }, () => Array<string>(5).fill('')))]
-    }
-    return { next, saved: commit(latest => ({ ...latest, pages: [...latest.pages, next] })) }
+  function appendPage(next: Page) {
+    return commit(latest => ({ ...latest, pages: [...latest.pages, next] }))
   }
 
-  function create(parentId: string | null, title: string, type: PageType) {
-    const { next, saved } = createTypedPage(parentId, title, type)
-    void saved.catch(() => inform(t('无法保存页面，请重试'), true))
+  function create(next: Page) {
+    void appendPage(next).catch(() => inform(t('无法保存页面，请重试'), true))
     close()
     navigate(next.id)
   }
@@ -910,8 +881,8 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
                   const source = available.find(candidate => candidate.id === item.target && candidate.database)
                   return <DatabaseBlock source={source} pages={available} select={id => patch({ target: id, databaseView: undefined })}
                     create={async title => {
-                      const { next, saved } = createTypedPage(page.id, title, 'database')
-                      await saved
+                      const next = createTypedPage(page.id, title, 'database')
+                      await appendPage(next)
                       return next.id
                     }} view={source ? {
                       ...databaseActions(source.id, true), settings: item.databaseView,
@@ -957,7 +928,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
           if (!foreground) inform(t('已在「{0}」打开新标签', name))
         }
       }} />}
-    {overlay?.kind === 'new' && <CreatePanel parent={available.find(item => item.id === overlay.parentId)} close={close} create={(title, type) => create(overlay.parentId, title, type)} />}
+    {overlay?.kind === 'new' && <CreatePanel parentId={overlay.parentId} close={close} create={create} />}
     {overlay?.kind === 'space-editor' && <SpaceEditor space={overlay.space} close={close} busy={switching}
       save={details => overlay.space ? editSpace(overlay.space.id, details) : createSpace(details)} />}
     {overlay?.kind === 'delete-space' && <DeleteSpacePanel space={overlay.space} close={close} busy={switching}
