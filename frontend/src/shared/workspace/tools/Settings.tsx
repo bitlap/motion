@@ -127,7 +127,7 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
               <button type="button" className="soft-button" onClick={showArchive}>{t('导入与导出')}</button>
             </SettingRow>
           ) : <>
-            <SettingRow label={t('数据目录')} hint={t('默认资料库保存在应用数据目录；选择云盘目录会叠加系统同步。')} description={<span className="settings-value" title={storage.dataDirectory} dir="auto">
+            <SettingRow label={t('数据目录')} hint={t('直装版的默认资料库位于「文稿/Motion」，Mac 商店版默认使用应用容器。云盘可能会同步此目录。')} description={<span className="settings-value" title={storage.dataDirectory} dir="auto">
               {storage.dataDirectory}
             </span>}>
               <button type="button" className="soft-button" title={t('将资料复制到新目录，原目录保留副本')}

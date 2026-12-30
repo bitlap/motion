@@ -1,4 +1,4 @@
-//! 两个正式签名渠道通过同一 App Group 访问本地资料，不拼接另一应用的沙盒路径。
+//! 通过签名获得商店版默认库、直装版旧库与跨渠道锁的位置，不拼接沙盒路径。
 use objc2_core_foundation::{CFArray, CFRetained, CFString, CFType};
 use objc2_foundation::{NSFileManager, NSString};
 use std::{ffi::c_void, path::PathBuf, ptr::NonNull, sync::OnceLock};

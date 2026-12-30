@@ -15,9 +15,9 @@ macOS 提供两个原生分发渠道，共用编辑器、资料格式与同步�
 
 macOS 与 iOS 共用 App Store Connect 应用记录。商店和 TestFlight 使用 Motion 官网的[简体中文隐私政策](https://bitlap.org/motion/privacy/)和[英文隐私政策](https://bitlap.org/motion/privacy/en.html)。
 
-正式签名的 DMG 与商店版使用同一个 App Group 本地资料库，由系统 `containerURLForSecurityApplicationGroupIdentifier` 解析容器，默认资料位于其中的 `motion/library`。共享组从当前签名的团队与应用标识派生；两个发布脚本申请相同的 `com.apple.security.application-groups` 权限，不在公开配置中保存实际团队值，也不拼接另一渠道的沙盒路径。macOS 团队前缀格式的组不需要另外在开发者后台注册，见 [Apple App Groups 说明](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.application-groups)。
+正式签名的 DMG 默认使用 `~/Documents/Motion`。商店版默认使用 App Group 的 `motion/library`。两者仍通过 `containerURLForSecurityApplicationGroupIdentifier` 解析同一容器，用于旧库迁移和跨渠道排他锁。两个发布脚本申请相同的 `com.apple.security.application-groups` 权限，不在公开配置中保存实际团队值，也不拼接另一渠道的沙盒路径。见 [Apple App Groups 说明](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.application-groups)。
 
-配置和安全作用域书签仍各自保存在原渠道位置。普通桌面版的旧文稿库、商店版旧沙盒默认库会安全迁移到共享容器；迁移备份与恢复细节见[本地资料与备份](usage.md#本地资料与备份)。切换渠道可直接使用共享库，两个进程由共享锁排他访问。如果两边已有不同的旧资料库，会保留两份并停止，不自动覆盖。未带 App Group 权限的自建/调试包使用独立目录。
+配置和安全作用域书签各自保存在原渠道位置。直装版升级时复制旧默认库至文稿，原库保留。两个渠道的默认库各自独立，商店版可授权选择一致的文稿副本。两处内容不同时停止切换，详见[本地资料与备份](usage.md#本地资料与备份)。
 
 可在「设置 → 存储和备份 → 数据目录」选择其他资料目录。系统文件夹选择面板授予访问权，应用先保存安全作用域书签、复制完整资料库，再切换配置；原目录保留。重启时恢复书签并持有访问权，退出时释放。书签保存在沙盒配置目录，不进入备份或同步。移动目录后跟随系统书签并在确认资料库存在后更新配置，不会创建空资料库。授权失效时可在启动错误页点击“重新授权资料目录”，只接受原目录，不覆盖文档；卸载应用可能丢失沙盒配置及访问授权。
 
