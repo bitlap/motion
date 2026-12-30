@@ -904,3 +904,33 @@ test('文件双击放大预览，双击目录在当前标签进入，四种视�
   `)
   assert.deepEqual(result, { visits:[['dir',false]], entered:true, aligned:true, wide:true })
 })
+
+test('Web 端口紧邻开关，修改后立即开启使用新端口，停止后恢复编辑', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import { createRoot } from 'react-dom/client'
+    import { createElement } from 'react'
+    import { WebAccess } from './frontend/src/platform/desktop/WebAccess'
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+    let config = { enabled: false, port: 9527, lan: false }
+    window.__TAURI_INTERNALS__ = { invoke: async (_, args) => {
+      if (args.action === 'configure') { await wait(10); config = args.config }
+      return { config, local: 'http://127.0.0.1:' + config.port, devices: [] }
+    }}
+    createRoot(document.body.appendChild(document.createElement('div'))).render(createElement(WebAccess))
+    ;(async () => {
+      const port = () => document.querySelector('#web-port')
+      for (let i = 0; i < 100 && !port(); i++) await wait(10)
+      const toggle = port().parentElement.querySelector('[role="switch"]')
+      port().focus()
+      port().value = '19080'
+      port().blur()
+      toggle.click()
+      for (let i = 0; i < 100 && !toggle.checked; i++) await wait(10)
+      const running = [config.port, config.enabled, port().disabled]
+      toggle.click()
+      for (let i = 0; i < 100 && port().disabled; i++) await wait(10)
+      window.finishFixture([...running, config.enabled, port().disabled])
+    })().catch(error => window.finishFixture(String(error)))
+  `, { waitForResult: true })
+  assert.deepEqual(result, [19080, true, true, false, false])
+})

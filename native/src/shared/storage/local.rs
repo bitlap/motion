@@ -85,6 +85,57 @@ fn acquire_profile_locks(config: &Path, shared: Option<&Path>) -> Result<Vec<Fil
     Ok(files)
 }
 
+// 旧的直装包与本地 Release 曾共用 ~/.motion。只检查配置记录，绝不探测受保护的容器，
+// 也不能把普通自选目录的权限错误当成新装，导致用户看到空白库。
+#[cfg(any(all(target_os = "macos", not(feature = "macos-app-store")), test))]
+fn separate_release_profile(
+    home: &Path,
+    private: &Path,
+    previous: Option<&Path>,
+    bundle: &str,
+) -> Result<bool, String> {
+    if exists(&private.join("unsigned-release/config/settings.json")).map_err(error)? {
+        return Ok(true);
+    }
+    if let Some(contents) = load_document(home.join(".motion/settings.json"))? {
+        let settings: StorageSettings = serde_json::from_str(&contents).map_err(error)?;
+        let group = settings
+            .data_directory
+            .strip_prefix(home.join("Library/Group Containers"))
+            .ok()
+            .and_then(|relative| relative.iter().next())
+            .and_then(|name| name.to_str());
+        return Ok(group.is_some_and(|name| name.ends_with(&format!(".{bundle}.library"))));
+    }
+    // 没有设置文件的旧版可能仍有本地资料，不改变原有导入流程。
+    if let Some(previous) = previous {
+        if exists(&previous.join(LIBRARY)).map_err(error)?
+            || exists(&previous.join("workspace.json")).map_err(error)?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(
+        !exists(&private.join("motion").join(LIBRARY)).map_err(error)?
+            && !exists(&private.join("motion/workspace.json")).map_err(error)?
+            && !exists(&private.join("workspace.json")).map_err(error)?,
+    )
+}
+
+#[cfg(all(target_os = "macos", not(feature = "macos-app-store")))]
+fn local_mac_profile(
+    home: &Path,
+    private: &Path,
+    previous: Option<&Path>,
+    bundle: &str,
+) -> Result<bool, String> {
+    // 整个进程只选择一次，避免运行中切换到另一个配置目录或绕过已持有的锁。
+    static SEPARATE: std::sync::OnceLock<Result<bool, String>> = std::sync::OnceLock::new();
+    SEPARATE
+        .get_or_init(|| separate_release_profile(home, private, previous, bundle))
+        .clone()
+}
+
 fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
     let resolver = app.path();
     #[cfg(all(desktop, not(feature = "macos-app-store")))]
@@ -136,18 +187,34 @@ fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
         } else {
             let home = resolver.home_dir().map_err(error)?;
             let private = resolver.app_local_data_dir().map_err(error)?;
-            if unsigned_debug {
-                let private = private.join("unsigned-debug");
+            let documents = resolver.document_dir().ok();
+            #[cfg(target_os = "linux")]
+            let documents = Some(documents.unwrap_or_else(|| home.join("Documents")));
+            let previous = documents.map(|path| path.join("motion"));
+            #[cfg(target_os = "macos")]
+            let separate_release = !unsigned_debug
+                && shared_root.is_none()
+                && local_mac_profile(
+                    &home,
+                    &private,
+                    previous.as_deref(),
+                    &app.config().identifier,
+                )?;
+            #[cfg(not(target_os = "macos"))]
+            let separate_release = false;
+            if unsigned_debug || separate_release {
+                let private = private.join(if unsigned_debug {
+                    "unsigned-debug"
+                } else {
+                    "unsigned-release"
+                });
                 (private.join("config"), private.clone(), private, None)
             } else {
-                let documents = resolver.document_dir().ok();
-                #[cfg(target_os = "linux")]
-                let documents = Some(documents.unwrap_or_else(|| home.join("Documents")));
                 (
                     home.join(".motion"),
                     shared_root.clone().unwrap_or(private),
                     resolver.app_data_dir().map_err(error)?,
-                    documents.map(|path| path.join("motion")),
+                    previous,
                 )
             }
         }
@@ -550,6 +617,49 @@ mod tests {
             previous_default: Some(root.join("Documents/motion")),
             shared_root: None,
         }
+    }
+
+    #[test]
+    fn local_release_keeps_official_settings_and_existing_custom_libraries_separate() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path();
+        let private = home.join("ApplicationData");
+        let paths = fixture(home);
+        let separate = || {
+            separate_release_profile(
+                home,
+                &private,
+                paths.previous_default.as_deref(),
+                "org.example.motion",
+            )
+        };
+        assert!(separate().unwrap());
+        fs::create_dir_all(home.join("Documents/motion/library")).unwrap();
+        assert!(!separate().unwrap());
+        let mut settings = StorageSettings {
+            data_directory: home
+                .join("Library/Group Containers/TESTTEAM00.org.example.motion.library/motion"),
+            theme: Theme::Dark,
+        };
+        paths.save(&settings).unwrap();
+        let original = fs::read(&paths.settings_file).unwrap();
+        assert!(separate().unwrap());
+        assert_eq!(original, fs::read(&paths.settings_file).unwrap());
+        assert!(!settings.data_directory.exists());
+
+        settings.data_directory = home.join("Library/Group Containers/other.custom/motion");
+        paths.save(&settings).unwrap();
+        assert!(!separate().unwrap());
+        settings.data_directory = home.join("my-library");
+        paths.save(&settings).unwrap();
+        assert!(!separate().unwrap());
+        assert!(paths.load(Theme::System).is_err());
+        save_document_durable(
+            private.join("unsigned-release/config/settings.json"),
+            serde_json::to_string(&settings).unwrap(),
+        )
+        .unwrap();
+        assert!(separate().unwrap());
     }
 
     #[test]

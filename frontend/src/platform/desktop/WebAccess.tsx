@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Copy, Eye, EyeOff, ExternalLink, RefreshCw } from 'lucide-react'
 import { useTranslation } from '../../shared/i18n'
@@ -24,6 +24,8 @@ export function WebAccess() {
   const [reveal, setReveal] = useState(false)
   const [copied, setCopied] = useState(false)
   const enabled = !!status?.config.enabled
+  const port = useRef<HTMLInputElement>(null)
+  const pendingPort = useRef(Promise.resolve())
   useEffect(() => {
     if (!copied) return
     const timer = window.setTimeout(() => setCopied(false), 1800)
@@ -44,6 +46,7 @@ export function WebAccess() {
     setError('')
     setCopied(false)
     try {
+      await pendingPort.current
       setStatus(await service(action, config, device))
       if (action === 'configure' || action === 'rotate') setReveal(false)
     } catch (e) { setError(t(String(e))) }
@@ -52,12 +55,47 @@ export function WebAccess() {
   if (!status) return error ? <div role="alert">{error}</div> : null
   const { config, local, lan, password, devices, qr, fingerprint } = status
   const size = qr?.split(' ', 1)[0]
-  const configure = (update: Partial<Config>) => void run('configure', { ...config, ...update })
+  function configure(update: Partial<Config>) {
+    const input = port.current
+    if (!input) return
+    if (!input.value || !input.validity.valid) {
+      setError(t('端口范围为 1024–65535'))
+      return
+    }
+    void run('configure', { ...config, port: input.valueAsNumber, ...update })
+  }
+
+  function savePort() {
+    const input = port.current
+    if (!input || enabled || busy) return
+    if (!input.value || !input.validity.valid) {
+      setError(t('端口范围为 1024–65535'))
+      return
+    }
+    setError('')
+    const next = input.valueAsNumber
+    if (next === config.port) return
+    // 失焦后可能马上点击开关。按顺序提交，避免禁用开关吞掉第一次点击。
+    pendingPort.current = pendingPort.current.then(async () => {
+      try { setStatus(await service('configure', { ...config, port: next })) }
+      catch (e) { setError(t(String(e))) }
+    })
+  }
   return <div className="web-access">
-    <SettingRow label={t('Web 访问')} description={enabled ? local : t('通过浏览器访问这台电脑上的资料库')}>
-      <div className="web-actions">
-        {enabled && <button className="soft-button" disabled={busy} onClick={() => void run('open')}>
-          <ExternalLink size={14} />{t('在浏览器中打开')}</button>}
+    <SettingRow label={t('Web 访问')} description={enabled
+      ? <button type="button" className="web-local" title={t('在浏览器中打开')} disabled={busy} onClick={() => void run('open')}>
+        {local}<ExternalLink size={13} /></button>
+      : t('通过浏览器访问这台电脑上的资料库')}>
+      <div className="web-controls">
+        <label htmlFor="web-port">{t('端口')}</label>
+        <input id="web-port" ref={port} type="number" min="1024" max="65535" required
+          defaultValue={config.port} disabled={enabled || busy} onBlur={savePort}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              event.currentTarget.blur()
+            }
+          }} />
         <ExtensionSwitch name={t('Web 访问')} enabled={enabled} disabled={busy} change={enabled => configure({ enabled })} />
       </div>
     </SettingRow>
@@ -88,17 +126,7 @@ export function WebAccess() {
       </SettingRow>)}
     </>}
     <details>
-      <summary>{t('端口与访问范围')}</summary>
-      <SettingRow label={t('端口')} htmlFor="web-port" description={enabled ? t('停止服务后可修改端口和访问范围') : undefined}>
-        <input id="web-port" key={config.port} type="number" min="1024" max="65535" defaultValue={config.port}
-          disabled={enabled || busy} onBlur={event => {
-            const input = event.currentTarget
-            if (!input.value || !input.validity.valid) {
-              input.value = String(config.port)
-              setError(t('端口范围为 1024–65535'))
-            } else if (input.valueAsNumber !== config.port) configure({ port: input.valueAsNumber })
-          }} />
-      </SettingRow>
+      <summary>{t('访问范围')}</summary>
       <SettingRow label={t('允许局域网访问')} description={t('仅在可信网络开启。登录后可读写所有项目空间。')}>
         <ExtensionSwitch name={t('允许局域网访问')} enabled={config.lan} disabled={busy || enabled} change={lan => configure({ lan })} />
       </SettingRow>

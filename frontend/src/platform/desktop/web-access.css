@@ -7,4 +7,11 @@
 .web-access .web-actions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 .web-actions button:not(.soft-button) { color:var(--muted); border-radius:5px; padding:5px; }
 .web-actions button:hover { color:var(--accent); background:var(--accent-soft); }
-#web-port { width:96px; padding:5px 8px; border-radius:6px; border:1px solid var(--line); background:var(--canvas); color:var(--ink); }
+.web-controls { display:flex; align-items:center; gap:8px; }
+.web-controls > label:first-child { font-size:12px; color:var(--muted); }
+.web-controls .extension-switch { margin-left:6px; }
+.web-local { display:inline-flex; align-items:center; gap:5px; padding:0; color:var(--accent); font-size:12px; }
+.web-local:hover { text-decoration:underline; }
+#web-port { width:72px; height:28px; padding:4px 7px; border-radius:6px; border:1px solid var(--line); background:var(--canvas); color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; text-align:center; appearance:textfield; }
+#web-port::-webkit-inner-spin-button, #web-port::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+#web-port:disabled { color:var(--muted); background:transparent; cursor:not-allowed; }
