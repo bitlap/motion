@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { chrome, runEditorFixture } from './editor-browser-fixture.mjs'
@@ -207,6 +208,7 @@ test('清单文件夹可新建、折叠、重命名和删除，任务选择器�
 })
 
 test('文档待办菜单支持跳转、移动到文件夹内的清单、移回收集箱和撤销删除', { skip: !chrome }, async () => {
+  const css = await readFile('frontend/src/shared/ui/styles.css', 'utf8')
   const result = await runEditorFixture(`
     import React from 'react'
     import {createRoot} from 'react-dom/client'
@@ -229,13 +231,26 @@ test('文档待办菜单支持跳转、移动到文件夹内的清单、移回�
     const menu='.doc-task-menu '
     const targets=()=>{click('.doc-task');click(menu+'[aria-haspopup]')}
     try {
+      document.head.appendChild(document.createElement('style')).textContent=${JSON.stringify(css)}
+      const key=key=>flushSync(()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true})))
       flushSync(render)
       click('.task-list-item .block-content')
       click('.doc-task')
       const stays=!opened && get('.doc-task').ariaExpanded==='true'
       click(menu+'[role=menuitem]')
       const jumped=opened===blocks[0].id && !get(menu)
-      targets()
+      click('.doc-task')
+      const trigger=get(menu+'[aria-haspopup]')
+      React.act(()=>{trigger.dispatchEvent(new PointerEvent('pointerover',{pointerType:'mouse',bubbles:true}))})
+      const parent=get('.block-popover').getBoundingClientRect()
+      const child=get('.doc-task-flyout').getBoundingClientRect()
+      if (!get(menu+'.danger').offsetWidth || child.right>parent.left || child.left<0) throw Error('二级菜单遮挡主菜单或超出窗口')
+      key('Escape')
+      if (get('.doc-task-flyout') || document.activeElement!==trigger) throw Error('Esc 未返回移动到')
+      key('ArrowRight')
+      if (!document.activeElement.matches('[role=menuitemradio]')) throw Error('键盘未进入清单')
+      key('ArrowLeft')
+      click(menu+'[aria-haspopup]')
       click(menu+'[role=group] button')
       const moved=blocks[0].task.listId===list.id && blocks[0].task.repeat===task.repeat && blocks[0].task.steps===task.steps
       targets()

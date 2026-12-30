@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo } from 'react'
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Folder, FolderInput, Inbox, Trash2 } from 'lucide-react'
 import { titleOf, type Page } from '../data/model'
+import { useDocumentSubmenu } from '../editor/document/use-document-submenu'
 import { useTranslation } from '../i18n'
 import { ContextMenu } from '../ui/ContextMenu'
 import { PageGlyph } from '../ui/primitives'
+import { useCompactLayout } from '../ui/useCompactLayout'
 import { listIndex } from './tasks'
 
 type Props = {
@@ -18,15 +20,14 @@ type Props = {
 
 export function DocumentTaskMenu({ origin, pages, listId, close, view, move, remove }: Props) {
   const t = useTranslation()
-  const [moving, setMoving] = useState(false)
-  const panel = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const compact = useCompactLayout()
+  const menu = useDocumentSubmenu<'move'>(id, compact, 'right')
+  const anchor = { origin, x: 0, y: 0 }
   const { children, folders, lists } = useMemo(() => listIndex(pages), [pages])
   const current = lists.find(list => list.id === listId)
-  useEffect(() => {
-    const button = panel.current?.querySelector<HTMLButtonElement>(moving ? '[aria-checked="true"]' : 'button')
-    button?.focus({ preventScroll: true })
-    if (moving) button?.scrollIntoView({ block: 'nearest' })
-  }, [moving])
+  const main = menu.main
+  useEffect(() => { main.current?.querySelector('button')?.focus({ preventScroll: true }) }, [main])
 
   function finish() {
     close()
@@ -44,15 +45,26 @@ export function DocumentTaskMenu({ origin, pages, listId, close, view, move, rem
     </button>
   }
 
-  return <div className="doc-task-menu" ref={panel} onKeyDown={event => {
-    if (event.key === 'Tab') finish()
-    if (event.key === 'ArrowLeft' && moving) { event.preventDefault(); setMoving(false) }
-  }}>
-    <ContextMenu inline anchor={{ origin, x: 0, y: 0 }} label={moving ? t('我的清单') : t('待办')} close={close}>
-      {moving ? <>
-        <button role="menuitem" className="doc-task-back" onClick={() => setMoving(false)}>
-          <ChevronLeft size={15} />{t('我的清单')}
+  return <div className="doc-task-menu" onKeyDownCapture={menu.onKeyDownCapture}
+    onKeyDown={event => { if (event.key === 'Tab') finish() }}>
+    <div ref={main} hidden={compact && !!menu.active}>
+      <ContextMenu inline anchor={anchor} label={t('待办')} close={close}>
+        <button role="menuitem" onClick={() => { close(); view() }}><ArrowUpRight size={15} />{t('查看待办')}</button>
+        <button role="menuitem" {...menu.triggerProps('move')} aria-haspopup="menu" aria-label={t('移动到')}>
+          <FolderInput size={15} />{t('移动到')}
+          <span className="doc-task-label">{current ? titleOf(current) : t('收集箱')}</span><ChevronRight size={14} />
         </button>
+        <div role="separator" />
+        <button role="menuitem" className="danger" title={t('从待办移除，保留原文')}
+          onClick={() => { remove(); finish() }}><Trash2 size={15} />{t('删除待办')}</button>
+      </ContextMenu>
+    </div>
+    {menu.active && <div ref={menu.flyout} id={`${id}-move`} className={compact ? undefined : 'popover doc-task-flyout popover-enter'}
+      onPointerEnter={menu.cancelHover} onPointerLeave={menu.onPointerLeave}>
+      <ContextMenu inline anchor={anchor} label={t('我的清单')} close={() => menu.close(true)}>
+        {compact && <button role="menuitem" className="doc-task-back" onClick={() => menu.close(true)}>
+          <ChevronLeft size={15} />{t('我的清单')}
+        </button>}
         {destination()}
         {folders.map(folder => {
           const items = children.get(folder.id)
@@ -63,17 +75,7 @@ export function DocumentTaskMenu({ origin, pages, listId, close, view, move, rem
         })}
         {children.get(null)?.map(destination)}
         {!lists.length && <div className="doc-task-folder">{t('暂无清单')}</div>}
-      </> : <>
-        <button role="menuitem" onClick={() => { close(); view() }}><ArrowUpRight size={15} />{t('查看待办')}</button>
-        <button role="menuitem" aria-haspopup="menu" aria-label={t('移动到')} onClick={() => setMoving(true)}
-          onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); setMoving(true) } }}>
-          <FolderInput size={15} />{t('移动到')}
-          <span className="doc-task-label">{current ? titleOf(current) : t('收集箱')}</span><ChevronRight size={14} />
-        </button>
-        <div role="separator" />
-        <button role="menuitem" className="danger" title={t('从待办移除，保留原文')}
-          onClick={() => { remove(); finish() }}><Trash2 size={15} />{t('删除待办')}</button>
-      </>}
-    </ContextMenu>
+      </ContextMenu>
+    </div>}
   </div>
 }

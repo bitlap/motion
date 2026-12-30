@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 
-type Branch = 'export' | 'appearance'
-
-export function useDocumentSubmenu(id: string, compact: boolean) {
+export function useDocumentSubmenu<Branch extends string = 'export' | 'appearance'>(id: string, compact: boolean, side: 'left' | 'right' = 'left') {
   const [active, setActive] = useState<Branch>()
   const main = useRef<HTMLDivElement>(null)
   const flyout = useRef<HTMLDivElement>(null)
@@ -26,11 +24,18 @@ export function useDocumentSubmenu(id: string, compact: boolean) {
     hoverTimer.current = window.setTimeout(() => close(), 240)
   }
 
+  function focusChild() {
+    const selected = flyout.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
+    const button = selected ?? flyout.current?.querySelector('button')
+    button?.focus({ preventScroll: true })
+    selected?.scrollIntoView({ block: 'nearest' })
+  }
+
   function open(branch: Branch, button: HTMLButtonElement, enter: boolean) {
     cancelHover()
     trigger.current = button
     if (enter && active === branch) {
-      flyout.current?.querySelector('button')?.focus()
+      focusChild()
       return
     }
     focusNext.current = enter ? 'child' : null
@@ -38,11 +43,15 @@ export function useDocumentSubmenu(id: string, compact: boolean) {
   }
 
   useLayoutEffect(() => {
-    if (active && focusNext.current === 'child') flyout.current?.querySelector('button')?.focus({ preventScroll: true })
+    const enter = active && focusNext.current === 'child'
     if (!active && focusNext.current === 'parent') trigger.current?.focus({ preventScroll: true })
     focusNext.current = null
-    if (!active || compact) return
-    const parent = main.current
+    if (!active) return
+    if (compact) {
+      if (enter) focusChild()
+      return
+    }
+    const parent = main.current?.closest<HTMLElement>('.popover') ?? main.current
     const child = flyout.current
     const button = trigger.current
     if (!parent || !child || !button) return
@@ -67,28 +76,38 @@ export function useDocumentSubmenu(id: string, compact: boolean) {
       child.style.maxHeight = Math.max(0, bottomEdge - topEdge) + 'px'
       const gap = 4
       const width = child.offsetWidth
-      const left = bounds.left >= leftEdge + width + gap ? bounds.left - width - gap : bounds.right + gap
+      const fitsRight = bounds.right + gap + width <= rightEdge
+      const toLeft = (side === 'left' || !fitsRight) && bounds.left >= leftEdge + width + gap
+      const left = toLeft ? bounds.left - width - gap : bounds.right + gap
       child.style.left = Math.max(leftEdge, Math.min(left, rightEdge - width)) + 'px'
       child.style.top = Math.max(topEdge, Math.min(row.top - 5, bottomEdge - child.offsetHeight)) + 'px'
     }
     position()
+    if (enter) focusChild()
     const observer = new ResizeObserver(position)
     observer.observe(parent)
     observer.observe(child)
-    parent.addEventListener('scroll', position)
+    // 文档滚动时，块菜单会在下一帧跟随锚点移动，二级菜单也要跟上。
+    let frame = 0
+    function follow(event: Event) {
+      if (event.target === child || frame) return
+      frame = requestAnimationFrame(() => { frame = 0; position() })
+    }
+    window.addEventListener('scroll', follow, true)
     parent.addEventListener('animationend', position)
     window.addEventListener('resize', position)
     viewport?.addEventListener('resize', position)
     viewport?.addEventListener('scroll', position)
     return () => {
       observer.disconnect()
-      parent.removeEventListener('scroll', position)
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', follow, true)
       parent.removeEventListener('animationend', position)
       window.removeEventListener('resize', position)
       viewport?.removeEventListener('resize', position)
       viewport?.removeEventListener('scroll', position)
     }
-  }, [active, compact])
+  }, [active, compact, side])
 
   function triggerProps(branch: Branch) {
     return {

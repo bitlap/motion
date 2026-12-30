@@ -1513,6 +1513,11 @@ p.markdown-paragraph { white-space: pre-line; }
 .doc-task-menu [role="separator"] { height: 1px; margin: 4px; background: var(--line); }
 .doc-task-menu button { white-space: nowrap; }
 .doc-task-menu button[aria-checked="true"] { color: var(--accent); }
+.doc-task-menu button[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+/* 主菜单不能带 transform，否则固定定位的清单会被滚动容器裁切。 */
+.block-popover.popover-enter:has(.doc-task-menu) { animation-name: task-menu-fade; }
+@keyframes task-menu-fade { from { opacity: 0; } }
+.doc-task-flyout.popover { position: fixed; width: 204px; z-index: 1; overflow: auto; overscroll-behavior: contain; }
 .doc-task-menu button > span:first-child { display: inline-flex; }
 .doc-task-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-task-menu [aria-haspopup] .doc-task-label { text-align: right; font-size: 11px; color: var(--muted); }
