@@ -21,7 +21,7 @@ import { emptyBoard } from '../data/board'
 import { readSheetTable, withSheetTable } from '../sheet/sheet'
 import { useBlockDrag } from './blocks/block-drag'
 import { useDocumentRange } from './text/use-document-range'
-import { adjacentBlock, enterBlock, leavingLine, type CaretEntry } from './text/block-navigation'
+import { adjacentBlock, blockGap, enterBlock, leavingLine, type CaretEntry } from './text/block-navigation'
 import { recordBlocks, restoreBlocks, type BlockHistory } from './blocks/block-history'
 import { BookmarkCard, Disclosure } from './blocks/LinkedContent'
 import { bookmarkLink } from '../data/bookmark'
@@ -817,32 +817,47 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
     setMenu(undefined)
   }
 
-  function insertInGap(event: React.MouseEvent<HTMLDivElement>) {
-    const target = event.target
-    if (sheet || event.button !== 0 || !(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return
-    // 只响应块间外边距和行边缘的内边距，保留正文双击选词和媒体自身的双击行为。
-    const parent = target.matches('.editor-row') ? target.parentElement : target
-    if (!parent || (parent !== event.currentTarget && !parent.matches('.editor-column'))) return
-    const rows = parent.querySelectorAll<HTMLElement>(':scope > :is(.editor-row, .editor-columns):not([hidden])')
-    for (let i = 1; i < rows.length; i++) {
-      const below = rows[i]
-      if (below.getBoundingClientRect().top + 3 < event.clientY) continue
-      if (rows[i - 1].getBoundingClientRect().bottom - 3 > event.clientY) return
-      const id = below.dataset.editorBlock ?? below.querySelector<HTMLElement>('[data-editor-block]')?.dataset.editorBlock
-      const next = [...current.current]
-      const index = id === draft.id ? next.length : next.findIndex(item => item.id === id)
-      if (index < 0) return
-      const item = { ...block(), column: parent === event.currentTarget ? undefined : next[index]?.column, indent: next[index]?.indent }
-      event.preventDefault()
-      selection.clear()
-      documentRange.clear()
-      next.splice(index, 0, item)
-      pendingCaret.current = { id: item.id, offset: 0 }
-      update(next)
-      setEditing(item.id)
+  function handleGap(event: React.MouseEvent<HTMLDivElement>) {
+    if (sheet || event.button !== 0 || event.defaultPrevented || event.shiftKey || event.altKey ||
+        event.ctrlKey || event.metaKey || composing.current || selection.group.length) return
+    const insert = event.type === 'dblclick'
+    if (!insert && (event.detail > 1 || !window.getSelection()?.isCollapsed)) return
+    const gap = blockGap(event.currentTarget, event.target, event.clientY)
+    if (!gap) return
+    const { above, below, parent, up, down } = gap
+    if (!insert) {
+      const upper = above.hasAttribute('data-caret-target')
+      const lower = below.hasAttribute('data-caret-target')
+      if (!upper && !lower) return
+      // 标题前已有空白正文时，整个上间距都可以点进去写，不让光标误入标题。
+      const preferBlank = above.hasAttribute('data-blank-text') && below.dataset.kind?.startsWith('h')
+      const forward = lower && (!upper || (!preferBlank && down < up))
+      const row = forward ? below : above
+      const id = row.dataset.editorBlock!
+      const entry = { forward, x: event.clientX, pointer: true }
       setMenu(undefined)
+      if (editing === id && input.current && row.contains(input.current)) {
+        input.current.focus({ preventScroll: true })
+        enterBlock(input.current, entry)
+      } else {
+        pendingCaret.current = { id, offset: 0, entry }
+        setEditing(id)
+      }
       return
     }
+    const id = below.dataset.editorBlock ?? below.querySelector<HTMLElement>('[data-editor-block]')?.dataset.editorBlock
+    const next = [...current.current]
+    const index = id === draft.id ? next.length : next.findIndex(item => item.id === id)
+    if (index < 0) return
+    const item = { ...block(), column: parent === event.currentTarget ? undefined : next[index]?.column, indent: next[index]?.indent }
+    event.preventDefault()
+    selection.clear()
+    documentRange.clear()
+    next.splice(index, 0, item)
+    pendingCaret.current = { id: item.id, offset: 0 }
+    update(next)
+    setEditing(item.id)
+    setMenu(undefined)
   }
 
   function addBoard() {
@@ -1625,7 +1640,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
       const adjacent = visibleMenu?.mode === 'options' ? neighbours(item) : undefined
       return <div id={`block-${item.id}`} data-editor-block={item.id} data-kind={kind} data-block-color={item.color} data-block-background={item.background}
         data-caret-target={editable && !table && item.kind !== 'markdown' && item.kind !== 'formula' ? '' : undefined}
-        data-editor-entry={entry || undefined} data-editor-draft={item.id === draft.id || undefined}
+        data-blank-text={emptyLine || undefined} data-editor-entry={entry || undefined} data-editor-draft={item.id === draft.id || undefined}
         tabIndex={divider ? 0 : editable ? undefined : -1}
         role={divider ? 'group' : undefined} aria-label={divider ? t('分割线') : undefined}
         aria-keyshortcuts={divider ? 'Delete Backspace' : undefined}
@@ -1809,7 +1824,7 @@ export function Editor({ openTask, requestFiles, spaceNames, spaceName, pageId, 
       assets={assets} definitions={definitions} pages={item.kind === 'file' || item.text.includes('motion-page:') || item.kind === 'reference' || item.kind === 'page' || item.kind === 'database' || visibleMenu?.mode === 'link' || visibleMenu?.mode === 'mention' ? pages : undefined}
       render={latestRow} t={t} />
   }
-  return <div ref={editor} className="editor" onDoubleClick={insertInGap} data-single-grid={sheet && blocks.length === 1 || undefined}
+  return <div ref={editor} className="editor" onClick={handleGap} onDoubleClick={handleGap} data-single-grid={sheet && blocks.length === 1 || undefined}
     data-empty-document={emptyDocument || undefined} aria-label={t('页面内容')} onPointerDownCapture={() => { goalX.current = undefined }}
     onKeyDownCapture={event => {
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') goalX.current = undefined

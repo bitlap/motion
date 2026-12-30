@@ -340,7 +340,7 @@ textarea.document-title { resize: none; overflow: hidden; }
 .grab { cursor: grab; touch-action: none; }
 .grab:active, .block-dragging .grab { cursor: grabbing; }
 .block-content, .block-edit { border-radius: 5px; line-height: 1.75; font-size: calc(14px * var(--document-text-scale, 1)); overflow-wrap: anywhere; min-height: 25px; flex: 1; }
-.block-content { cursor: text; }
+.block-content, .editor-row[data-caret-target] { cursor: text; }
 .editor-row :is(.block-content, .block-edit)[hidden] { display: none; }
 .block-content p { margin: 0; }
 .block-content-lines p { white-space: pre-wrap; }

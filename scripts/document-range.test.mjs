@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chrome, runEditorFixture } from './editor-browser-fixture.mjs'
@@ -391,6 +392,7 @@ test('文件提及保留正文，独立文件块可切换视图、预览和跟�
 })
 
 test('双击块间留白插入正文并聚焦，支持分栏和撤销，双击正文不插入', { skip: !chrome }, async () => {
+  const css = await readFile('frontend/src/shared/ui/styles.css', 'utf8')
   const result = await runEditorFixture(`
     import React from 'react'
     import { createRoot } from 'react-dom/client'
@@ -406,7 +408,7 @@ test('双击块间留白插入正文并聚焦，支持分栏和撤销，双击�
       blocks, pages:[], assets:{}, history, pageId:'doc', sections:documentLayout(blocks), folded:new Set(),
       readPageBlocks:()=>blocks, update:next=>{blocks=next;render()},
     }))
-    document.head.insertAdjacentHTML('beforeend','<style>.editor-row {min-height:30px;margin:3px 0;padding:2px 0}</style>')
+    document.head.appendChild(document.createElement('style')).textContent=${JSON.stringify(css)}
     const get=s=>document.querySelector(s)
     function double(target,y){
       flushSync(()=>target.dispatchEvent(new MouseEvent('dblclick',{clientY:y,bubbles:true,detail:2})))
@@ -420,9 +422,53 @@ test('双击块间留白插入正文并聚焦，支持分栏和撤销，双击�
     const inserted=blocks[1].kind==='text'&&blocks[1].text===''&&blocks[2].id==='b'
     flushSync(()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true})))
     const undo=blocks.map(b=>b.id).join('')==='abcde'
+    flushSync(()=>get('.editor-column').dispatchEvent(new MouseEvent('click',{clientY:gap('d'),bubbles:true,detail:1})))
+    const columnFocus=document.activeElement.closest('.editor-row')?.dataset.editorBlock==='d'
     double(get('.editor-column'),gap('d'))
     const column=blocks[3].text===''&&blocks[3].column?.index===0&&blocks[4].id==='d'
-    finishFixture({unchanged,focused,inserted,undo,column})
+    finishFixture({unchanged,focused,inserted,undo,column,columnFocus})
   `, {virtualTimeBudget:3000})
-  assert.deepEqual(result,{unchanged:true,focused:true,inserted:true,undo:true,column:true})
+  assert.deepEqual(result,{unchanged:true,focused:true,inserted:true,undo:true,column:true,columnFocus:true})
+})
+
+test('单击标题上方的留白就近聚焦，优先已有空行，双击仍只插入一行', { skip: !chrome }, async () => {
+  const css = await readFile('frontend/src/shared/ui/styles.css', 'utf8')
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { Editor } from './frontend/src/shared/editor/Editor'
+    import { documentLayout } from './frontend/src/shared/editor/sections/section-layout'
+    import { createTypedPage, documentTemplates } from './frontend/src/shared/workspace/pages/create-page'
+    document.head.appendChild(document.createElement('style')).textContent=${JSON.stringify(css)}
+    const root = createRoot(document.body.appendChild(document.createElement('main')))
+    const history = { past:[], future:[] }
+    const project = documentTemplates.find(t=>t.name==='项目计划')
+    let blocks=createTypedPage(null,'','document',project).blocks
+    const original=blocks
+    const render=()=>root.render(React.createElement(Editor,{
+      blocks, pages:[], assets:{}, history, pageId:'doc', sections:documentLayout(blocks), folded:new Set(),
+      readPageBlocks:()=>blocks, update:next=>{blocks=next;render()},
+    }))
+    flushSync(render)
+    const row=i=>document.getElementById('block-'+original[i].id)
+    const active=()=>document.activeElement.closest('.editor-row')?.dataset.editorBlock
+    function click(i,dy,detail=1) {
+      const rect=row(i).getBoundingClientRect()
+      const clientX=rect.left+120,clientY=rect.top+dy
+      const target=document.elementFromPoint(clientX,clientY)
+      flushSync(()=>target.dispatchEvent(new MouseEvent(detail===2?'dblclick':'click',{clientX,clientY,detail,bubbles:true})))
+      return original.findIndex(b=>b.id===active())
+    }
+    const blank=click(2,13)
+    const margin=click(2,-1)
+    const above=click(4,3)
+    const below=click(4,13)
+    const unchanged=blocks===original && history.past.length===0
+    click(2,6)
+    click(2,6,2)
+    const doubled=blocks.length===original.length+1 && blocks[2].kind==='text' && active()===blocks[2].id
+    finishFixture({blank,margin,above,below,unchanged,doubled})
+  `, {virtualTimeBudget:3000})
+  assert.deepEqual(result,{blank:1,margin:1,above:3,below:4,unchanged:true,doubled:true})
 })
