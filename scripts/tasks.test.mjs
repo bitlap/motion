@@ -287,6 +287,47 @@ test('文档加入待办、中心勾选、回到来源、新建和重复任务�
     dates:[['2096-02-29',3],['2096-01-31',2],['2096-02-29',3]]})
 })
 
+test('大量完成记录只渲染可见区附近的行，搜索跳转和滚动仍能到达首尾', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import TaskCenter from './frontend/src/shared/tasks/TaskCenter'
+    import {createEmptyWorkspace} from './frontend/src/shared/data/model'
+    import {independentTask,taskId} from './frontend/src/shared/tasks/tasks'
+    const state={workspace:createEmptyWorkspace()}
+    const records=Array.from({length:500},(_,i)=>independentTask('记录'+i,
+      {completedAt:new Date(Date.UTC(2026,11,30,-i)).toISOString()},true))
+    state.workspace.pages.push(...records)
+    const session={snapshot:()=>state,subscribe:()=>()=>{}}
+    const root=createRoot(document.body.appendChild(document.createElement('main')))
+    const style=document.head.appendChild(document.createElement('style'))
+    style.textContent='*{box-sizing:border-box}.task-rows{height:300px;overflow:auto}.task-row,.task-rows h3{height:42px;margin:0}'
+    const last=records.at(-1)
+    flushSync(()=>root.render(React.createElement(TaskCenter,{session,spaces:[],today:'2026-12-30',
+      initial:{id:taskId(last.id,last.blocks[0].id)}})))
+    const rows=document.querySelector('.task-rows')
+    const selected=rows.querySelector('[data-active] .task-name')?.textContent
+    const bounded=rows.querySelectorAll('.task-row').length<100 && rows.scrollTop>0
+    const height=rows.scrollHeight
+    const scroll=(top,expected,next)=>{
+      rows.scrollTop=top
+      let frames=0
+      const check=()=>{
+        const names=rows.querySelectorAll('.task-name')
+        const edge=names[top ? names.length-1 : 0]?.textContent
+        if(edge===expected && rows.scrollHeight===height) next(edge)
+        else if(++frames>60) window.finishFixture({edge,expected,height,actual:rows.scrollHeight})
+        else requestAnimationFrame(check)
+      }
+      requestAnimationFrame(check)
+    }
+    requestAnimationFrame(()=>scroll(0,'记录0',first=>scroll(height,'记录499',last=>
+      window.finishFixture([selected,bounded,first,last]))))
+  `, {waitForResult:true})
+  assert.deepEqual(result,['记录499',true,'记录0','记录499'])
+})
+
 test('资料库跨空间搜索任务，区分普通复选框并在已打开的待办页重新定位', { skip: !chrome }, async () => {
   const result = await runEditorFixture(`
     import React from 'react'

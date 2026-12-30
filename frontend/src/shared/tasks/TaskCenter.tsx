@@ -91,6 +91,77 @@ function PeerToday({ session, name, today, report }: Pick<Props, 'session' | 'to
   ) : null
 }
 
+// 分组标题与待办各占一行。只裁剪渲染范围，排序、拖放和计数仍使用完整分组。
+const rowHeight = 42
+const buffer = 16
+type TaskRowsProps = {
+  groups: Map<string, Task[]>
+  today: string
+  jump?: { id: string }
+  renderRow: (task: Task, rows: Task[]) => React.ReactNode
+  children: React.ReactNode
+}
+
+function TaskRows({ groups, today, jump, renderRow, children }: TaskRowsProps) {
+  const t = useTranslation()
+  const container = useRef<HTMLDivElement>(null)
+  const [first, setFirst] = useState(0)
+  const [capacity, setCapacity] = useState(24)
+  const entries = [...groups]
+  const total = entries.reduce((n, [name, rows]) => n + rows.length + Number(!!name), 0)
+  const large = total > 120
+  useLayoutEffect(() => {
+    if (!large) return
+    const node = container.current!
+    const resize = () => setCapacity(Math.ceil(node.clientHeight / rowHeight))
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [large])
+  useLayoutEffect(() => {
+    if (!jump || !large) return
+    let offset = 0
+    for (const [name, rows] of entries) {
+      if (name) offset++
+      const index = rows.findIndex(task => task.id === jump.id)
+      if (index >= 0) {
+        const node = container.current!
+        node.scrollTop = (offset + index) * rowHeight - node.clientHeight / 2
+        setFirst(Math.floor(node.scrollTop / rowHeight))
+        break
+      }
+      offset += rows.length
+    }
+  }, [jump])
+  const start = large ? Math.max(0, Math.min(first, total - capacity) - buffer) : 0
+  const end = large ? Math.min(total, start + capacity + buffer * 2) : total
+  let offset = 0
+  return (
+    <div className="task-rows" ref={container} onScroll={large ? e => setFirst(Math.floor(e.currentTarget.scrollTop / rowHeight)) : undefined}>
+      <section style={large ? { height: total * rowHeight, paddingTop: start * rowHeight, overflowAnchor: 'none' } : undefined}>
+        {entries.map(([group, rows]) => {
+          const header = offset
+          const base = offset + Number(!!group)
+          offset = base + rows.length
+          if (offset <= start || header >= end) return null
+          return (
+            <Fragment key={group}>
+              {group && header >= start && (
+                <h3 className={group === 'late' ? 'danger' : ''}>
+                  {group === 'late' ? t('已逾期') : group === today ? t('今天') : formatDate(group)}
+                </h3>
+              )}
+              {rows.slice(Math.max(0, start - base), end - base).map(task => renderRow(task, rows))}
+            </Fragment>
+          )
+        })}
+      </section>
+      {children}
+    </div>
+  )
+}
+
 export default function TaskCenter({ session, initial, spaces, today, getSession, open, report }: Props) {
   const t = useTranslation()
   const { workspace } = useSyncExternalStore(session.subscribe, session.snapshot)
@@ -392,84 +463,80 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
             {draft.trim() && <button>{t('添加')}</button>}
           </form>
         )}
-        <div className="task-rows" key={active}>
+        <TaskRows
+          key={JSON.stringify([active, needle, selectedTag])}
+          groups={groups}
+          today={today}
+          jump={initial?.id === selected ? initial : undefined}
+          renderRow={(task, rows) => {
+            const { id, page, item, data } = task
+            const steps = data.steps ?? []
+            const label = data.listId && byId.get(data.listId)
+            return (
+              <div
+                key={id}
+                ref={id === selected ? activeRow : undefined}
+                className="task-row"
+                data-active={id === selected || undefined}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', item.text)
+                  dragging({ task })
+                }}
+                onDragEnd={finish}
+                {...zone(
+                  id,
+                  () => {
+                    const from = drag!.task!
+                    if (!rows.includes(from)) {
+                      commit((w) => editTask(w, from, { due: data.due }))
+                      return
+                    }
+                    const ranks = reorder(
+                      rows,
+                      from,
+                      task,
+                      rows.indexOf(from) < rows.indexOf(task),
+                      (r) => r.data.rank ?? 0,
+                    )
+                    commit((w) => {
+                      for (const [row, rank] of ranks) w = editTask(w, row, { rank })
+                      return w
+                    })
+                  },
+                  !!drag?.task && active !== 'done' && drag.task !== task,
+                )}
+              >
+                <TaskCheck task={task} toggle={() => toggleTask(task)} />
+                <button className="task-line" onClick={() => select(selected === id ? undefined : id)}>
+                  <span className="task-name">{item.text || t('未命名待办')}</span>
+                  {data.tags?.length ? <small className="task-tag">#{data.tags[0]}</small> : null}
+                  {!!steps.length && (
+                    <small>
+                      <ListChecks size={13} />
+                      {steps.filter((s) => s.done).length}/{steps.length}
+                    </small>
+                  )}
+                  {label && !list && <small className="task-list-label">{titleOf(label)}</small>}
+                  {data.due && (
+                    <small className={data.due < today && !item.checked ? 'danger' : ''}>
+                      {data.repeat && <Repeat2 size={13} aria-label={t('重复')} />}
+                      {data.due === today ? t('今天') : data.due.slice(5)} {data.time}
+                    </small>
+                  )}
+                </button>
+                {!page.taskRecord && (
+                  <button className="icon-button" title={titleOf(page)} onClick={() => open(task)}>
+                    <FileText size={14} />
+                  </button>
+                )}
+              </div>
+            )
+          }}
+        >
           {!visible.length && !(cross && others && !query && !selectedTag) && (
             <p>{query || selectedTag ? t('没有匹配的待办') : t('暂无待办')}</p>
           )}
-          {[...groups].map(([group, rows]) => (
-            <section key={group}>
-              {group && (
-                <h3 className={group === 'late' ? 'danger' : ''}>
-                  {group === 'late' ? t('已逾期') : group === today ? t('今天') : formatDate(group)}
-                </h3>
-              )}
-              {rows.map((task) => {
-                const { id, page, item, data } = task
-                const steps = data.steps ?? []
-                const label = data.listId && byId.get(data.listId)
-                return (
-                  <div
-                    key={id}
-                    ref={id === selected ? activeRow : undefined}
-                    className="task-row"
-                    data-active={id === selected || undefined}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('text/plain', item.text)
-                      dragging({ task })
-                    }}
-                    onDragEnd={finish}
-                    {...zone(
-                      id,
-                      () => {
-                        const from = drag!.task!
-                        if (!rows.includes(from)) {
-                          commit((w) => editTask(w, from, { due: data.due }))
-                          return
-                        }
-                        const ranks = reorder(
-                          rows,
-                          from,
-                          task,
-                          rows.indexOf(from) < rows.indexOf(task),
-                          (r) => r.data.rank ?? 0,
-                        )
-                        commit((w) => {
-                          for (const [row, rank] of ranks) w = editTask(w, row, { rank })
-                          return w
-                        })
-                      },
-                      !!drag?.task && active !== 'done' && drag.task !== task,
-                    )}
-                  >
-                    <TaskCheck task={task} toggle={() => toggleTask(task)} />
-                    <button className="task-line" onClick={() => select(selected === id ? undefined : id)}>
-                      <span className="task-name">{item.text || t('未命名待办')}</span>
-                      {data.tags?.length ? <small className="task-tag">#{data.tags[0]}</small> : null}
-                      {!!steps.length && (
-                        <small>
-                          <ListChecks size={13} />
-                          {steps.filter((s) => s.done).length}/{steps.length}
-                        </small>
-                      )}
-                      {label && !list && <small className="task-list-label">{titleOf(label)}</small>}
-                      {data.due && (
-                        <small className={data.due < today && !item.checked ? 'danger' : ''}>
-                          {data.repeat && <Repeat2 size={13} aria-label={t('重复')} />}
-                          {data.due === today ? t('今天') : data.due.slice(5)} {data.time}
-                        </small>
-                      )}
-                    </button>
-                    {!page.taskRecord && (
-                      <button className="icon-button" title={titleOf(page)} onClick={() => open(task)}>
-                        <FileText size={14} />
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
-            </section>
-          ))}
           {cross &&
             others &&
             !query &&
@@ -479,7 +546,7 @@ export default function TaskCenter({ session, initial, spaces, today, getSession
               .map((space) => (
                 <OtherToday key={space.id} space={space} getSession={getSession} today={today} report={report} />
               ))}
-        </div>
+        </TaskRows>
       </section>
       {current && (
         <TaskDetails
