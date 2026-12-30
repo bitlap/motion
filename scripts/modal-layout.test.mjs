@@ -945,8 +945,12 @@ test('存储和备份在通用下方独立展示，打开时才统计目录，�
     import { SettingsPanel } from './frontend/src/shared/workspace/tools/Settings'
     import { setLocale } from './frontend/src/shared/i18n/locale'
     setLocale('zh-CN')
-    let scans = 0, backups = 0
-    window.__TAURI_INTERNALS__ = { invoke: async command => {
+    let scans = 0, backups = 0, launch = true
+    window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      if (command === 'login_item') {
+        launch = args?.enabled ?? launch
+        return launch ? 'enabled' : 'disabled'
+      }
       if (command === 'web_service') return {config:{enabled:false,port:9527,lan:false}}
       if (command === 'storage_usage') {
         scans++
@@ -963,9 +967,16 @@ test('存储和备份在通用下方独立展示，打开时才统计目录，�
     ;(async () => {
       const wait = async ready => {
         for (let i=0; i<100 && !ready(); i++) await new Promise(resolve=>setTimeout(resolve, 10))
-        if (!ready()) throw Error(host.textContent)
+        if (!ready()) throw Error(String(ready) + " " + host.textContent)
       }
-      await wait(() => host.querySelector('#settings-theme'))
+      const login = () => host.querySelector('[role="switch"][aria-label="开机自动启动"]')
+      await wait(() => login()?.checked && !login().disabled)
+      const order = labels().slice(0,2)
+      login().click()
+      await wait(() => !launch && !login().checked && !login().disabled)
+      launch = true
+      window.dispatchEvent(new Event('focus'))
+      await wait(() => login().checked)
       const buttons = [...host.querySelectorAll('.settings-nav button')]
       const before = [scans, labels().includes('使用帮助'), labels().includes('数据目录')]
       buttons[1].click()
@@ -990,11 +1001,11 @@ test('存储和备份在通用下方独立展示，打开时才统计目录，�
       ;[...host.querySelectorAll('button')].find(el=>el.textContent === '管理备份').click()
       setLocale('en')
       await wait(() => buttons[1].textContent === 'Storage & backups')
-      window.finishFixture({nav, before, scans, rows, backups, hints, title:host.querySelector('#settings-page-title').textContent})
+      window.finishFixture({nav, order, before, scans, rows, backups, hints, title:host.querySelector('#settings-page-title').textContent})
     })().catch(error => window.finishFixture({error:String(error)}))
   `, { nativePlatform:'macos', waitForResult:true })
   assert.deepEqual(result, {
-    nav:['通用','存储和备份','云同步','帮助','关于 Motion'], before:[0,false,false], scans:1, backups:1, hints:[true,true,true], title:'Storage & backups',
+    nav:['通用','存储和备份','云同步','帮助','关于 Motion'], order:['开机自动启动','主题'], before:[0,false,false], scans:1, backups:1, hints:[true,true,true], title:'Storage & backups',
     rows:['存储空间','数据目录','扩展数据目录','可清理缓存','本地备份'],
   })
 })

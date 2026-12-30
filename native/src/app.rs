@@ -62,6 +62,8 @@ pub(crate) fn run() {
             #[cfg(desktop)]
             print_document,
             #[cfg(desktop)]
+            crate::platform::desktop::login::login_item,
+            #[cfg(desktop)]
             crate::platform::desktop::links::open_project_url,
             #[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
             app_update::check_motion_update,
@@ -176,6 +178,10 @@ pub(crate) fn run() {
         .build(tauri::generate_context!())
         .expect("Motion failed to launch")
         .run(|_app, _event| {
+            #[cfg(desktop)]
+            if matches!(_event, tauri::RunEvent::Ready) {
+                crate::platform::desktop::login::initialize(_app.clone());
+            }
             if matches!(_event, tauri::RunEvent::Exit) {
                 local::release_profile_lock();
             }

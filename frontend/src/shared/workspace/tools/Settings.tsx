@@ -1,7 +1,8 @@
+import { LoginItem } from '../../../platform/desktop/LoginItem'
 import { WebAccess } from '../../../platform/desktop/WebAccess'
 import { supportsWebHost } from '../../../platform/desktop/webHost'
 import { hosted, disconnect } from '../../../platform/web/client'
-import { isAndroid, isMacAppStore, supportsUpdater } from '../../../platform/runtime'
+import { isAndroid, isDesktop, isMacAppStore, supportsUpdater } from '../../../platform/runtime'
 import { HelpGuide } from '../../ui/HelpGuide'
 import { AppInformation } from '../../ui/AppInformation'
 import { languages, setLocale, useLanguagePreference, useTranslation, type LanguagePreference } from '../../i18n'
@@ -81,6 +82,7 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
     <section className="settings-content" id="settings-page" key={section} aria-labelledby="settings-page-title">
       <h2 className="settings-panel-title" id="settings-page-title">{title}</h2>
       {section === 'general' ? <>
+        {isDesktop && <LoginItem disabled={blocked} />}
         <SettingRow label={t('主题')} htmlFor="settings-theme">
           <div className="settings-select">
             <select id="settings-theme" value={display.theme} disabled={savingTheme || blocked}

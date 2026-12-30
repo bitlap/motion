@@ -38,6 +38,7 @@ time = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSDate", "NSDateFormatter", "NSFormatter", "NSRunLoop", "NSTimeZone"] }
+objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFString"] }
 rusqlite = "0.38"
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -60,6 +61,9 @@ tauri-plugin-motion-mobile = { path = "plugins/motion-mobile" }
 [target.'cfg(target_os = "android")'.dependencies]
 # NDK 不提供可链接的系统 OpenSSL，随应用构建 TLS 库。
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-vendored"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+auto-launch = "0.6.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", features = ["Data_Pdf", "Storage_Streams", "Win32_System_WinRT"] }
