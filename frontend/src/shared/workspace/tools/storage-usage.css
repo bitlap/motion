@@ -1,4 +1,5 @@
-.storage-usage { margin: 12px 0 4px; border-block: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.storage-usage { border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.storage-usage :is(ul, .settings-feedback) + .settings-row { border-top: 1px solid var(--line); }
 .storage-usage header, .storage-usage li, .storage-confirm > div:last-child { display: flex; align-items: center; gap: 6px; }
 .storage-usage header { padding: 13px 0 9px; font-size: 13px; }
 .storage-usage h3 { margin: 0 auto 0 0; font-size: 14px; }

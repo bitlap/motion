@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { RefreshCw } from 'lucide-react'
@@ -19,7 +19,9 @@ function size(bytes: number) {
 
 type Action = { kind: 'clear' } | { kind: 'move'; directory: string }
 
-export function StorageUsage({ blocked, busy }: { blocked: boolean; busy: (value: boolean) => void }) {
+export function StorageUsage({ blocked, busy, children }: {
+  blocked: boolean; busy: (value: boolean) => void; children?: ReactNode
+}) {
   const t = useTranslation()
   const [usage, update] = useState<Usage>()
   const [loading, setLoading] = useState(true)
@@ -99,6 +101,9 @@ export function StorageUsage({ blocked, busy }: { blocked: boolean; busy: (value
       <div className="storage-bar" aria-hidden="true">{items.map(item => item.bytes > 0 &&
         <i key={item.key} data-category={item.key} style={{ flexGrow: item.bytes }} />)}</div>
       <ul>{items.map(item => <li key={item.key}><i data-category={item.key} />{item.name} <span>{size(item.bytes)}</span></li>)}</ul>
+    </>}
+    {children}
+    {usage && <>
       {usage.extensionDirectory && <SettingRow label={t('扩展数据目录')} description={
         <span className="settings-value" title={usage.extensionDirectory} dir="auto">{usage.extensionDirectory}</span>
       }>

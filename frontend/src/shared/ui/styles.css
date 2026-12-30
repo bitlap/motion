@@ -942,6 +942,9 @@ p.markdown-paragraph { white-space: pre-line; }
 .icon-grid button[aria-pressed="true"] { border-color: var(--accent); }
 .settings-dialog { width: min(calc(100% - 28px), 1040px); height: min(calc(100dvh - 36px), 650px); max-height: none; overflow: hidden; }
 .settings-dialog > .modal-content { position: relative; display: grid; grid-template-columns: clamp(148px, 17vw, 192px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; padding: 0; }
+@media (min-width: 800px) {
+  .settings-dialog:lang(en) > .modal-content { grid-template-columns: 196px minmax(0, 1fr); }
+}
 .settings-dialog .modal-heading { position: absolute; inset: 0 0 auto; z-index: 1; margin: 0; padding: 16px 18px 0 22px; pointer-events: none; }
 .settings-dialog .modal-heading h2 { font-size: 14px; font-weight: 650; }
 .settings-dialog .modal-heading .icon-button { background: var(--surface); pointer-events: auto; }

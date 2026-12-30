@@ -1449,8 +1449,7 @@
   "导入、导出与资料迁移": "Import, export, and migration",
   "更新与问题反馈": "Updates and feedback",
   "阅读离线使用指南": "Read the offline user guide",
-  "打开使用指南": "Open user guide",
-  "可离线阅读使用、同步删除和备份说明。": "Read instructions for usage, synchronized deletions, and backups offline.",
+  "存储和备份": "Storage & backups",
   "本指南随应用提供，无需联网。展开主题查看说明；在线详细文档目前为中文。": "This guide is included with the app and works offline. Expand a topic for instructions. Detailed online documentation is currently in Chinese.",
   "在线使用指南（中文）": "Online user guide (Chinese)",
   "在线同步说明（中文）": "Online sync guide (Chinese)",
@@ -1470,7 +1469,7 @@
   "目录书签未解析为有效路径。": "The directory bookmark did not resolve to a valid path.",
   "保存文件": "Save file",
   "默认资料库保存在应用数据目录；选择云盘目录会叠加系统同步。": "The default library stays in application data. A cloud drive folder is also synced by the system.",
-  "卸载应用可能删除本机资料。桌面可在通用设置手动更改资料目录，手动操作会保留原目录；手机通过导入、导出转移资料。": "Uninstalling may remove local data. On desktop, manually change the data directory in General settings; this keeps the original directory. On a phone, transfer data through import and export.",
+  "卸载应用可能删除本机资料。桌面端在「设置 → 存储和备份」更改数据目录时会保留原目录。手机通过导入、导出转移资料。": "Uninstalling may remove local data. On desktop, changing the data directory in Storage & backups keeps the original directory. On a phone, transfer data through import and export.",
   "资料库迁移校验失败，请保留现有资料并重试。": "Library migration verification failed. Keep the existing data and try again.",
   "迁移目标资料库已存在，请保留两处资料并检查设置。": "The migration destination already contains a library. Keep both copies and check the settings.",
   "资料库迁移记录与当前设置不一致，请保留现有资料并检查设置。": "The library migration record does not match the current settings. Keep the existing data and check the settings.",
@@ -1642,6 +1641,6 @@
   "请先取消永久保留": "Unpin this backup first",
   "输入 @ 或 /file 可以引用其他空间的文件。文件块可跟随最新版本或固定当前版本。在资料库搜索中用 ext:md、lang:sql 或 is:favorite 缩小范围。": "Use @ or /file to reference files across workspaces. Follow the latest version or pin a file block. Narrow your library search with ext:md, lang:sql or is:favorite.",
   "点击右上角同步状态可查看当前空间的页面和文件、暂停或继续同步、比较冲突并查看记录。立即同步会检查所有空间。": "Click sync status to review pages and files in this workspace, pause or resume, compare conflicts and view activity. Sync now checks all workspaces.",
-  "桌面端在「设置 → 通用 → 本地备份」选择目录后，默认每天备份所有空间和附件。可将单页或整个空间恢复到新空间。替换原空间会先固定一份本机备份。": "On desktop, choose a folder under Settings → General → Local backups to back up all workspaces and attachments daily. Restore one page or a full workspace to a new workspace. Replacing a workspace pins a safety copy first.",
+  "桌面端在「设置 → 存储和备份 → 本地备份」选择目录后，默认每天备份所有空间和附件。可将单页或整个空间恢复到新空间。替换原空间会先固定一份本机备份。": "On desktop, choose a folder under Settings → Storage & backups → Local backups to back up all workspaces and attachments daily. Restore one page or a full workspace to a new workspace. Replacing a workspace pins a safety copy first.",
   "选择 Markdown 或 HTML 可一并导出子页面和附件。Motion 文档包导入为新副本，保留原页面。": "Markdown and HTML exports can include subpages and attachments. Importing a Motion document bundle creates new copies and leaves existing pages intact."
 }

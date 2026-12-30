@@ -934,3 +934,49 @@ test('Web 端口紧邻开关，修改后立即开启使用新端口，停止后�
   `, { waitForResult: true })
   assert.deepEqual(result, [19080, true, true, false, false])
 })
+
+test('存储和备份在通用下方独立展示，打开时才统计目录，帮助只保留独立入口', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { SettingsPanel } from './frontend/src/shared/workspace/tools/Settings'
+    import { setLocale } from './frontend/src/shared/i18n/locale'
+    setLocale('zh-CN')
+    let scans = 0, backups = 0
+    window.__TAURI_INTERNALS__ = { invoke: async command => {
+      if (command === 'web_service') return {config:{enabled:false,port:9527,lan:false}}
+      if (command === 'storage_usage') {
+        scans++
+        return {documents:1,assets:2,cache:3,clipboard:4,extensions:5,extensionDirectory:'/local/extensions'}
+      }
+    }}
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    const render = section => root.render(React.createElement(SettingsPanel, {
+      section, select:render, storage:{dataDirectory:'/local/data'}, display:{theme:'system'}, cloud:{}, showBackups:()=>{ backups++ }
+    }))
+    const labels = () => [...host.querySelectorAll('.settings-content h3, .settings-row-label')].map(el => el.textContent)
+    render('general')
+    ;(async () => {
+      const wait = async ready => {
+        for (let i=0; i<100 && !ready(); i++) await new Promise(resolve=>setTimeout(resolve, 10))
+        if (!ready()) throw Error(host.textContent)
+      }
+      await wait(() => host.querySelector('#settings-theme'))
+      const buttons = [...host.querySelectorAll('.settings-nav button')]
+      const before = [scans, labels().includes('使用帮助'), labels().includes('数据目录')]
+      buttons[1].click()
+      await wait(() => labels().includes('可清理缓存'))
+      const nav = buttons.map(el=>el.textContent)
+      const rows = labels()
+      ;[...host.querySelectorAll('button')].find(el=>el.textContent === '管理备份').click()
+      setLocale('en')
+      await wait(() => buttons[1].textContent === 'Storage & backups')
+      window.finishFixture({nav, before, scans, rows, backups, title:host.querySelector('#settings-page-title').textContent})
+    })().catch(error => window.finishFixture({error:String(error)}))
+  `, { nativePlatform:'macos', waitForResult:true })
+  assert.deepEqual(result, {
+    nav:['通用','存储和备份','云同步','帮助','关于 Motion'], before:[0,false,false], scans:1, backups:1, title:'Storage & backups',
+    rows:['存储空间','数据目录','扩展数据目录','可清理缓存','本地备份'],
+  })
+})
