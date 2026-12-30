@@ -21,6 +21,8 @@ jobs:
 
   build:
     needs: validate
+    # 本次仅发布 GitHub 安装包，其他标签仍按原流程分发。
+    if: github.ref_name != 'v1.0.7'
     name: macOS 商店 Universal
     runs-on: macos-26-intel
     timeout-minutes: 60
