@@ -123,11 +123,11 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
       </> : section === 'storage' && storage ? <>
         <StorageUsage key={storage.dataDirectory} blocked={blocked} busy={setManaging}>
           {isMobile ? (
-            <SettingRow label={t('应用数据')} description={t('资料保存在应用沙盒中，可通过备份导出和迁移。')}>
+            <SettingRow label={t('应用数据')} hint={t('资料保存在应用沙盒中，可通过备份导出和迁移。')}>
               <button type="button" className="soft-button" onClick={showArchive}>{t('导入与导出')}</button>
             </SettingRow>
           ) : <>
-            <SettingRow label={t('数据目录')} description={<span className="settings-value" title={storage.dataDirectory} dir="auto">
+            <SettingRow label={t('数据目录')} hint={t('默认资料库保存在应用数据目录；选择云盘目录会叠加系统同步。')} description={<span className="settings-value" title={storage.dataDirectory} dir="auto">
               {storage.dataDirectory}
             </span>}>
               <button type="button" className="soft-button" title={t('将资料复制到新目录，原目录保留副本')}
@@ -135,12 +135,11 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
                 {moving ? t('正在处理…') : t('更改目录')}
               </button>
             </SettingRow>
-            <p className="settings-feedback">{t('默认资料库保存在应用数据目录；选择云盘目录会叠加系统同步。')}</p>
             {moving && <p className="settings-feedback" role="status">{t('将资料复制到新目录，原目录保留副本。')}</p>}
             {storageError && <p className="settings-feedback form-error" role="alert">{t(storageError)}</p>}
           </>}
         </StorageUsage>
-        {showBackups && <SettingRow label={t('本地备份')} description={t('定时备份、校验与恢复')}>
+        {showBackups && <SettingRow label={t('本地备份')} hint={t('定时备份、校验与恢复')}>
           <button className="soft-button" disabled={blocked} onClick={showBackups}>{t('管理备份')}</button></SettingRow>}
         {managing && <p role="status" className="settings-feedback">{t('正在处理…')}</p>}
       </> : section === 'sync' ? <CloudSyncSettings cloud={cloud} manage={manageSync} /> : section === 'help' ? <HelpGuide /> : <AppInformation />}

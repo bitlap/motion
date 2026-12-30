@@ -962,6 +962,17 @@ p.markdown-paragraph { white-space: pre-line; }
 .settings-content .settings-row { min-height: 54px; padding-block: 9px; }
 .settings-row + .settings-row { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .settings-row-copy { min-width: 0; }
+.settings-row-heading { display: flex; align-items: center; gap: 2px; }
+.setting-hint { display: inline-flex; flex: none; }
+.setting-hint > button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); cursor: help; }
+.setting-hint > button:is(:hover, :focus-visible, [aria-describedby]) { background: var(--accent-soft); color: var(--accent); }
+.setting-tip { position: fixed; z-index: 10; width: max-content; max-width: min(300px, calc(100vw - 16px)); padding-block: 5px; }
+.setting-tip > span {
+  display: block; max-height: inherit; overflow: auto; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 4px 16px #11162c24;
+  font-size: 12px; font-weight: 400; line-height: 1.55; overflow-wrap: anywhere;
+}
+@media (hover: none) { .setting-hint > button { width: 32px; height: 32px; } }
 .settings-row .settings-row-label { color: var(--ink); font-size: 13px; font-weight: 620; line-height: 1.35; }
 .settings-row-description, .settings-feedback { color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .settings-row-description { margin-top: 3px; }

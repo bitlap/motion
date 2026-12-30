@@ -189,7 +189,7 @@ export function Backups({
             </SettingRow>
             {policy && index && (
               <>
-                <SettingRow label={t('自动备份')} description={t('仅在应用运行时执行，云端文件将先下载到本机')}>
+                <SettingRow label={t('自动备份')} hint={t('仅在应用运行时执行，云端文件将先下载到本机')}>
                   <select value={policy.hours} onChange={(e) => update({ hours: +e.target.value })}>
                     {[0, 1, 6, 24, 168].map((n, i) => (
                       <option key={n} value={n}>
@@ -213,7 +213,7 @@ export function Backups({
                 </SettingRow>
                 <SettingRow
                   label={t('保留策略')}
-                  description={policy.keep ? undefined : t('近 7 天按日、之后 4 周按周、更早按月，最长一年')}
+                  hint={policy.keep ? undefined : t('近 7 天按日、之后 4 周按周、更早按月，最长一年')}
                 >
                   <select value={policy.keep} onChange={(e) => update({ keep: +e.target.value })}>
                     <option value="0">{t('智能保留')}</option>

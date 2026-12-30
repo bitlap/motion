@@ -936,7 +936,9 @@ test('Web 端口紧邻开关，修改后立即开启使用新端口，停止后�
 })
 
 test('存储和备份在通用下方独立展示，打开时才统计目录，帮助只保留独立入口', { skip: !chrome }, async () => {
+  const css = await readFile('frontend/src/shared/ui/styles.css', 'utf8')
   const result = await runEditorFixture(`
+    document.head.appendChild(document.createElement('style')).textContent = ${JSON.stringify(css)}
     import React from 'react'
     import { createRoot } from 'react-dom/client'
     import { SettingsPanel } from './frontend/src/shared/workspace/tools/Settings'
@@ -969,14 +971,29 @@ test('存储和备份在通用下方独立展示，打开时才统计目录，�
       await wait(() => labels().includes('可清理缓存'))
       const nav = buttons.map(el=>el.textContent)
       const rows = labels()
+      const tip = () => host.querySelector('[role="tooltip"]')
+      const hint = host.querySelector('.setting-hint button')
+      const path = host.querySelector('.settings-value')
+      const compact = !tip() && path.textContent === '/local/data' && !host.textContent.includes('默认资料库')
+      hint.dispatchEvent(new PointerEvent('pointerover', { bubbles:true, pointerType:'mouse' }))
+      await wait(() => tip()?.textContent.includes('默认资料库'))
+      const bounds = tip().getBoundingClientRect()
+      const visible = bounds.width > 0 && tip().contains(document.elementFromPoint(bounds.x + 16, bounds.y + 14))
+      hint.dispatchEvent(new PointerEvent('pointerout', { bubbles:true, pointerType:'mouse' }))
+      await wait(() => !tip())
+      hint.click()
+      await wait(tip)
+      hint.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }))
+      await wait(() => !tip())
+      const hints = [compact, visible, !host.querySelector('dialog').hasAttribute('data-closing')]
       ;[...host.querySelectorAll('button')].find(el=>el.textContent === '管理备份').click()
       setLocale('en')
       await wait(() => buttons[1].textContent === 'Storage & backups')
-      window.finishFixture({nav, before, scans, rows, backups, title:host.querySelector('#settings-page-title').textContent})
+      window.finishFixture({nav, before, scans, rows, backups, hints, title:host.querySelector('#settings-page-title').textContent})
     })().catch(error => window.finishFixture({error:String(error)}))
   `, { nativePlatform:'macos', waitForResult:true })
   assert.deepEqual(result, {
-    nav:['通用','存储和备份','云同步','帮助','关于 Motion'], before:[0,false,false], scans:1, backups:1, title:'Storage & backups',
+    nav:['通用','存储和备份','云同步','帮助','关于 Motion'], before:[0,false,false], scans:1, backups:1, hints:[true,true,true], title:'Storage & backups',
     rows:['存储空间','数据目录','扩展数据目录','可清理缓存','本地备份'],
   })
 })

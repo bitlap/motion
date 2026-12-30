@@ -104,12 +104,12 @@ export function StorageUsage({ blocked, busy, children }: {
     </>}
     {children}
     {usage && <>
-      {usage.extensionDirectory && <SettingRow label={t('扩展数据目录')} description={
+      {usage.extensionDirectory && <SettingRow label={t('扩展数据目录')} hint={t('将复制扩展设置和剪贴板历史，保留原副本。请避开云盘目录。')} description={
         <span className="settings-value" title={usage.extensionDirectory} dir="auto">{usage.extensionDirectory}</span>
       }>
         <button type="button" className="soft-button" disabled={locked} onClick={choose}>{t('更改目录')}</button>
       </SettingRow>}
-      {pending?.kind !== 'move' && <SettingRow label={t('可清理缓存')} description={usage.extensionDirectory
+      {pending?.kind !== 'move' && <SettingRow label={t('可清理缓存')} hint={usage.extensionDirectory
         ? t('只清理应用缓存和节假日缓存，保留文稿、附件及剪贴板历史。')
         : t('只清理应用缓存，保留文稿和附件。')}>
         <button type="button" className="soft-button" disabled={locked || !usage.cache}

@@ -189,13 +189,13 @@ function ICloudSettings({ cloud, pending, setPending }: { cloud: CloudSync; pend
     finally { setPending(false) }
   }
   return <div className="form-stack storage-config-form">
-    <SettingRow label="iCloud" description={<span role="status">{t(status.message)}</span>}>
+    <SettingRow label="iCloud" hint={[t('使用系统 Apple 账户，无需填写密钥。请开启 iCloud 云盘，并允许 Motion 使用 iCloud。'),
+      t('在登录同一 Apple 账户的 Mac、iPhone 或 iPad 上连接 iCloud，即可同步 Motion 数据。')].join(' ')}
+      description={<span role="status">{t(status.message)}</span>}>
       <button type="button" className="soft-button" disabled={pending || cloud.busy}
         onClick={() => void run(() => cloud.refreshConnections())}>{t('重新检查')}</button>
     </SettingRow>
-    <p className="storage-feedback">{t('使用系统 Apple 账户，无需填写密钥。请开启 iCloud 云盘，并允许 Motion 使用 iCloud。')}</p>
     <p className="storage-feedback">{t('连接后默认自动同步文档、项目空间和附件。本机保留离线副本，iCloud 负责后台上传；其他设备收到文件可能需要一些时间。')}</p>
-    <p className="storage-feedback">{t('在登录同一 Apple 账户的 Mac、iPhone 或 iPad 上连接 iCloud，即可同步 Motion 数据。')}</p>
     {error && <p className="form-error" role="alert">{t(error)}</p>}
     {cloud.configError && <p className="form-error" role="alert">{t(cloud.configError)}</p>}
     <div className="modal-actions storage-config-actions">

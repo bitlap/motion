@@ -82,10 +82,9 @@ export function WebAccess() {
     })
   }
   return <div className="web-access">
-    <SettingRow label={t('Web 访问')} description={enabled
-      ? <button type="button" className="web-local" title={t('在浏览器中打开')} disabled={busy} onClick={() => void run('open')}>
-        {local}<ExternalLink size={13} /></button>
-      : t('通过浏览器访问这台电脑上的资料库')}>
+    <SettingRow label={t('Web 访问')} hint={t('通过浏览器访问这台电脑上的资料库')} description={enabled &&
+      <button type="button" className="web-local" title={t('在浏览器中打开')} disabled={busy} onClick={() => void run('open')}>
+        {local}<ExternalLink size={13} /></button>}>
       <div className="web-controls">
         <label htmlFor="web-port">{t('端口')}</label>
         <input id="web-port" ref={port} type="number" min="1024" max="65535" required
@@ -101,7 +100,7 @@ export function WebAccess() {
     </SettingRow>
     {error && <div className="form-error" role="alert">{error}</div>}
     {enabled && <>
-      <SettingRow label={t('访问密码')} description={t('重启服务或重置密码后，所有设备需重新连接。')}>
+      <SettingRow label={t('访问密码')} hint={t('重启服务或重置密码后，所有设备需重新连接。')}>
         <div className="web-actions">
           <code>{reveal ? password : '••••••••••••'}</code>
           <button title={reveal ? t('隐藏密码') : t('显示密码')} onClick={() => setReveal(!reveal)}>
