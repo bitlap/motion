@@ -11,7 +11,7 @@ npm ci
 npm run desktop -- dev
 ```
 
-Web 预览使用 `npm run dev`，访问终端输出的本地地址（默认 `http://127.0.0.1:1420`）。Web 资料保存在当前浏览器。iOS 的模拟器与真机构建见 [iOS 指南](ios.md)。Android 真机调试与 APK 构建见 [Android 指南](android.md)。
+Web 预览使用 `npm run dev`，访问终端输出的本地地址（默认 `http://127.0.0.1:1420`）。开发预览的资料保存在当前浏览器。桌面内嵌服务复用打包的前端资源，通过入口标记接入桌面会话，详见 [Web 访问](usage.md#web-访问)。iOS 的模拟器与真机构建见 [iOS 指南](ios.md)。Android 真机调试与 APK 构建见 [Android 指南](android.md)。
 
 ## 构建与检查
 

@@ -2,7 +2,7 @@
 use std::{fs, io, io::Write, path::PathBuf};
 
 // 迁移日志和资料目录指向必须先持久保存，再清理旧目录；普通文档保存仍使用原有轻量路径。
-pub(super) fn save_document_durable(destination: PathBuf, contents: String) -> Result<(), String> {
+pub(crate) fn save_document_durable(destination: PathBuf, contents: String) -> Result<(), String> {
     let directory = destination.parent().ok_or("配置目录无效")?;
     super::library_copy::create_directory(directory).map_err(|error| error.to_string())?;
     let mut pending =

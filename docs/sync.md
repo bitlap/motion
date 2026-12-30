@@ -6,7 +6,9 @@
 
 ## 平台与连接
 
-不同设备应使用相同的服务和同步目标。iCloud 适配 macOS / iOS 原生应用；Windows 和 Android 使用 COS / S3。Web 预览不提供这些原生同步能力，可通过 Motion 备份 ZIP 转移资料。
+不同设备应使用相同的服务和同步目标。iCloud 适配 macOS / iOS 原生应用；Windows 和 Android 使用 COS / S3。独立 Web 开发预览使用浏览器本地库，可通过 Motion 备份 ZIP 转移资料。
+
+使用[内嵌 Web 访问](usage.md#web-访问)时，浏览器将变更交给桌面端保存。桌面端按原有设置执行云同步，浏览器无需配置云密钥。网页的已保存状态表示桌面端已写入本机。同一页面并发编辑沿用文档冲突副本机制。
 
 ### iCloud
 

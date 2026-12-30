@@ -35,6 +35,7 @@ macOS DMG installers use Developer ID signing and Apple notarization, including 
 - Give [code blocks](./docs/usage.md#代码块) a title, choose a language for syntax highlighting, wrap long lines, and adjust the height. You can copy the full code even when the block is collapsed.
 - Select a range by dragging or with Shift + arrow keys, copy and paste cells, and insert rows or columns. Spreadsheet pages support CSV import and export. Import an `.xlsx` file from Excel or Feishu to create a page for each worksheet.
 - Choose **Multidimensional table** to create a database. You can embed it in a document and switch between table, board, and calendar views.
+- Enable [Web access](./docs/usage.md#web-访问) in the direct Mac download or Windows app to edit your desktop library from a browser. It is off by default.
 - Organize tasks with lists, due dates, priorities, tags, and subtasks. Link a checkbox to edit it from either the document or the task list.
 - Whiteboards with shapes, sticky notes, images, drawing, and connectors.
 - Workspaces, page trees, tabs, search, and page history.

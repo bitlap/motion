@@ -1,0 +1,10 @@
+.web-access { padding-bottom:10px; border-block:1px solid var(--line); }
+.web-access summary { width:fit-content; cursor:pointer; font-size:12px; color:var(--muted); }
+.web-access summary:hover { color:var(--ink); }
+.web-access .web-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.web-actions code, .web-fingerprint { user-select:text; font-size:12px; }
+.web-fingerprint { display:block; margin-top:6px; }
+.web-access .web-actions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.web-actions button:not(.soft-button) { color:var(--muted); border-radius:5px; padding:5px; }
+.web-actions button:hover { color:var(--accent); background:var(--accent-soft); }
+#web-port { width:96px; padding:5px 8px; border-radius:6px; border:1px solid var(--line); background:var(--canvas); color:var(--ink); }

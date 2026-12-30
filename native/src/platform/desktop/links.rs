@@ -6,6 +6,10 @@ pub fn open_project_url(url: String) -> Result<(), String> {
     if url != "https://github.com/bitlap" && !url.starts_with("https://github.com/bitlap/") {
         return Err("Only Motion project links are allowed".into());
     }
+    open_url(url)
+}
+
+pub(super) fn open_url(url: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let program = "/usr/bin/open";
     #[cfg(target_os = "windows")]

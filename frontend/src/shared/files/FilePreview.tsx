@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { exportFile } from '../data/archive/export'
-import { blobBuffer } from '../data/storage'
+import { blobBuffer, readAsset } from '../data/storage'
 import { useEffect, useRef, useState } from 'react'
 import { Download, File as FileIcon, Pencil, ScanEye } from 'lucide-react'
 import Markdown from 'react-markdown'
@@ -9,7 +9,8 @@ import { Modal } from '../ui/primitives'
 import { parseDelimited } from '../data/archive/delimited'
 import { useTranslation } from '../i18n'
 import type { Asset } from '../data/model'
-import { fileSize } from './parts'
+import { hosted } from '../../platform/web/client'
+import { fileSize, verifyFile } from './parts'
 import { textFile } from './text-formats'
 import { readFile } from './storage'
 import { useFileEditor, type FileEditor } from './useFileEditor'
@@ -17,6 +18,16 @@ import './files.css'
 
 export async function outputFile(id: string, asset: Asset, name: string, action: 'save' | 'preview' = 'save') {
   if (isDesktop) return invoke<boolean>('space_file_output', { id, size: asset.size, parts: asset.parts ?? [id], name, action })
+  if (hosted && asset.parts) {
+    // 逐片校验后组合 Blob，避免为了另存为分配一个连续的超大数组。
+    const chunks: Blob[] = []
+    await verifyFile(id, asset, async part => {
+      const bytes = await readAsset(part)
+      chunks.push(new Blob([blobBuffer(bytes)]))
+      return bytes
+    })
+    return exportFile(new Blob(chunks), name)
+  }
   return exportFile(new Blob([blobBuffer(await readFile(id, asset, 128 * 1024 ** 2))]), name)
 }
 

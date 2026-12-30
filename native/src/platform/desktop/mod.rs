@@ -4,3 +4,8 @@ pub(crate) mod links;
 pub(crate) mod pdf;
 #[cfg(all(feature = "desktop-updater", not(feature = "macos-app-store")))]
 pub(crate) mod update;
+#[cfg(all(
+    any(target_os = "macos", target_os = "windows"),
+    not(feature = "macos-app-store")
+))]
+pub(crate) mod web;

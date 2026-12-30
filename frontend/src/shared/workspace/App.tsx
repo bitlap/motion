@@ -5,6 +5,8 @@ import type { FileCommands } from '../files/FileBrowser'
 import { forgetFiles, recordFiles } from '../files/operations'
 import { useLinkedFiles } from '../files/useLinkedFiles'
 import { freezeReferences } from '../files/references'
+import { connectHost, supportsWebHost } from '../../platform/desktop/webHost'
+import { hosted, watch, signOut } from '../../platform/web/client'
 import { flushDrafts, queueDraft } from '../files/drafts'
 import { TASKS_ID, taskId, pageTasks, recordOccurrence } from '../tasks/tasks'
 import { FILES_ID } from '../files/parts'
@@ -258,6 +260,12 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const scrollPositions = useRef(new Map<string, Map<string, { left: number; top: number }>>())
 
   const inform = (message: string, error = false) => setNotice({ id: key(), message, error })
+  useEffect(() => {
+    if (!supportsWebHost) return
+    const notify = (event: Event) => inform(t((event as CustomEvent<string>).detail), true)
+    window.addEventListener('motion-host-error', notify)
+    return () => window.removeEventListener('motion-host-error', notify)
+  }, [t])
   const close = () => setOverlay(undefined)
   // 设置保持挂载，保留未提交的输入、滚动位置和原生 dialog 的焦点恢复。
   const settingsChild = overlay?.kind === 'settings' ? overlay.child : undefined
@@ -995,7 +1003,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
       const { ids } = overlay
       const moving = selectionRoots(available, ids)
       if (!moving.length) return null
-      return <PageMovePanel moving={moving} count={ids.length} spaces={catalog.spaces} current={spaceId} workspace={workspace} load={loadSpace} close={close}
+      return <PageMovePanel moving={moving} count={ids.length} spaces={hosted ? [space] : catalog.spaces} current={spaceId} workspace={workspace} load={loadSpace} close={close}
         move={async (target, parentId) => {
           if (target === spaceId) {
             if (moving[0].fileKind) await recordFiles(commit, latest => placeFiles(latest, ids, parentId))
@@ -1166,6 +1174,22 @@ function App() {
     },
   }), [getSession])
   const cloud = useCloudSync(repository, !!opened, localVersion)
+  const readyForWeb = !!opened
+  useEffect(() => {
+    if (supportsWebHost && readyForWeb) void invoke('web_reply')
+  }, [readyForWeb, opened?.catalog.spaces])
+  useEffect(() => {
+    if (!readyForWeb) return
+    if (supportsWebHost) return connectHost(getSession, () => changing.current)
+    if (hosted) return watch(sessions.current, catalog => {
+      if (activeSpace.current && !catalog.spaces.some(space => space.id === activeSpace.current)) {
+        signOut()
+        return
+      }
+      setOpened(current => !current || JSON.stringify(current.catalog.spaces) === JSON.stringify(catalog.spaces)
+        ? current : { ...current, catalog: { ...catalog, activeId: current.session.spaceId } })
+    })
+  }, [readyForWeb, getSession])
   const softwareUpdate = useSoftwareUpdate(!!opened, async install => {
     if (changing.current) throw new Error(t('正在更新项目空间，请稍后重试'))
     changing.current = true

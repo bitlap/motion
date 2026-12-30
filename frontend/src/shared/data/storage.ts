@@ -12,6 +12,7 @@ import { isSheetData } from '../sheet/sheet-validation'
 import { validDatabaseFormats } from './cell-format'
 import type { Theme } from '../ui/preferences'
 
+import * as web from '../../platform/web/client'
 import { isNative } from '../../platform/runtime'
 import { invokeBinary } from '../../platform/binary'
 export { isDesktop, isNative, isIOS, isMobile } from '../../platform/runtime'
@@ -32,13 +33,14 @@ export const safeAssetId = (id: string) => /^[\da-f]{64}$/i.test(id)
 const workspaceKey = (spaceId: string) => spaceId === defaultSpaceId ? 'workspace' : `workspace:${spaceId}`
 
 export async function loadWorkspace(spaceId: string): Promise<Workspace | undefined> {
+  if (web.hosted) return parseWorkspace(await web.load(spaceId))
   const saved = isNative
     ? await invoke<string | null>('load_workspace', { spaceId })
     : await (await browserDatabase()).get('state', workspaceKey(spaceId))
   return parseWorkspace(saved)
 }
 
-function parseWorkspace(saved: unknown): Workspace | undefined {
+export function parseWorkspace(saved: unknown): Workspace | undefined {
   if (saved == null) return undefined
   const workspace = (typeof saved === 'string' ? JSON.parse(saved) : saved) as Workspace
   if (workspace?.version !== 1 || !Array.isArray(workspace.pages) || !workspace.assets) {
@@ -56,6 +58,7 @@ function parseWorkspace(saved: unknown): Workspace | undefined {
 }
 
 export async function saveWorkspace(spaceId: string, workspace: Workspace, expected?: Workspace) {
+  if (web.hosted) return web.save(spaceId, workspace)
   if (isNative) {
     await invoke('save_workspace', { spaceId, contents: JSON.stringify(workspace, null, 2), expected: expected && JSON.stringify(expected) })
     return
@@ -77,6 +80,7 @@ export async function saveWorkspace(spaceId: string, workspace: Workspace, expec
 type WorkspaceUpdate = { spaceId: string; previous: Workspace; workspace: Workspace }
 
 export async function saveWorkspacePair(updates: [WorkspaceUpdate, WorkspaceUpdate]) {
+  if (web.hosted) throw new Error(translate('请在桌面端管理项目空间'))
   if (isNative) {
     await invoke('save_workspace_pair', { updates: updates.map(({ spaceId, previous, workspace }) => ({
       spaceId, previous: JSON.stringify(previous), contents: JSON.stringify(workspace, null, 2),
@@ -119,6 +123,7 @@ function parseSpaces(saved: unknown): SpaceCatalog {
 }
 
 export async function loadSpaces(): Promise<SpaceCatalog> {
+  if (web.hosted) return parseSpaces(await web.catalog())
   const saved = isNative ? await invoke<string | null>('load_spaces') : await (await browserDatabase()).get('state', 'spaces')
   const catalog = parseSpaces(saved)
   if (catalog.spaces.some(space => space.id === defaultSpaceId && !space.syncId)) {
@@ -131,6 +136,7 @@ export async function loadSpaces(): Promise<SpaceCatalog> {
 }
 
 async function updateSpaces(change: (catalog: SpaceCatalog) => SpaceCatalog): Promise<SpaceCatalog> {
+  if (web.hosted) throw new Error(translate('请在桌面端管理项目空间'))
   if (isNative) {
     for (let attempt = 0; attempt < 4; attempt++) {
       const previous = await invoke<string | null>('load_spaces')
@@ -148,6 +154,10 @@ async function updateSpaces(change: (catalog: SpaceCatalog) => SpaceCatalog): Pr
 }
 
 export function selectProjectSpace(activeId: string, newSpace?: ProjectSpace) {
+  if (web.hosted && !newSpace) {
+    sessionStorage.setItem('motion-web-space', activeId)
+    return loadSpaces()
+  }
   return updateSpaces(catalog => ({
     ...catalog,
     activeId,
@@ -156,6 +166,7 @@ export function selectProjectSpace(activeId: string, newSpace?: ProjectSpace) {
 }
 
 export async function deleteProjectSpace(spaceId: string, expected: Workspace, expectedName: string, deletion?: SpaceDeletion): Promise<SpaceCatalog> {
+  if (web.hosted) throw new Error(translate('请在桌面端管理项目空间'))
   if (spaceId === defaultSpaceId) throw new Error('默认空间无法删除')
   function remove(catalog: SpaceCatalog, saved: unknown): SpaceCatalog {
     const space = catalog.spaces.find(item => item.id === spaceId)
@@ -226,7 +237,9 @@ export function saveSyncedSpace(space: ProjectSpace, expected?: ProjectSpace) {
 
 export async function writeAsset(id: string, bytes: Uint8Array) {
   if (!safeAssetId(id)) throw new Error('附件 ID 无效')
-  if (isNative) {
+  if (web.hosted) {
+    await web.request('put/' + id, blobBuffer(bytes))
+  } else if (isNative) {
     await invokeBinary('write_asset', bytes, { 'x-motion-asset': id })
   } else {
     await (await browserDatabase()).put('assets', bytes, id)
@@ -235,6 +248,7 @@ export async function writeAsset(id: string, bytes: Uint8Array) {
 
 export async function readAsset(id: string): Promise<Uint8Array> {
   if (!safeAssetId(id)) throw new Error('附件 ID 无效')
+  if (web.hosted) return new Uint8Array(await (await web.request('get/' + id)).arrayBuffer())
   if (isNative) {
     const data = await invoke<ArrayBuffer | number[]>('read_asset', { id })
     return data instanceof ArrayBuffer ? new Uint8Array(data) : Uint8Array.from(data)

@@ -1,3 +1,4 @@
+import { hosted } from '../../../platform/web/client'
 import { useTranslation } from '../../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronsUpDown, Pencil, Plus, Trash2 } from 'lucide-react'
@@ -61,15 +62,15 @@ export function SpaceSwitcher({ catalog, busy, select, create, edit, remove }: {
             closeMenu()
             if (space.id !== current.id) select(space.id)
           }}><SpaceIcon space={space} /><span>{nameOf(space)}</span>{space.id === current.id && <Check size={15} aria-hidden="true" />}</button>
-          <button type="button" className="space-switcher-edit" title={t('编辑项目空间')}
-            aria-label={t('编辑项目空间 {0}', space.name)} onClick={() => { closeMenu(); edit(space) }}><Pencil size={14} aria-hidden="true" /></button>
-          {space.id !== defaultSpaceId && <button type="button" className="space-switcher-remove" title={t('删除项目空间')}
+          {!hosted && <button type="button" className="space-switcher-edit" title={t('编辑项目空间')}
+            aria-label={t('编辑项目空间 {0}', space.name)} onClick={() => { closeMenu(); edit(space) }}><Pencil size={14} aria-hidden="true" /></button>}
+          {!hosted && space.id !== defaultSpaceId && <button type="button" className="space-switcher-remove" title={t('删除项目空间')}
             aria-label={t('删除项目空间 {0}', space.name)} onClick={() => { closeMenu(); remove(space) }}><Trash2 size={15} aria-hidden="true" /></button>}
         </div>)}
       </div>
-      <div className="space-switcher-actions">
+      {!hosted && <div className="space-switcher-actions">
         <button type="button" onClick={() => { closeMenu(); create() }}><Plus size={16} />{t('新建项目空间')}</button>
-      </div>
+      </div>}
     </div>}
   </div>
 }

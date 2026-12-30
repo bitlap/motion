@@ -24,6 +24,11 @@ fn print_document(window: tauri::WebviewWindow) -> Result<(), String> {
 
 pub(crate) fn run() {
     let builder = tauri::Builder::default();
+    #[cfg(all(
+        any(target_os = "macos", target_os = "windows"),
+        not(feature = "macos-app-store")
+    ))]
+    let builder = builder.manage(crate::platform::desktop::web::Service::default());
     #[cfg(target_os = "macos")]
     let builder = builder
         .manage(macos::menu::WindowState::default())
@@ -64,6 +69,16 @@ pub(crate) fn run() {
             app_update::install_motion_update,
             #[cfg(all(desktop, feature = "desktop-updater", not(feature = "macos-app-store")))]
             app_update::open_motion_releases,
+            #[cfg(all(
+                any(target_os = "macos", target_os = "windows"),
+                not(feature = "macos-app-store")
+            ))]
+            crate::platform::desktop::web::web_service,
+            #[cfg(all(
+                any(target_os = "macos", target_os = "windows"),
+                not(feature = "macos-app-store")
+            ))]
+            crate::platform::desktop::web::web_reply,
             workspace::load_workspace,
             workspace::save_workspace,
             workspace::save_workspace_pair,

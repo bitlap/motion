@@ -30,13 +30,15 @@ if (isCalendar) {
   void import('./platform/desktop/CalendarWindow').then(({ CalendarWindow }) => root.render(<CalendarWindow />))
 } else if (isClipboard) {
   void import('./platform/desktop/ClipboardWindow').then(({ ClipboardCards }) => root.render(<ClipboardCards />))
+} else if (!isNative && document.querySelector('meta[name="motion-hosted"]')) {
+  void import('./platform/web/WebGate').then(({ WebGate }) => root.render(<WebGate />))
 } else {
   void import('./windows').then(({ App, About }) => root.render(
     windowLabel === 'motion-about' ? <About /> : <App />,
   ))
 }
 
-if (import.meta.env.PROD && !isNative && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !isNative && !document.querySelector('meta[name="motion-hosted"]') && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register(new URL('sw.js', document.baseURI)).catch(error => {
     console.warn('Motion offline cache could not start', error)
   })

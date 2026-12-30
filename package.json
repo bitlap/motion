@@ -21,7 +21,7 @@
     "dev:android": "vite --config frontend/vite.config.ts --mode android --port 1420 --strictPort",
     "build:android": "tsc --project frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts --mode android",
     "test:mobile": "node --test scripts/mobile-platform.test.mjs scripts/macos-store-config.test.mjs",
-    "test:spaces": "node --test scripts/project-space.test.mjs scripts/deletion-snapshot.test.mjs scripts/sync-documents.test.mjs scripts/extension-sync.test.mjs scripts/restore-pages.test.mjs scripts/space-files.test.mjs",
+    "test:spaces": "node --test scripts/web-access.test.mjs scripts/project-space.test.mjs scripts/deletion-snapshot.test.mjs scripts/sync-documents.test.mjs scripts/extension-sync.test.mjs scripts/restore-pages.test.mjs scripts/space-files.test.mjs",
     "test:editor": "node --test --test-concurrency=2 scripts/tasks.test.mjs scripts/notion-repair.test.mjs scripts/clipboard-rich-text.test.mjs scripts/document-range.test.mjs scripts/document-section.test.mjs",
     "test:layout": "node --test scripts/modal-layout.test.mjs",
     "test:tables": "node --test scripts/sheet-csv.test.mjs scripts/sheet-formatting.test.mjs scripts/table-range.test.mjs",

@@ -409,10 +409,12 @@ fn asset_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub fn read_asset(app: AppHandle, id: String) -> Result<Response, String> {
+    asset_bytes(&app, &id).map(Response::new)
+}
+
+pub(crate) fn asset_bytes(app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
     let _guard = SAVE_LOCK.lock().map_err(error)?;
-    fs::read(asset_path(&app, &id)?)
-        .map(Response::new)
-        .map_err(error)
+    fs::read(asset_path(app, id)?).map_err(error)
 }
 
 #[tauri::command]
@@ -423,8 +425,12 @@ pub fn write_asset(app: AppHandle, request: Request<'_>) -> Result<(), String> {
         .and_then(|value| value.to_str().ok())
         .ok_or("附件 ID 无效")?;
     let bytes = crate::shared::binary_body(request.body())?;
+    store_asset(&app, id, &bytes)
+}
+
+pub(crate) fn store_asset(app: &AppHandle, id: &str, bytes: &[u8]) -> Result<(), String> {
     let _guard = SAVE_LOCK.lock().map_err(error)?;
-    save_file(asset_path(&app, id)?, &bytes)
+    save_file(asset_path(app, id)?, bytes)
 }
 
 #[cfg(all(desktop, not(feature = "macos-app-store")))]
