@@ -148,6 +148,8 @@
   "清空": "Clear",
   "移除": "Remove",
   "直接粘贴": "Paste directly",
+  "当前仅复制。请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Motion。": "Copy only. Allow Motion in System Settings → Privacy & Security → Accessibility.",
+  "已获辅助功能权限。回车粘贴，⌘C 仅复制。": "Accessibility granted. Return pastes, ⌘C copies only.",
   "需要辅助功能权限。未授权时仅复制。": "Requires Accessibility access. Copies only when access is unavailable.",
   "空格": "Space",
   "在本机识别历史和新增图片": "Recognize existing and new images on this Mac",

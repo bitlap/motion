@@ -32,6 +32,26 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
       change({ favorite: index === 1, query: '', group: '', source:'', kind: '', since: undefined, until: undefined })
     },
   )
+  const [authorized, setAuthorized] = useState<boolean>()
+  useEffect(() => {
+    if (tab !== 2 || !enabled || !config.direct || isMacAppStore) return
+    // 系统设置返回时重新查询，只有主动打开开关才请求授权。
+    let revision = 0
+    const check = () => {
+      const current = ++revision
+      void invoke<boolean>('clipboard_access', { request: false }).then(
+        value => { if (current === revision) setAuthorized(value) },
+        () => { if (current === revision) setAuthorized(undefined) },
+      )
+    }
+    check()
+    window.addEventListener('focus', check)
+    return () => {
+      revision++
+      window.removeEventListener('focus', check)
+      setAuthorized(undefined)
+    }
+  }, [tab, enabled, config.direct])
   const [hidden, fold] = useState<string[]>([])
   const [popup, setPopup] = useState<'preview' | 'new' | 'boards'>()
   const [confirm, ask] = useState<Confirm>()
@@ -132,12 +152,16 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     <div {...pane(2)} className="clip-settings">
       <div><span>{t('底部卡片快捷键')}<small>{t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut} save={shortcut => update({ shortcut })}/></div>
       <div><span>{t('粘贴下一条快捷键')}</span><Shortcut shortcut={config.nextShortcut??''} save={nextShortcut=>update({nextShortcut})}/></div>
-      {!isMacAppStore && <label className="extension-option"><span>{t('直接粘贴')}<small>{t('需要辅助功能权限。未授权时仅复制。')}</small></span>
-        <input type="checkbox" checked={!!config.direct} onChange={e=>{
-          const direct=e.target.checked
-          if(direct) void invoke('clipboard_access',{request:true}).catch(()=>report(t('操作失败，请重试')))
-          update({direct})
-        }}/></label>}
+      {!isMacAppStore && <label className="extension-option">
+        <span>{t('直接粘贴')}<small role="status">{authorized === false
+          ? t('当前仅复制。请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Motion。')
+          : authorized ? t('已获辅助功能权限。回车粘贴，⌘C 仅复制。') : t('需要辅助功能权限。未授权时仅复制。')}</small></span>
+        <input type="checkbox" aria-label={t('直接粘贴')} checked={!!config.direct} onChange={e => {
+          const direct = e.target.checked
+          if (direct) void invoke('clipboard_access', { request: true }).catch(() => report(t('操作失败，请重试')))
+          update({ direct })
+        }}/>
+      </label>}
       <label className="extension-option"><span>{t('搜索图片中的文字')}<small>{t('在本机识别历史和新增图片')}</small></span><input type="checkbox" checked={!!config.ocr} onChange={e=>update({ocr:e.target.checked})}/></label>
       <label><span>{t('保留历史记录')}</span><select value={config.days} onChange={e => update({ days: Number(e.target.value) })}>
         {durations.map(days => <option key={days} value={days}>{days === 365 ? t('1 年') : days ? t('{0} 天', days) : t('永久保留')}</option>)}</select></label>

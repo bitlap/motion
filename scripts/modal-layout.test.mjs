@@ -1276,3 +1276,35 @@ test('剪贴板十万条虚拟滚动、跨页选择、右键菜单和粘贴顺�
   `, {waitForResult:true})
   assert.deepEqual(result,{order:[49,48,47],merged:', ',reversed:[47,48,49],menu:true,deleted:[49,47],undo:123,limited:true,plain:true,id:74501})
 })
+
+test('直接粘贴区分设置意愿和辅助功能授权，返回时静默刷新', {skip: !chrome}, async () => {
+  const result = await runEditorFixture(`
+    let allowed = false
+    const prompts = []
+    window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label:'main'}},transformCallback:()=>1,
+      invoke:async (cmd, args)=>{
+        if(cmd==='clipboard_access'){prompts.push(args.request);return allowed}
+        if(cmd==='clipboard_history')return {items:[],total:0,matched:0}
+        return 1
+      }}
+    const {createRoot}=require('react-dom/client')
+    const {flushSync}=require('react-dom')
+    const {createElement:h}=require('react')
+    require('./frontend/src/shared/i18n/locale').setLocale('zh-CN')
+    const {ClipboardManager}=require('./frontend/src/shared/extensions/clipboard/Manager')
+    const {readClipboardConfig}=require('./frontend/src/shared/extensions/clipboard/history')
+    const root=createRoot(document.body.appendChild(document.createElement('div')))
+    flushSync(()=>root.render(h(ClipboardManager,{enabled:true,config:readClipboardConfig({direct:true}),save:async()=>{}})))
+    flushSync(()=>document.querySelectorAll('[role=tab]')[2].click())
+    const status=()=>document.querySelector('.clip-settings [role=status]').textContent
+    const wait=async word=>{for(let i=0;i<50&&!status().includes(word);i++)await new Promise(r=>setTimeout(r,10));return status().includes(word)}
+    ;(async()=>{
+      const copy=await wait('当前仅复制')
+      allowed=true
+      window.dispatchEvent(new Event('focus'))
+      const paste=await wait('已获辅助功能权限')
+      finishFixture({copy,paste,prompts})
+    })().catch(e=>finishFixture({error:e.message}))
+  `,{nativePlatform:'macos',waitForResult:true})
+  assert.deepEqual(result,{copy:true,paste:true,prompts:[false,false]})
+})
