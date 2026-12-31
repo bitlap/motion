@@ -983,7 +983,8 @@ test('存储和备份在通用下方独立展示，打开时才统计目录，�
     document.head.appendChild(document.createElement('style')).textContent = ${JSON.stringify(css)}
     import React from 'react'
     import { createRoot } from 'react-dom/client'
-    import { SettingsPanel } from './frontend/src/shared/workspace/tools/Settings'
+    Object.defineProperty(navigator, 'platform', {value:'MacIntel'})
+    const { SettingsPanel } = require('./frontend/src/shared/workspace/tools/Settings')
     import { setLocale } from './frontend/src/shared/i18n/locale'
     setLocale('zh-CN')
     let scans = 0, backups = 0, launch = true
@@ -1046,7 +1047,7 @@ test('存储和备份在通用下方独立展示，打开时才统计目录，�
     })().catch(error => window.finishFixture({error:String(error)}))
   `, { nativePlatform:'macos', waitForResult:true })
   assert.deepEqual(result, {
-    nav:['通用','存储和备份','云同步','帮助','关于 Motion'], order:['开机自动启动','主题'], before:[0,false,false], scans:1, backups:1, hints:[true,true,true], title:'Storage & backups',
+    nav:['通用','存储和备份','云同步','通知','帮助','关于 Motion'], order:['开机自动启动','主题'], before:[0,false,false], scans:1, backups:1, hints:[true,true,true], title:'Storage & backups',
     rows:['存储空间','数据目录','扩展数据目录','可清理缓存','本地备份'],
   })
 })

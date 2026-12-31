@@ -66,6 +66,7 @@ import { useSoftwareUpdate } from '../../platform/desktop/SoftwareUpdate'
 import { WorkspaceSearch, type SearchJump, type SearchScope } from './tools/WorkspaceSearch'
 import { PageHistory } from './pages/PageHistory'
 import { PagePrint, type DocumentPrint } from './pages/PagePrint'
+import { useTaskReminders } from '../tasks/useTaskReminders'
 import { useCalendarWorkspace } from '../extensions/calendar-workspace'
 import { useHolidayNotifications } from '../extensions/calendar-reminders'
 import { lunarDate } from '../extensions/calendar-labels'
@@ -191,8 +192,8 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const locale = useLocale()
   const calendar = isMacDesktop && !extensions?.errors.calendar ? extensions?.calendar : undefined
   const calendarEnabled = !!calendar && !!extensions?.enabled.calendar
-  const calendarError = useCallback((message:string) => setNotice({id:key(),message,error:true}),[])
-  useHolidayNotifications(calendar, calendarEnabled, locale, today, calendarError)
+  const reportDesktopError = useCallback((message:string) => setNotice({id:key(),message,error:true}),[])
+  useHolidayNotifications(calendar, calendarEnabled, locale, today, reportDesktopError)
   useEffect(() => {
     if (!isMacDesktop || !extensions || extensions.errors.calendar) return
     let active = true
@@ -203,12 +204,12 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     void invoke('set_macos_calendar', {config}).catch(async reason => {
       if (!active) return
       if (reason === 'shortcut') {
-        calendarError('快捷键不可用，请换一个组合')
-        await invoke('set_macos_calendar',{config:{...config,settings:{...config.settings,shortcut:''}}}).catch(()=>calendarError('无法更新菜单栏日历，请重试'))
-      } else calendarError('无法更新菜单栏日历，请重试')
+        reportDesktopError('快捷键不可用，请换一个组合')
+        await invoke('set_macos_calendar',{config:{...config,settings:{...config.settings,shortcut:''}}}).catch(()=>reportDesktopError('无法更新菜单栏日历，请重试'))
+      } else reportDesktopError('无法更新菜单栏日历，请重试')
     })
     return () => { active = false }
-  }, [extensions, locale, display.theme, today, spaceId, calendarEnabled, calendarError])
+  }, [extensions, locale, display.theme, today, spaceId, calendarEnabled, reportDesktopError])
   useEffect(() => {
     if (!isMacDesktop) return
     let active = true
@@ -595,6 +596,17 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     close()
     navigate(next.id)
   }
+
+  useTaskReminders(catalog.spaces, getSession, locale, today, reportDesktopError, async (target, id) => {
+    const jump = { pageId: TASKS_ID, taskId: id }
+    if (target === spaceId) {
+      if (!visible.some(p => pageTasks(p).some(task => task.id === id))) return reportDesktopError('待办不存在或已删除')
+      close()
+      navigate(TASKS_ID, undefined, jump)
+    } else if (!await followPage(TASKS_ID, false, true, target, jump)) {
+      reportDesktopError('待办不存在或已删除')
+    }
+  })
 
   useCalendarWorkspace(calendarEnabled,session,task=>{
     close()

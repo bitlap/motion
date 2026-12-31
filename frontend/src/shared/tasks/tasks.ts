@@ -159,6 +159,7 @@ export function editTask(w: Workspace, target: Task, patch: TaskChange | 'remove
     if (task.repeat && !task.due && data.repeat) task.due = today ?? dateKey(new Date())
     if (!task.due) {
       task.time = undefined
+      task.reminderMinutes = undefined
       task.repeat = undefined
     } else if (task.repeat && !data.repeat && task.due !== item.task.due) {
       task.repeat = { ...task.repeat, anchorDay: undefined }

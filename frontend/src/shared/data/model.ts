@@ -50,6 +50,7 @@ export type TaskRepeat = {
 }
 export type TaskData = {
   repeat?: TaskRepeat
+  reminderMinutes?: number // 未设置时跟随设备默认值，-1 表示不提醒
   listId?: string; rank?: number; due?: string; time?: string; completedAt?: string
   priority?: 'high' | 'medium' | 'low'; notes?: string; tags?: string[]
   steps?: { id: string; text: string; done: boolean }[]

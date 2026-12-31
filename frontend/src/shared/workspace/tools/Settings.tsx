@@ -1,3 +1,4 @@
+import { TaskNotificationSettings } from '../../tasks/ReminderSettings'
 import { LoginItem } from '../../../platform/desktop/LoginItem'
 import { WebAccess } from '../../../platform/desktop/WebAccess'
 import { supportsWebHost } from '../../../platform/desktop/webHost'
@@ -7,7 +8,7 @@ import { HelpGuide } from '../../ui/HelpGuide'
 import { AppInformation } from '../../ui/AppInformation'
 import { languages, setLocale, useLanguagePreference, useTranslation, type LanguagePreference } from '../../i18n'
 import { useRef, useState } from 'react'
-import { ChevronDown, Cloud, HardDrive, Settings2, Info, CircleHelp } from 'lucide-react'
+import { Bell, ChevronDown, Cloud, HardDrive, Settings2, Info, CircleHelp } from 'lucide-react'
 import { CloudSyncSettings } from '../../sync/CloudSyncPanels'
 import type { CloudSync } from '../../sync/useCloudSync'
 import type { Preferences, Theme } from '../../ui/preferences'
@@ -24,6 +25,7 @@ const settingsSections = [
   { id: 'general', label: '通用', icon: Settings2 },
   { id: 'storage', label: '存储和备份', icon: HardDrive },
   { id: 'sync', label: '云同步', icon: Cloud },
+  { id: 'notifications', label: '通知', icon: Bell },
   { id: 'help', label: '帮助', icon: CircleHelp },
   { id: 'about', label: '关于 Motion', icon: Info },
 ] as const
@@ -42,7 +44,7 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
   const t = useTranslation()
   const language = useLanguagePreference()
   const selectedItem = useRef<HTMLButtonElement>(null)
-  const sections = settingsSections.filter(({ id }) => (id !== 'storage' || storage) && (id !== 'sync' || isNative))
+  const sections = settingsSections.filter(({ id }) => (id !== 'notifications' || isMacDesktop) && (id !== 'storage' || storage) && (id !== 'sync' || isNative))
   const title = section === 'help' ? t('使用帮助') : t(settingsSections.find(item => item.id === section)!.label)
   const [moving, setMoving] = useState(false)
   const [managing, setManaging] = useState(false)
@@ -128,7 +130,8 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
         {supportsUpdater && <SettingRow label={t('软件更新')}>
           <button type="button" className="soft-button" disabled={blocked} onClick={checkForUpdates}>{t('检查更新…')}</button>
         </SettingRow>}
-      </> : section === 'storage' && storage ? <>
+      </> : section === 'notifications' && isMacDesktop ? <TaskNotificationSettings blocked={blocked} />
+        : section === 'storage' && storage ? <>
         <StorageUsage key={storage.dataDirectory} blocked={blocked} busy={setManaging}>
           {isMobile ? (
             <SettingRow label={t('应用数据')} hint={t('资料保存在应用沙盒中，可通过备份导出和迁移。')}>

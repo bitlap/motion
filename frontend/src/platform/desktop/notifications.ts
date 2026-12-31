@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 export type NoticeSource = 'calendar' | 'tasks' | 'preview'
 export type LocalNotice = {
@@ -34,3 +35,23 @@ export const notificationError = (reason: unknown) =>
     : reason === 'bundle'
       ? '请在打包的 Motion 应用中使用系统通知'
       : '无法设置系统通知，请重试'
+
+// 先监听再领取，可覆盖应用被通知唤醒、主窗口尚未完成初始化的情况。
+export function listenForTaskNotification(open: (target: string) => Promise<void>, failed: () => void) {
+  let live = true
+  const read = async () => {
+    if (!live) return
+    try {
+      const target = await invoke<string | null>('take_task_notification')
+      if (target) await open(target)
+    } catch {
+      if (live) failed()
+    }
+  }
+  const stop = getCurrentWindow().listen('motion-task-notification', read)
+  void stop.then(read, failed)
+  return () => {
+    live = false
+    void stop.then(unlisten => unlisten()).catch(() => {})
+  }
+}

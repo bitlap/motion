@@ -11,6 +11,28 @@ type OpenHandler = Box<dyn Fn(&str, String) + Send + Sync>;
 static ON_OPEN: OnceLock<OpenHandler> = OnceLock::new();
 static QUEUE: Mutex<()> = Mutex::const_new(());
 
+// 冷启动时主窗口可能尚未注册监听器。事件只负责唤醒，主窗口就绪后再取走最后一次点击。
+static PENDING_TASK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub(crate) fn open_task(app: &tauri::AppHandle, target: String) {
+    if target.is_empty() || target.len() > 512 {
+        return;
+    }
+    if let Ok(mut pending) = PENDING_TASK.lock() {
+        *pending = Some(target);
+    }
+    let _ = super::menu::reveal_window(app);
+    let _ = tauri::Emitter::emit_to(app, "main", "motion-task-notification", ());
+}
+
+#[tauri::command]
+pub(crate) fn take_task_notification(window: WebviewWindow) -> Option<String> {
+    if window.label() != "main" {
+        return None;
+    }
+    PENDING_TASK.lock().ok()?.take()
+}
+
 extern "C" {
     fn motion_install_notifications(open: extern "C" fn(*const c_char, *const c_char));
     fn motion_schedule_notifications(

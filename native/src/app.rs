@@ -42,6 +42,8 @@ pub(crate) fn run() {
             macos::notifications::install(move |source, target| {
                 if matches!(source, "calendar" | "preview") {
                     macos::calendar::open_date(&handle, target);
+                } else if source == "tasks" {
+                    macos::notifications::open_task(&handle, target);
                 }
             });
             macos::calendar::start_clock(app.handle().clone());
@@ -103,6 +105,8 @@ pub(crate) fn run() {
             macos::calendar::set_macos_calendar,
             #[cfg(target_os = "macos")]
             macos::notifications::local_notifications,
+            #[cfg(target_os = "macos")]
+            macos::notifications::take_task_notification,
             #[cfg(target_os = "macos")]
             macos::calendar::calendar_action,
             #[cfg(target_os = "macos")]

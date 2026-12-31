@@ -6,6 +6,8 @@ function valid(data: TaskData) {
     !!data &&
     typeof data === 'object' &&
     !Array.isArray(data) &&
+    (data.reminderMinutes === undefined || (Number.isInteger(data.reminderMinutes) &&
+      data.reminderMinutes >= -1 && data.reminderMinutes <= 1440)) &&
     (data.repeat === undefined || validRepeat(data.repeat, data.due)) &&
     (data.listId === undefined || typeof data.listId === 'string') &&
     (data.rank === undefined || Number.isFinite(data.rank)) &&

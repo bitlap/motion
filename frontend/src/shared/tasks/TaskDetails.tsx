@@ -4,6 +4,8 @@ import { key, titleOf, type Page, type TaskData } from '../data/model'
 import { textColors } from '../editor/text/text-colors'
 import { useTranslation } from '../i18n'
 import { Modal, PageGlyph } from '../ui/primitives'
+import { AdvanceOptions } from './ReminderSettings'
+import { useReminderSettings } from './useTaskReminders'
 import { RepeatField } from './RepeatField'
 import type { Task, TaskChange, taskIndex } from './tasks'
 
@@ -169,6 +171,7 @@ export function TaskDetails({
   remove: (detach: boolean) => void
 }) {
   const t = useTranslation()
+  const reminders = useReminderSettings()
   const { item, page, data } = task
   const [confirm, ask] = useState(false)
   const [step, setStep] = useState('')
@@ -234,6 +237,19 @@ export function TaskDetails({
         <label>
           {t('截止时间')}
           <input type="time" value={data.time ?? ''} onChange={(e) => update({ time: e.target.value || undefined })} />
+        </label>
+      )}
+      {reminders.enabled && data.due && !item.checked && (
+        <label>
+          {t('待办提醒')}
+          <select value={data.reminderMinutes ?? ''} onChange={event => {
+            const value = event.currentTarget.value
+            update({ reminderMinutes: value === '' ? undefined : Number(value) })
+          }}>
+            <option value="">{data.time ? t('跟随默认设置') : t('默认（{0}）', reminders.time)}</option>
+            <option value="-1">{t('不提醒')}</option>
+            <AdvanceOptions time={data.time ? undefined : reminders.time} />
+          </select>
         </label>
       )}
       {!item.checked && <RepeatField data={data} update={update} />}

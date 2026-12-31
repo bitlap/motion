@@ -6,7 +6,7 @@ import { chrome, runEditorFixture } from './editor-browser-fixture.mjs'
 
 const { outputFiles } = await build({
   stdin: {
-    contents: ['tasks/tasks', 'tasks/repeat', 'tasks/validate', 'data/model', 'data/page-links', 'sync/merge-documents']
+    contents: ['tasks/tasks', 'tasks/reminders', 'tasks/repeat', 'tasks/validate', 'data/model', 'data/page-links', 'sync/merge-documents']
       .map((path) => "export * from './frontend/src/shared/" + path + "'")
       .join('\n'),
     resolveDir: process.cwd(),
@@ -18,6 +18,8 @@ const { outputFiles } = await build({
 })
 const {
   createEmptyWorkspace,
+  reminderSettings,
+  taskNotices,
   block,
   newList,
   newListFolder,
@@ -456,4 +458,86 @@ test('资料库跨空间搜索任务，区分普通复选框并在已打开的�
     plain:[], linked:['文档发布'], docs:['发布计划'], filtered:['文档发布','独立待办','异地任务'].sort(),
     grouped:['文档发布'], done:['独立待办'], checked:true, peer:['异地任务'],
   })
+})
+
+test('待办提醒默认关闭，按当地时间排序，排除已完成、回收站、静音和过时的任务', () => {
+  const w = createEmptyWorkspace(), due = '2031-05-06'
+  w.pages[0].blocks = [block('todo','普通复选框'), { ...block('todo','文档任务'), task:{due} }]
+  const timed = independentTask('周报', {due,time:'00:05',repeat:{unit:'week',interval:1}})
+  w.pages.push(timed, independentTask('关闭',{due,reminderMinutes:-1}), independentTask('已完成',{due},true),
+    independentTask('过期',{due:'2031-05-04'}), {...independentTask('删除',{due}),deleted:true})
+  const now = new Date('2031-05-05T12:00')
+  const settings = reminderSettings({enabled:true, advance:15, sound:false})
+  const list = (pages, prefs=settings) => taskNotices([{id:'a',name:'空间',pages}],prefs,now,'zh-CN')
+  assert.deepEqual(list(w.pages,reminderSettings()),[])
+  const [first, second, ...others] = list(w.pages)
+  assert.equal(others.length,0)
+  assert.equal(+first.at,+new Date('2031-05-05T23:50'))
+  assert.equal(first.sound,false)
+  assert.equal(+second.at,+new Date('2031-05-06T09:00'))
+  const task = taskIndex(w.pages).tasks.find(task=>task.page.id===timed.id)
+  const next = editTask(w,task,{checked:true,reminderMinutes:5},due)
+  validateTasks(next)
+  assert.equal(+list(next.pages)[1].at,+new Date('2031-05-13T00:00'))
+  const many = Array.from({length:65},(_,i)=>({id:String(i),name:'空间',pages:[timed]}))
+  const cache = new Map()
+  const batch = taskNotices(many, settings, now, 'en', cache)
+  assert.deepEqual(taskNotices(many, settings, first.at, 'en', cache), [])
+  assert.equal(new Set(batch.map(item=>item.id)).size,60)
+  assert.equal(batch[0].title,'Task reminders')
+})
+
+test('授权失败保持关闭，开启后调度其他空间、点击定位、完成撤销和关闭只影响待办', {skip:!chrome}, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    Object.defineProperty(navigator,'platform',{value:'MacIntel'})
+    const {TaskNotificationSettings}=require('./frontend/src/shared/tasks/ReminderSettings')
+    const {useTaskReminders}=require('./frontend/src/shared/tasks/useTaskReminders')
+    const {independentTask,taskId}=require('./frontend/src/shared/tasks/tasks')
+    const task=independentTask('测试',{due:'2099-01-01'})
+    const spaces=[{id:'a',name:'甲'},{id:'b',name:'乙'}]
+    const calls=[],opened=[],errors=[]
+    let deny=true,notify,pending=JSON.stringify(['a','p','i']),listener,pages=[task],loads=0
+    const getSession=async spaceId=>{loads++;return {spaceId,snapshot:()=>({workspace:{pages:spaceId==='a'?[]:pages}}),
+      subscribe:fn=>{listener=fn;return ()=>{}}}}
+    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'}},transformCallback:fn=>{notify=fn;return 1},
+      async invoke(cmd,args){
+        if(cmd==='take_task_notification'){const value=pending;pending=null;return value}
+        if(cmd!=='local_notifications')return
+        calls.push(args)
+        if(args.request && deny)throw 'denied'
+      }}
+    const report=error=>errors.push(error)
+    function Test(){
+      useTaskReminders(spaces,getSession,'zh-CN','2031-01-01',report,(...ids)=>opened.push(ids))
+      return React.createElement(TaskNotificationSettings,{blocked:false})
+    }
+    const find=q=>document.querySelector(q), toggle=()=>find('[role=switch]')
+    const wait=async f=>{for(let i=0;i<150;i++){if(f())return;await new Promise(r=>setTimeout(r,15))}throw Error(String(f))}
+    createRoot(document.body.appendChild(document.createElement('main'))).render(React.createElement(Test))
+    ;(async()=>{
+      await wait(()=>toggle() && notify && opened.length===1)
+      const cold=opened.shift()[1]===taskId('p','i')
+      const off=!toggle().checked && !loads && calls.every(c=>!c.request && !c.items.length)
+      toggle().click()
+      await wait(()=>find('[role=alert]'))
+      const refused=!toggle().checked && !loads
+      deny=false
+      toggle().click()
+      await wait(()=>calls.at(-1)?.items.length)
+      pending=calls.at(-1).items[0].target
+      notify()
+      await wait(()=>opened.length)
+      pages=[]; listener()
+      await wait(()=>!calls.at(-1).items.length)
+      pages=[task]; listener()
+      await wait(()=>calls.at(-1).items.length)
+      toggle().click()
+      await wait(()=>!toggle().checked && !calls.at(-1).items.length)
+      finishFixture([cold,off,refused,opened[0][0],opened[0][1]===taskId(task.id,task.blocks[0].id),
+        calls.every(c=>c.request ? c.source==='preview' : c.source==='tasks'),errors])
+    })().catch(e=>finishFixture(String(e)))
+  `,{nativePlatform:'macos',waitForResult:true})
+  assert.deepEqual(result,[true,true,true,'b',true,true,[]])
 })

@@ -978,6 +978,7 @@ p.markdown-paragraph { white-space: pre-line; }
 .settings-row-description { margin-top: 3px; }
 .settings-feedback.form-error { color: var(--text-red); }
 .settings-value { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-content input[type=time] { min-width: 106px; min-height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; }
 .settings-select { position: relative; min-width: 106px; }
 .settings-select select { appearance: none; width: 100%; min-height: 32px; padding: 0 27px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; cursor: pointer; }
 .settings-select svg { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
