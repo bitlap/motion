@@ -122,7 +122,7 @@ pub(super) fn toggle(
     title: &str,
     frame_for: impl FnOnce(&NSScreen) -> NSRect,
 ) -> tauri::Result<()> {
-    display_panel(app, id, title, false, frame_for)
+    display_panel(app, id, title, false, false, frame_for)
 }
 
 pub(super) fn display_panel(
@@ -130,6 +130,7 @@ pub(super) fn display_panel(
     id: &'static str,
     title: &str,
     hover: bool,
+    pinned: bool,
     frame_for: impl FnOnce(&NSScreen) -> NSRect,
 ) -> tauri::Result<()> {
     if hover && ACTIVE.with_borrow(|item| item.is_some()) {
@@ -194,7 +195,8 @@ pub(super) fn display_panel(
                 ACTIVE.set(Some(Presentation {
                     window: window.clone(),
                     native_host,
-                    pinned: Cell::new(false),
+                    // 通知中心交还焦点时会短暂触发失焦。通知打开的月历从第一帧起固定。
+                    pinned: Cell::new(pinned),
                     hovering: Cell::new(hover),
                     host: owner,
                 }));

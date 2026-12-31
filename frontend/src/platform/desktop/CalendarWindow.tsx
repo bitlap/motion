@@ -9,7 +9,7 @@ import '../../shared/extensions/extensions.css'
 import '../../shared/ui/styles.css'
 import '../../shared/ui/theme.css'
 
-type CalendarView = { locale: Locale; theme: Theme; settings: CalendarSettings; space:string }
+type CalendarView = { enabled: boolean; locale: Locale; theme: Theme; settings: CalendarSettings; space: string }
 type Opening = [number, CalendarView, string | null, boolean]
 
 function close(openSettings = false) {
@@ -67,6 +67,11 @@ export function CalendarWindow() {
   if (!opening) return null
   const [number, view, date, hover] = opening
   return <div className="calendar-window-root" key={number}>
-    <CalendarMonth panel={{number,space:view.space,date:date??undefined,hover}} locale={view.locale} settings={view.settings} openSettings={() => close(true)} />
+    <CalendarMonth
+      panel={{ number, space: view.space, date: date ?? undefined, hover, readOnly: !view.enabled }}
+      locale={view.locale}
+      settings={view.enabled ? view.settings : { ...view.settings, showTasks: false }}
+      openSettings={() => close(true)}
+    />
   </div>
 }

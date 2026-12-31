@@ -105,6 +105,7 @@ test('月历浮窗展示当前空间待办，完成重复任务、输入新待�
     createRoot(host).render(React.createElement(App))
     ;(async()=>{
       await wait(()=>find('.agenda-list time'))
+      const pinned=find('.calendar-pin').getAttribute('aria-pressed')==='true'
       find('.agenda-list button+button').click()
       find('.agenda-list .icon-button').click()
       await wait(()=>!find('.calendar-agenda'))
@@ -124,12 +125,13 @@ test('月历浮窗展示当前空间待办，完成重复任务、输入新待�
       await wait(()=>find('.calendar-picker'))
       find('.calendar-picker > button:last-child').click()
       await wait(()=>find('.calendar-heading h2').textContent.includes('12月'))
-      finishFixture({next,note,opened:!!opened,expanded:Math.max(...layouts)>Math.min(...layouts),month:find('.calendar-heading h2').textContent})
+      finishFixture({pinned,next,note,opened:!!opened,expanded:Math.max(...layouts)>Math.min(...layouts),month:find('.calendar-heading h2').textContent})
     })().catch(e=>finishFixture({error:String(e)}))
   `,
     { waitForResult: true },
   )
   assert.deepEqual(result, {
+    pinned: true,
     next: '2090-05-14',
     note: '2090-05-13',
     opened: true,
@@ -145,11 +147,16 @@ test('日历提醒仅由用户授权，拒绝后保持关闭，测试通知不�
     import {createRoot} from 'react-dom/client'
     import {CalendarPreferences} from './frontend/src/shared/extensions/Calendar'
     const calls=[]
+    window.Date=class extends Date {
+      constructor(...args){ if(args.length)super(...args);else super(2026,11,31,12) }
+    }
+    let target
     let deny=true
     window.__TAURI_INTERNALS__={async invoke(cmd,args){
       if(cmd!=='local_notifications')return
       calls.push([args.source,args.request,args.items.length])
       if(deny) throw 'denied'
+      if(args.items.length)target=args.items[0].target
     }}
     function Preview(){
       const [settings,change]=useState({})
@@ -159,7 +166,18 @@ test('日历提醒仅由用户授权，拒绝后保持关闭，测试通知不�
     const find=q=>document.querySelector('.calendar-alerts '+q)
     const wait=async f=>{for(let n=0;n<100;n++){if(f())return;await new Promise(r=>setTimeout(r,15))}throw Error(String(f))}
     ;(async()=>{
-      await wait(()=>find('input'))
+      const tabs=()=>[...document.querySelectorAll('[role=tab]')]
+      const panel=()=>document.querySelector('[role=tabpanel]:not([hidden])')
+      await wait(()=>tabs().length===4)
+      const first=panel().id===tabs()[0].getAttribute('aria-controls') && !panel().contains(find('input'))
+      document.querySelector('.calendar-heading > button:nth-child(3)').click()
+      await wait(()=>document.querySelector('.calendar-title').textContent.includes('2027'))
+      const targetDay=[...document.querySelectorAll('.calendar-day:not([data-other-month])')].find(b=>b.firstChild.textContent==='15')
+      targetDay.click()
+      await wait(()=>targetDay.getAttribute('aria-pressed')==='true')
+      tabs()[0].dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))
+      await wait(()=>panel().contains(find('input')))
+      const last=document.activeElement===tabs()[3] && targetDay.getAttribute('aria-pressed')==='true'
       const initial=calls.length
       find('input').click()
       await wait(()=>find('[role=alert]'))
@@ -170,12 +188,15 @@ test('日历提醒仅由用户授权，拒绝后保持关闭，测试通知不�
       const time=find('[type=time]').value
       find('.soft-button').click()
       await wait(()=>find('[role=status]'))
-      finishFixture({initial,refused,time,calls})
+      finishFixture({initial,refused,time,calls,first,last,target})
     })().catch(error=>finishFixture({error:String(error)}))
   `,
     { waitForResult: true },
   )
   assert.deepEqual(result, {
+    first: true,
+    last: true,
+    target: '2027-01-15',
     initial: 0,
     refused: true,
     time: '20:00',

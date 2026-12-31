@@ -13,6 +13,8 @@ npm run desktop -- dev
 
 Web 预览使用 `npm run dev`，访问终端输出的本地地址（默认 `http://127.0.0.1:1420`）。开发预览的资料保存在当前浏览器。桌面内嵌服务复用打包的前端资源，通过入口标记接入桌面会话，详见 [Web 访问](usage.md#web-访问)。iOS 的模拟器与真机构建见 [iOS 指南](ios.md)。Android 真机调试与 APK 构建见 [Android 指南](android.md)。
 
+macOS 的系统通知需要使用应用包实测。若本机已安装正式版，建议用 `npm run desktop -- build --debug --bundles app --config '{"identifier":"org.bitlap.motion.preview"}'` 构建独立预览包，放在项目的 `native/target` 下运行。相同标识可能导致点击通知时唤起已安装的版本，系统临时目录中的应用也可能无法注册通知。测试时在「扩展 → 日历 → 提醒」选择非当天日期发送测试通知，再切回今天并点击系统横幅，核对浮窗选中的是通知日期且不会立即消失。
+
 ## 构建与检查
 
 ```sh

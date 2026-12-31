@@ -49,12 +49,14 @@ export function CalendarMonth({
   locale,
   settings,
   openSettings,
+  onDateChange,
   panel,
 }: {
   locale: Locale
   settings: CalendarSettings
   openSettings?: () => void
-  panel?: { number: number; space: string; date?: string; hover: boolean }
+  onDateChange?: (date: string) => void
+  panel?: { number: number; space: string; date?: string; hover: boolean; readOnly?: boolean }
 }) {
   const t = (source: string, ...values: (string | number)[]) => message(locale, source, values)
   const today = useClock(false)
@@ -125,11 +127,14 @@ export function CalendarMonth({
   const [menu, context] = useState<{ left: number; top: number }>()
   const [adding, setAdding] = useState(false)
   const [error, fail] = useState(false)
-  const [pinned, pin] = useState(false)
+  const [pinned, pin] = useState(!!panel?.date)
   const hovering = useRef(!!panel?.hover)
   const [tasks, receive] = useState<AgendaTask[]>([])
   const [copied, copy] = useState(false)
   const day = dateId(selected)
+  useEffect(() => {
+    onDateChange?.(day)
+  }, [day, onDateChange])
   const start = dateId(weeks[0][0]),
     end = dateId(weeks[5][6])
   const number = panel?.number,
@@ -436,6 +441,7 @@ export function CalendarMonth({
                           onContextMenu={(e) => {
                             if (!panel) return
                             e.preventDefault()
+                            if (panel.readOnly) return
                             choose(date)
                             const rect = root.current!.getBoundingClientRect()
                             context({

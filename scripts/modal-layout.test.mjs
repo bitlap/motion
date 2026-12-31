@@ -299,6 +299,7 @@ test('日历预览切换农历、月份和地区，保留焦点与本月字重',
     const toggle = name => [...document.querySelectorAll('[role=switch]')].find(el => el.labels[0].textContent === name)
     const count = selector => document.querySelectorAll(selector).length
     const marks = () => [count('[data-mark=off]'), count('[data-mark=work]'), count('[data-kind=solar]')]
+    flushSync(() => document.querySelectorAll('.calendar-tabs button')[1].click())
     const lunar = toggle('显示农历')
     lunar.focus()
     flushSync(() => lunar.click())

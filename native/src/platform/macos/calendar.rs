@@ -207,17 +207,17 @@ pub fn set_macos_calendar(window: WebviewWindow, config: Config) -> Result<(), S
                 {
                     eprintln!("Could not prepare calendar: {error}");
                 }
-                if handle
-                    .state::<CalendarState>()
-                    .pending
-                    .lock()
-                    .unwrap()
-                    .is_some()
-                {
-                    show_calendar(&handle);
-                }
-            } else {
-                super::panel::close(ID);
+            }
+            // 冷启动时通知可能早于主窗口配置。停用扩展也允许一次只读日期预览。
+            if handle
+                .state::<CalendarState>()
+                .pending
+                .lock()
+                .unwrap()
+                .is_some()
+            {
+                show_calendar(&handle);
+            } else if !config.enabled {
                 if let Some(host) = handle.get_webview_window(ID) {
                     let _ = host.destroy();
                 }
@@ -345,7 +345,13 @@ fn panel_frame(
 
 fn toggle_panel(app: &AppHandle, clock: Rect, hover: bool) -> tauri::Result<()> {
     let config = app.state::<CalendarState>().config.lock().unwrap().clone();
-    if !config.enabled {
+    let from_notification = app
+        .state::<CalendarState>()
+        .pending
+        .lock()
+        .unwrap()
+        .is_some();
+    if !config.enabled && !from_notification {
         return Ok(());
     }
     let options = &config.settings;
@@ -357,16 +363,23 @@ fn toggle_panel(app: &AppHandle, clock: Rect, hover: bool) -> tauri::Result<()> 
     } else {
         268.0
     };
-    panel::display_panel(app, ID, config.title(), hover, |screen| {
-        panel_frame(
-            screen.frame(),
-            screen.visibleFrame(),
-            clock,
-            screen.backingScaleFactor(),
-            height,
-            config.width(),
-        )
-    })
+    panel::display_panel(
+        app,
+        ID,
+        config.title(),
+        hover,
+        from_notification,
+        |screen| {
+            panel_frame(
+                screen.frame(),
+                screen.visibleFrame(),
+                clock,
+                screen.backingScaleFactor(),
+                height,
+                config.width(),
+            )
+        },
+    )
 }
 
 // 只允许拉取两个固定来源的公开年度数据。返回前限制大小，前端再校验日期和节名。
@@ -479,7 +492,7 @@ pub(crate) fn open_date(app: &AppHandle, target: String) {
     let _ = app.run_on_main_thread(move || {
         let state = handle.state::<CalendarState>();
         *state.pending.lock().unwrap() = Some(target);
-        if state.config.lock().unwrap().enabled {
+        if !state.config.lock().unwrap().locale.is_empty() {
             panel::close(ID);
             show_calendar(&handle);
         }

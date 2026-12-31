@@ -1,4 +1,4 @@
-import { useState, useRef, type CSSProperties } from 'react'
+import { useState, useId, useRef, type CSSProperties } from 'react'
 import { ChevronUp, ChevronDown, GripVertical, RotateCcw } from 'lucide-react'
 import { useLocale, useTranslation, type Locale } from '../i18n'
 import { notificationError, replaceNotifications, requestNotifications } from '../../platform/desktop/notifications'
@@ -16,6 +16,7 @@ import { lunarDate } from './calendar-labels'
 import { dateId, hasSchedule } from './holiday-schedules'
 import { CalendarMonth, useClock } from './Calendar'
 
+const tabs = ['时钟', '月历', '外观', '提醒通知'] as const
 const labels = { date: '显示日期', weekday: '显示星期', time: '显示时间', lunar: '菜单栏农历', text: '自定义文字' }
 const fields = {
   date: 'showDate',
@@ -68,6 +69,17 @@ export function CalendarPreferences({
 }) {
   const t = useTranslation(),
     locale = useLocale()
+  const id = useId()
+  const [tab, setTab] = useState(0)
+  const [previewDay, setPreviewDay] = useState(() => dateId(new Date()))
+  function pane(index: number) {
+    return {
+      id: id + '-panel-' + index,
+      role: 'tabpanel',
+      'aria-labelledby': id + '-tab-' + index,
+      hidden: index !== tab,
+    }
+  }
   const [error, report] = useState('')
   const [asking, setAsking] = useState(false)
   const [sent, setSent] = useState(false)
@@ -99,8 +111,8 @@ export function CalendarPreferences({
           {
             id: 'test',
             title: t('日历提醒'),
-            body: t('这是一条测试通知'),
-            target: dateId(now),
+            body: t('这是一条测试通知') + ' · ' + previewDay,
+            target: previewDay,
             at: now,
             sound: s.sound !== false,
             test: true,
@@ -150,9 +162,36 @@ export function CalendarPreferences({
   const reminder = !!(s.remindStart || s.remindEnd || s.remindWork)
   return (
     <div className="calendar-preferences">
-      <div>
-        <fieldset className="extension-options">
-          <legend>{t('菜单栏时钟')}</legend>
+      <div className="calendar-controls">
+        <div className="calendar-tabs" role="tablist" aria-label={t('日历设置')}>
+          {tabs.map((label, index) => (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              id={id + '-tab-' + index}
+              aria-selected={index === tab}
+              aria-controls={id + '-panel-' + index}
+              tabIndex={index === tab ? 0 : -1}
+              onClick={() => setTab(index)}
+              onKeyDown={(event) => {
+                const next = {
+                  ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                  ArrowRight: (index + 1) % tabs.length,
+                  Home: 0,
+                  End: tabs.length - 1,
+                }[event.key]
+                if (next === undefined) return
+                event.preventDefault()
+                setTab(next)
+                event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
+              }}
+            >
+              {label === '提醒通知' && locale === 'zh-CN' ? '提醒' : t(label)}
+            </button>
+          ))}
+        </div>
+        <div {...pane(0)} className="extension-options">
           {order.map((part, index) => (
             <div
               key={part}
@@ -238,9 +277,8 @@ export function CalendarPreferences({
             <span>{t('全局快捷键')}</span>
             <Shortcut shortcut={s.shortcut ?? ''} save={(shortcut) => patch({ shortcut })} />
           </div>
-        </fieldset>
-        <fieldset className="extension-options">
-          <legend>{t('月历')}</legend>
+        </div>
+        <div {...pane(1)} className="extension-options">
           {months.map((k) => toggle(calendarOptions[k], k, k === 'showHolidays' || k === 'showSolarTerms'))}
           <label className="extension-option calendar-region holiday-region">
             <span>{t('假期地区')}</span>
@@ -257,9 +295,8 @@ export function CalendarPreferences({
             </select>
           </label>
           {toggle('显示当前空间待办', 'showTasks', true)}
-        </fieldset>
-        <fieldset className="extension-options">
-          <legend>{t('外观')}</legend>
+        </div>
+        <div {...pane(2)} className="extension-options">
           {select('size', '面板大小', { compact: '紧凑', standard: '标准', large: '宽松' }, 'standard')}
           {select('appearance', '主题', { app: '跟随 Motion', system: '跟随系统', light: '浅色', dark: '深色' }, 'app')}
           {select('font', '字号', { '-1': '小', '0': '标准', '1': '大' }, '0')}
@@ -281,51 +318,52 @@ export function CalendarPreferences({
           </div>
           {toggle('隐藏底栏', 'hideFooter')}
           {toggle('面板动画', 'animate', true)}
-        </fieldset>
-        <fieldset className="extension-options calendar-alerts" disabled={asking}>
-          <legend>{t('提醒通知')}</legend>
-          {(Object.keys(alerts) as (keyof typeof alerts)[]).map((key) => (
-            <label className="extension-option" key={key}>
-              <span>{t(alerts[key])}</span>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={!!s[key]}
-                onChange={(e) => (e.target.checked ? void authorize(key) : patch({ [key]: false }))}
-              />
-            </label>
-          ))}
-          {reminder && (
-            <>
-              {select('advance', '提前提醒', { '1': '前一天', '2': '提前两天', '3': '提前三天' }, '1')}
-              <label className="extension-option">
-                {t('提醒时间')}
+        </div>
+        <div {...pane(3)} className="extension-options calendar-alerts">
+          <fieldset disabled={asking} className="extension-options">
+            {(Object.keys(alerts) as (keyof typeof alerts)[]).map((key) => (
+              <label className="extension-option" key={key}>
+                <span>{t(alerts[key])}</span>
                 <input
-                  type="time"
-                  value={s.reminderTime ?? '20:00'}
-                  onChange={(e) => {
-                    if (e.target.value) patch({ reminderTime: e.target.value })
-                  }}
+                  type="checkbox"
+                  role="switch"
+                  checked={!!s[key]}
+                  onChange={(e) => (e.target.checked ? void authorize(key) : patch({ [key]: false }))}
                 />
               </label>
-              {toggle('通知声音', 'sound', true)}
-              {!enabled && <p>{t('启用日历后开始提醒')}</p>}
-              {enabled && !hasSchedule(s.holidayRegion ?? 'CN', new Date().getFullYear()) && (
-                <p>{t('提醒将在假期公告更新后安排')}</p>
-              )}
-            </>
-          )}
-          <button className="soft-button" onClick={() => void authorize()}>
-            {t('发送测试通知')}
-          </button>
-          {error ? (
-            <p className="form-error" role="alert">
-              {t(error)}
-            </p>
-          ) : (
-            sent && <p role="status">{t('已安排测试通知')}</p>
-          )}
-        </fieldset>
+            ))}
+            {reminder && (
+              <>
+                {select('advance', '提前提醒', { '1': '前一天', '2': '提前两天', '3': '提前三天' }, '1')}
+                <label className="extension-option">
+                  {t('提醒时间')}
+                  <input
+                    type="time"
+                    value={s.reminderTime ?? '20:00'}
+                    onChange={(e) => {
+                      if (e.target.value) patch({ reminderTime: e.target.value })
+                    }}
+                  />
+                </label>
+                {toggle('通知声音', 'sound', true)}
+                {!enabled && <p>{t('启用日历后开始提醒')}</p>}
+                {enabled && !hasSchedule(s.holidayRegion ?? 'CN', new Date().getFullYear()) && (
+                  <p>{t('提醒将在假期公告更新后安排')}</p>
+                )}
+              </>
+            )}
+            <button className="soft-button" onClick={() => void authorize()}>
+              {t('发送测试通知')}
+            </button>
+            {error ? (
+              <p className="form-error" role="alert">
+                {t(error)}
+              </p>
+            ) : (
+              sent && <p role="status">{t('已安排测试通知')}</p>
+            )}
+          </fieldset>
+        </div>
       </div>
       <section
         className="calendar-preview"
@@ -344,7 +382,7 @@ export function CalendarPreferences({
         }
       >
         <ClockPreview settings={preview} locale={locale} />
-        <CalendarMonth locale={locale} settings={s} />
+        <CalendarMonth locale={locale} settings={s} onDateChange={setPreviewDay} />
       </section>
     </div>
   )

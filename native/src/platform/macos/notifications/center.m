@@ -5,6 +5,7 @@
 typedef void (*Completion)(void *, int);
 typedef void (*OpenNotification)(const char *, const char *);
 
+API_AVAILABLE(macos(10.14))
 @interface MotionNotificationDelegate : NSObject <UNUserNotificationCenterDelegate>
 @property(nonatomic) OpenNotification open;
 @end
@@ -35,15 +36,17 @@ typedef void (*OpenNotification)(const char *, const char *);
 @end
 
 // 命令行开发进程没有可注册的应用包，直接创建通知中心会触发系统异常。
-static MotionNotificationDelegate *delegate;
+static MotionNotificationDelegate *delegate API_AVAILABLE(macos(10.14));
 void motion_install_notifications(OpenNotification open) {
     if (![NSBundle.mainBundle.bundleURL.pathExtension isEqualToString:@"app"] || !NSBundle.mainBundle.bundleIdentifier) return;
-    delegate = [MotionNotificationDelegate new];
-    delegate.open = open;
-    UNUserNotificationCenter.currentNotificationCenter.delegate = delegate;
+    if (@available(macOS 10.14, *)) {
+        delegate = [MotionNotificationDelegate new];
+        delegate.open = open;
+        UNUserNotificationCenter.currentNotificationCenter.delegate = delegate;
+    }
 }
 
-static void replaceRequests(UNUserNotificationCenter *center, NSString *source, NSArray *items, void *context, Completion done) {
+static void replaceRequests(UNUserNotificationCenter *center, NSString *source, NSArray *items, void *context, Completion done) API_AVAILABLE(macos(10.14)) {
     NSString *prefix = [NSString stringWithFormat:@"motion.%@.", source];
     [center getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotificationRequest *> *pending) {
         NSMutableSet *obsolete = [NSMutableSet set];
@@ -89,23 +92,27 @@ void motion_schedule_notifications(const char *json, void *context, Completion d
         NSString *source = payload[@"source"];
         NSArray *items = payload[@"items"];
         BOOL request = [payload[@"request"] boolValue];
-        if (!delegate) { done(context, (request || items.count) ? 3 : 0); return; }
-        UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-        if (request) {
-            [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
-                                 completionHandler:^(BOOL granted, NSError *error) {
-                done(context, error ? 2 : (granted ? 0 : 1));
-            }];
-        } else if (items.count == 0) {
-            replaceRequests(center, source, items, context, done);
-        } else {
-            [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-                if (settings.authorizationStatus != UNAuthorizationStatusAuthorized && settings.authorizationStatus != UNAuthorizationStatusProvisional) {
-                    done(context, 1);
-                    return;
-                }
+        if (@available(macOS 10.14, *)) {
+            if (!delegate) { done(context, (request || items.count) ? 3 : 0); return; }
+            UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+            if (request) {
+                [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
+                                     completionHandler:^(BOOL granted, NSError *error) {
+                    done(context, error ? 2 : (granted ? 0 : 1));
+                }];
+            } else if (items.count == 0) {
                 replaceRequests(center, source, items, context, done);
-            }];
+            } else {
+                [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+                    if (settings.authorizationStatus != UNAuthorizationStatusAuthorized && settings.authorizationStatus != UNAuthorizationStatusProvisional) {
+                        done(context, 1);
+                        return;
+                    }
+                    replaceRequests(center, source, items, context, done);
+                }];
+            }
+        } else {
+            done(context, (request || items.count) ? 2 : 0);
         }
     }
 }
