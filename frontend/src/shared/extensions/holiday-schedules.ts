@@ -123,6 +123,10 @@ export async function loadSchedules(region: HolidayRegion, year: number) {
   return changed
 }
 
+export function hasSchedule(region: HolidayRegion, year: number) {
+  return (region !== 'CN' && region !== 'GB') || !!savedYear(region, year)
+}
+
 export function schedule(region: HolidayRegion, year: number) {
   const days: HolidayYear = {}
   // 元旦补休可能落在前一年的最后一个周五，首尾两行也可能包含相邻年份。

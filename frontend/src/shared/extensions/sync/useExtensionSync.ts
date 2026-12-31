@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isMacDesktop } from '../../../platform/runtime'
 import { extensionStore, storageTarget, type StorageConfig } from '../../sync/objectStorage'
-import { readCalendarSettings } from '../calendar-settings'
+import { readSharedCalendarSettings } from '../calendar-settings'
 import type { ExtensionId } from '../preferences'
 import { randomDevice, synchronize, unlock, type Cipher, type Local } from './protocol'
 
@@ -31,7 +31,7 @@ async function snapshot(plugin: ExtensionId, key: string) {
     localStorage.setItem(key + ':device', device)
   }
   const local: Local = {
-    calendar: plugin === 'calendar' ? readCalendarSettings(expected) : {},
+    calendar: plugin === 'calendar' ? readSharedCalendarSettings(expected) : {},
     boards: plugin === 'clipboard' && Array.isArray(expected?.boards) ? expected.boards : [],
     favorites: data?.items ?? [],
     read: favorites,

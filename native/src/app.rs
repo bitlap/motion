@@ -38,6 +38,12 @@ pub(crate) fn run() {
         .menu(macos::menu::build)
         .setup(|app| {
             macos::menu::build_status_item(app.handle())?;
+            let handle = app.handle().clone();
+            macos::notifications::install(move |source, target| {
+                if matches!(source, "calendar" | "preview") {
+                    macos::calendar::open_date(&handle, target);
+                }
+            });
             macos::calendar::start_clock(app.handle().clone());
             macos::clipboard::start(app.handle().clone());
             Ok(())
@@ -95,6 +101,12 @@ pub(crate) fn run() {
             macos::menu::set_macos_menu_state,
             #[cfg(target_os = "macos")]
             macos::calendar::set_macos_calendar,
+            #[cfg(target_os = "macos")]
+            macos::notifications::local_notifications,
+            #[cfg(target_os = "macos")]
+            macos::calendar::calendar_action,
+            #[cfg(target_os = "macos")]
+            macos::calendar::calendar_layout,
             #[cfg(target_os = "macos")]
             extensions::change_extension_directory,
             #[cfg(target_os = "macos")]

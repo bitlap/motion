@@ -66,6 +66,9 @@ import { useSoftwareUpdate } from '../../platform/desktop/SoftwareUpdate'
 import { WorkspaceSearch, type SearchJump, type SearchScope } from './tools/WorkspaceSearch'
 import { PageHistory } from './pages/PageHistory'
 import { PagePrint, type DocumentPrint } from './pages/PagePrint'
+import { useCalendarWorkspace } from '../extensions/calendar-workspace'
+import { useHolidayNotifications } from '../extensions/calendar-reminders'
+import { lunarDate } from '../extensions/calendar-labels'
 import { ExtensionsPanel } from '../extensions/Extensions'
 import { defaults, loadExtensionPreferences, type ExtensionPreferences, type ExtensionId } from '../extensions/preferences'
 import './navigation/data-workspace.css'
@@ -186,16 +189,26 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
   const [pageMenu, setPageMenu] = useState(false)
   const [extensions, setExtensions] = useState<ExtensionPreferences | undefined>(() => isMacDesktop ? undefined : defaults())
   const locale = useLocale()
+  const calendar = isMacDesktop && !extensions?.errors.calendar ? extensions?.calendar : undefined
+  const calendarEnabled = !!calendar && !!extensions?.enabled.calendar
+  const calendarError = useCallback((message:string) => setNotice({id:key(),message,error:true}),[])
+  useHolidayNotifications(calendar, calendarEnabled, locale, today, calendarError)
   useEffect(() => {
     if (!isMacDesktop || !extensions || extensions.errors.calendar) return
     let active = true
-    void invoke('set_macos_calendar', { config: {
-      enabled: extensions.enabled.calendar === true, settings: extensions.calendar, locale, theme: display.theme,
-    } }).catch(() => {
-      if (active) setNotice({ id: key(), message: t('无法更新菜单栏日历，请重试'), error: true })
+    const appearance = extensions.calendar.appearance
+    const config = { enabled: calendarEnabled, settings: extensions.calendar, locale, space:spaceId,
+      lunar:lunarDate(new Date(today+'T12:00:00'))?.full ?? '',
+      theme: !appearance || appearance==='app' ? display.theme : appearance }
+    void invoke('set_macos_calendar', {config}).catch(async reason => {
+      if (!active) return
+      if (reason === 'shortcut') {
+        calendarError('快捷键不可用，请换一个组合')
+        await invoke('set_macos_calendar',{config:{...config,settings:{...config.settings,shortcut:''}}}).catch(()=>calendarError('无法更新菜单栏日历，请重试'))
+      } else calendarError('无法更新菜单栏日历，请重试')
     })
     return () => { active = false }
-  }, [extensions, locale, display.theme, t])
+  }, [extensions, locale, display.theme, today, spaceId, calendarEnabled, calendarError])
   useEffect(() => {
     if (!isMacDesktop) return
     let active = true
@@ -582,6 +595,17 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     close()
     navigate(next.id)
   }
+
+  useCalendarWorkspace(calendarEnabled,session,task=>{
+    close()
+    if (task.page.taskRecord) navigate(TASKS_ID,undefined,{pageId:TASKS_ID,taskId:task.id})
+    else navigate(task.page.id,{blockId:task.item.id})
+  },date=>{
+    const existing = available.find(p=>p.title===date && !p.sheet && !p.database && !p.fileKind && !p.row)
+    close()
+    if(existing) navigate(existing.id)
+    else create(newPage(null,date))
+  })
 
   function addRecord(id: string, values: Record<string, Cell> = {}, openRecord = true) {
     const record = { ...newPage(id), row: true }

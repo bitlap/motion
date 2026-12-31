@@ -1,10 +1,11 @@
 //! 菜单栏时钟独立于主窗口的 WebView，收起主窗口后仍更新。
-use super::menu::STATUS_ITEM_ID;
+use super::{menu::STATUS_ITEM_ID, panel};
 use objc2::{rc::autoreleasepool, AnyThread, MainThreadMarker};
 use objc2_foundation::{
     NSDate, NSDateFormatter, NSLocale, NSPoint, NSRect, NSSize, NSString, NSTimeZone,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     sync::{Condvar, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -13,9 +14,9 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconEvent},
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, WebviewWindow, Wry,
 };
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub(super) const ID: &str = "motion-calendar";
-const WIDTH: f64 = 300.0;
 
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -30,6 +31,19 @@ struct Options {
     show_holidays: Option<bool>,
     show_solar_terms: Option<bool>,
     holiday_region: String,
+    show_time: Option<bool>,
+    clock_lunar: bool,
+    show_text: bool,
+    text: String,
+    order: Vec<String>,
+    date_format: String,
+    hover: bool,
+    shortcut: String,
+    size: String,
+    hide_footer: bool,
+    font: i8,
+    #[serde(flatten)]
+    extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -39,15 +53,29 @@ pub struct Config {
     locale: String,
     theme: String,
     settings: Options,
+    lunar: String,
+    space: String,
 }
 
 #[derive(Default)]
 pub struct CalendarState {
     config: Mutex<Config>,
     changed: Condvar,
+    shortcut: Mutex<Option<Shortcut>>,
+    over: AtomicBool,
+    watching: AtomicBool,
+    pending: Mutex<Option<String>>,
 }
 
 impl Config {
+    fn width(&self) -> f64 {
+        match self.settings.size.as_str() {
+            "compact" => 288.,
+            "large" => 360.,
+            _ => 320.,
+        }
+    }
+
     fn title(&self) -> &'static str {
         if self.locale == "zh-CN" {
             "日历"
@@ -67,18 +95,19 @@ impl Config {
             formatter.setLocale(Some(&locale));
             formatter.setTimeZone(Some(&NSTimeZone::localTimeZone()));
             let options = &self.settings;
-            let date_template = match (options.show_date, options.show_weekday) {
-                (true, true) => "MMMdEEE",
-                (true, false) => "MMMd",
-                (false, true) => "EEE",
-                (false, false) => "",
+            let format_date = |pattern: &str| {
+                formatter.setDateFormat(Some(&NSString::from_str(pattern)));
+                formatter.stringFromDate(&now).to_string()
             };
-            let date = if date_template.is_empty() {
-                String::new()
-            } else {
-                formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str(date_template));
-                format!("{}  ", formatter.stringFromDate(&now))
+            let date = match options.date_format.as_str() {
+                "iso" => format_date("yyyy-MM-dd"),
+                "numeric" => format_date("MM/dd"),
+                _ => {
+                    formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str("MMMd"));
+                    formatter.stringFromDate(&now).to_string()
+                }
             };
+            let weekday = format_date("EEE");
             let minutes = if options.twelve_hour { "h:mm" } else { "HH:mm" };
             let seconds = if options.show_seconds { ":ss" } else { "" };
             let format = if !options.twelve_hour {
@@ -88,8 +117,26 @@ impl Config {
             } else {
                 format!("{minutes}{seconds} a")
             };
-            formatter.setDateFormat(Some(&NSString::from_str(&format)));
-            format!("{date}{}", formatter.stringFromDate(&now))
+            let time = format_date(&format);
+            let mut parts = vec![];
+            for part in &options.order {
+                let value = match part.as_str() {
+                    "date" if options.show_date => date.as_str(),
+                    "weekday" if options.show_weekday => weekday.as_str(),
+                    "time" if options.show_time != Some(false) => time.as_str(),
+                    "lunar" if options.clock_lunar => &self.lunar,
+                    "text" if options.show_text => options.text.trim(),
+                    _ => continue,
+                };
+                if !value.is_empty() {
+                    parts.push(value);
+                }
+            }
+            if parts.is_empty() {
+                time
+            } else {
+                parts.join(" ")
+            }
         })
     }
 }
@@ -103,11 +150,12 @@ pub fn start_clock(app: AppHandle) {
                 .wait_while(state.config.lock().unwrap(), |c| !c.enabled)
                 .unwrap()
                 .clone();
-            let interval = if config.settings.show_seconds {
-                1000
-            } else {
-                60_000
-            };
+            let interval =
+                if config.settings.show_seconds && config.settings.show_time != Some(false) {
+                    1000
+                } else {
+                    60_000
+                };
             let elapsed = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
@@ -143,18 +191,30 @@ pub fn set_macos_calendar(window: WebviewWindow, config: Config) -> Result<(), S
         return Err("Invalid calendar configuration".into());
     }
     let app = window.app_handle();
+    set_shortcut(app, config.enabled, &config.settings.shortcut)?;
     update_tray(app, &config).map_err(|error| error.to_string())?;
     let state = app.state::<CalendarState>();
     let previous = std::mem::replace(&mut *state.config.lock().unwrap(), config.clone());
     state.changed.notify_one();
-    if previous.enabled != config.enabled {
+    if previous != config {
         let handle = app.clone();
         app.run_on_main_thread(move || {
+            panel::close(ID);
             if config.enabled {
                 // 提前加载月历代码，预加载失败时仍可在点击时创建。
-                if let Err(error) = super::panel::prepare(&handle, ID, config.title(), WIDTH, 298.)
+                if let Err(error) =
+                    super::panel::prepare(&handle, ID, config.title(), config.width(), 298.)
                 {
                     eprintln!("Could not prepare calendar: {error}");
+                }
+                if handle
+                    .state::<CalendarState>()
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .is_some()
+                {
+                    show_calendar(&handle);
                 }
             } else {
                 super::panel::close(ID);
@@ -205,6 +265,28 @@ fn clock_rect(rect: Rect, click_x: f64, boundary: f64) -> Option<Rect> {
 }
 
 pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
+    let app = tray.app_handle();
+    let state = app.state::<CalendarState>();
+    if let TrayIconEvent::Move { position, rect, .. }
+    | TrayIconEvent::Enter { position, rect, .. } = event
+    {
+        {
+            let config = state.config.lock().unwrap();
+            if !config.enabled || !config.settings.hover {
+                return;
+            }
+        }
+        let clock = clock_boundary(tray).and_then(|b| clock_rect(rect, position.x, b));
+        state.over.store(clock.is_some(), Ordering::Release);
+        if let Some(clock) = clock {
+            watch_hover(app, clock);
+        }
+        return;
+    }
+    if matches!(event, TrayIconEvent::Leave { .. }) {
+        state.over.store(false, Ordering::Release);
+        return;
+    }
     let TrayIconEvent::Click {
         button: MouseButton::Left,
         button_state: MouseButtonState::Up,
@@ -224,7 +306,10 @@ pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
     {
         let handle = app.clone();
         app.run_on_main_thread(move || {
-            if let Err(error) = toggle_panel(&handle, clock) {
+            if panel::pin_hover() {
+                return;
+            }
+            if let Err(error) = toggle_panel(&handle, clock, false) {
                 eprintln!("Could not open calendar: {error}");
             }
         })
@@ -236,22 +321,29 @@ pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
     }
 }
 
-fn panel_frame(screen: NSRect, work: NSRect, clock: Rect, scale: f64, height: f64) -> NSRect {
+fn panel_frame(
+    screen: NSRect,
+    work: NSRect,
+    clock: Rect,
+    scale: f64,
+    height: f64,
+    width: f64,
+) -> NSRect {
     let origin = clock.position.to_logical::<f64>(scale);
     let size = clock.size.to_logical::<f64>(scale);
     let left = work.origin.x + 5.0;
-    let right = work.origin.x + work.size.width - WIDTH - 5.0;
-    let x = (origin.x + size.width / 2.0 - WIDTH / 2.0).clamp(left, right.max(left));
+    let right = work.origin.x + work.size.width - width - 5.0;
+    let x = (origin.x + size.width / 2.0 - width / 2.0).clamp(left, right.max(left));
     let top =
         (screen.origin.y + screen.size.height - size.height).min(work.origin.y + work.size.height);
     let y = (top - height - 5.0).max(work.origin.y);
     NSRect::new(
         NSPoint::new(x.round(), y.round()),
-        NSSize::new(WIDTH, height),
+        NSSize::new(width, height),
     )
 }
 
-fn toggle_panel(app: &AppHandle, clock: Rect) -> tauri::Result<()> {
+fn toggle_panel(app: &AppHandle, clock: Rect, hover: bool) -> tauri::Result<()> {
     let config = app.state::<CalendarState>().config.lock().unwrap().clone();
     if !config.enabled {
         return Ok(());
@@ -265,13 +357,14 @@ fn toggle_panel(app: &AppHandle, clock: Rect) -> tauri::Result<()> {
     } else {
         268.0
     };
-    super::panel::toggle(app, ID, config.title(), |screen| {
+    panel::display_panel(app, ID, config.title(), hover, |screen| {
         panel_frame(
             screen.frame(),
             screen.visibleFrame(),
             clock,
             screen.backingScaleFactor(),
             height,
+            config.width(),
         )
     })
 }
@@ -316,7 +409,17 @@ pub async fn fetch_macos_holidays(
 
 pub(super) fn refresh(host: &WebviewWindow, number: isize) {
     let config = host.state::<CalendarState>().config.lock().unwrap().clone();
-    if let Err(err) = host.emit_to(ID, "motion-calendar-open", (number, config)) {
+    let date = host
+        .state::<CalendarState>()
+        .pending
+        .lock()
+        .unwrap()
+        .clone();
+    if let Err(err) = host.emit_to(
+        ID,
+        "motion-calendar-open",
+        (number, config, date, panel::hovering()),
+    ) {
         eprintln!("Could not refresh calendar: {err}");
     }
 }
@@ -326,11 +429,21 @@ pub fn macos_calendar_ready(window: WebviewWindow, number: Option<isize>) -> Res
     if window.label() != ID {
         return Err("Not the calendar window".into());
     }
+    let handle = window.app_handle().clone();
     // 点击早于脚本加载时补发打开事件。首帧绘制完成后再显示对应的浮窗。
     window
         .run_on_main_thread(move || match number {
             None => super::panel::refresh_calendar(),
-            Some(number) => super::panel::reveal_calendar(number),
+            Some(number) => {
+                if super::panel::reveal_calendar(number) {
+                    handle
+                        .state::<CalendarState>()
+                        .pending
+                        .lock()
+                        .unwrap()
+                        .take();
+                }
+            }
         })
         .map_err(|error| error.to_string())
 }
@@ -352,9 +465,168 @@ pub fn close_macos_calendar(window: WebviewWindow, open_settings: bool) -> Resul
     Ok(())
 }
 
+fn show_calendar(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id(STATUS_ITEM_ID) else {
+        return;
+    };
+    if let Ok(Some(rect)) = tray.rect() {
+        let _ = toggle_panel(app, rect, false);
+    }
+}
+
+pub(crate) fn open_date(app: &AppHandle, target: String) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<CalendarState>();
+        *state.pending.lock().unwrap() = Some(target);
+        if state.config.lock().unwrap().enabled {
+            panel::close(ID);
+            show_calendar(&handle);
+        }
+    });
+}
+
+pub(crate) fn set_shortcut(app: &AppHandle, enabled: bool, value: &str) -> Result<(), String> {
+    let next = if enabled && !value.is_empty() {
+        let key = value.parse::<Shortcut>().map_err(|_| "shortcut")?;
+        if key.mods.is_empty() {
+            return Err("shortcut".into());
+        }
+        Some(key)
+    } else {
+        None
+    };
+    let state = app.state::<CalendarState>();
+    let mut old = state.shortcut.lock().unwrap();
+    if *old == next {
+        return Ok(());
+    }
+    let shortcuts = app.global_shortcut();
+    if let Some(key) = next {
+        if shortcuts.is_registered(key) {
+            return Err("shortcut".into());
+        }
+        shortcuts
+            .on_shortcut(key, |app, _, event| {
+                if event.state() == ShortcutState::Pressed {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || show_calendar(&handle));
+                }
+            })
+            .map_err(|_| "shortcut")?;
+    }
+    if let Some(previous) = *old {
+        if shortcuts.unregister(previous).is_err() {
+            if let Some(key) = next {
+                let _ = shortcuts.unregister(key);
+            }
+            return Err("shortcut".into());
+        }
+    }
+    *old = next;
+    Ok(())
+}
+
+// 鼠标进入时才启动短时检查，给用户跨过菜单栏间隙的时间。点击固定后立即退出。
+fn watch_hover(app: &AppHandle, clock: Rect) {
+    let state = app.state::<CalendarState>();
+    if state.watching.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut first = true;
+        let mut outside = false;
+        loop {
+            tokio::time::sleep(Duration::from_millis(if first { 240 } else { 170 })).await;
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let app = handle.clone();
+            if handle
+                .run_on_main_thread(move || {
+                    let state = app.state::<CalendarState>();
+                    let over = state.over.load(Ordering::Acquire);
+                    if first && over && state.config.lock().unwrap().settings.hover {
+                        let _ = toggle_panel(&app, clock, true);
+                    }
+                    let away = !over && !panel::mouse_in_calendar();
+                    if panel::hovering() && outside && away {
+                        panel::close(ID);
+                    }
+                    let _ = tx.send((panel::hovering(), away));
+                })
+                .is_err()
+            {
+                break;
+            }
+            let Ok((true, away)) = rx.await else { break };
+            outside = away;
+            first = false;
+        }
+        handle
+            .state::<CalendarState>()
+            .watching
+            .store(false, Ordering::Release);
+    });
+}
+
+#[tauri::command]
+pub fn calendar_layout(
+    window: WebviewWindow,
+    number: isize,
+    height: f64,
+    pinned: Option<bool>,
+) -> Result<(), String> {
+    if window.label() != ID || !(180.0..=650.0).contains(&height) {
+        return Err("calendar".into());
+    }
+    window
+        .run_on_main_thread(move || panel::layout(number, height, pinned))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn calendar_action(window: WebviewWindow, action: serde_json::Value) -> Result<(), String> {
+    if window.label() != ID
+        || !window
+            .state::<CalendarState>()
+            .config
+            .lock()
+            .unwrap()
+            .enabled
+    {
+        return Err("calendar".into());
+    }
+    let kind = action["kind"].as_str().ok_or("action")?;
+    let app = window.app_handle();
+    if matches!(kind, "open" | "note") {
+        window
+            .run_on_main_thread(|| panel::close(ID))
+            .map_err(|e| e.to_string())?;
+        super::menu::reveal_window(app).map_err(|e| e.to_string())?;
+    }
+    app.emit_to("main", "calendar-action", action)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clock_layout_and_sizes_follow_preferences() {
+        let mut config: Config = serde_json::from_value(serde_json::json!({
+            "locale":"zh-CN","lunar":"正月初一","settings":{
+                "order":["text","time","lunar"],"showText":true,"text":"  Motion  ",
+                "showTime":false,"clockLunar":true,"size":"compact"
+            }
+        }))
+        .unwrap();
+        assert_eq!(config.clock(), "Motion 正月初一");
+        assert_eq!(config.width(), 288.);
+        config.settings.size = "large".into();
+        assert_eq!(config.width(), 360.);
+        assert_eq!(Config::default().width(), 320.);
+    }
 
     #[test]
     fn status_item_clock_keeps_icon_clicks_for_the_motion_menu() {
@@ -377,7 +649,7 @@ mod tests {
             position: PhysicalPosition::new(1900, -2162).into(),
             size: PhysicalSize::new(320, 66).into(),
         };
-        let frame = panel_frame(screen, screen, clock, 2., 298.);
+        let frame = panel_frame(screen, screen, clock, 2., 298., 300.);
         assert_eq!(frame.origin, NSPoint::new(880., 1861.));
         assert!(super::super::panel::contains(
             screen,
@@ -400,7 +672,7 @@ mod tests {
                     position: PhysicalPosition::new(x * scale, 0.).into(),
                     size: PhysicalSize::new(60. * scale, 24. * scale).into(),
                 };
-                let frame = panel_frame(screen, work, clock, scale, 268.);
+                let frame = panel_frame(screen, work, clock, scale, 268., 300.);
                 assert_eq!(frame.origin, NSPoint::new(expected, 595.));
             }
         }

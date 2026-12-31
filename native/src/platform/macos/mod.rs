@@ -10,3 +10,5 @@ pub(crate) mod sandbox;
 pub(crate) mod clipboard;
 mod panel;
 pub(crate) mod pdf_search;
+
+pub(crate) mod notifications;

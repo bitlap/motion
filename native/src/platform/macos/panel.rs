@@ -8,7 +8,7 @@ use objc2_app_kit::{
     NSWindowCollectionBehavior as Behavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObjectNSDelayedPerforming, NSPoint, NSRect};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 const CORNER_RADIUS: f64 = 13.0;
 // Tauri 普通窗口即使 isVisible 为真，也可能仍在其他应用全屏桌面之后。
@@ -48,7 +48,7 @@ define_class!(
         #[unsafe(method(dismissIfInactive:))]
         fn dismiss_if_inactive(&self, _sender: Option<&AnyObject>) {
             let is_current = ACTIVE.with_borrow(|item| {
-                item.as_ref().is_some_and(|p| std::ptr::eq(&*p.window, self))
+                item.as_ref().is_some_and(|p| std::ptr::eq(&*p.window, self) && !p.pinned.get())
             });
             if is_current && !self.isKeyWindow() {
                 dismiss();
@@ -61,6 +61,8 @@ struct Presentation {
     window: Retained<MotionPanel>,
     host: WebviewWindow,
     native_host: Retained<NSWindow>,
+    pinned: Cell<bool>,
+    hovering: Cell<bool>,
 }
 
 thread_local! {
@@ -71,6 +73,9 @@ fn dismiss() {
     let Some(panel) = ACTIVE.take() else {
         return;
     };
+    if panel.host.label() == calendar::ID {
+        let _ = tauri::Emitter::emit_to(&panel.host, "main", "calendar-closed", ());
+    }
     panel.window.orderOut(None);
     // 月历复用宿主，剪贴板关闭时释放预览和历史数据。
     let content = panel.window.contentView();
@@ -117,6 +122,19 @@ pub(super) fn toggle(
     title: &str,
     frame_for: impl FnOnce(&NSScreen) -> NSRect,
 ) -> tauri::Result<()> {
+    display_panel(app, id, title, false, frame_for)
+}
+
+pub(super) fn display_panel(
+    app: &AppHandle,
+    id: &'static str,
+    title: &str,
+    hover: bool,
+    frame_for: impl FnOnce(&NSScreen) -> NSRect,
+) -> tauri::Result<()> {
+    if hover && ACTIVE.with_borrow(|item| item.is_some()) {
+        return Ok(());
+    }
     let mtm = MainThreadMarker::new().expect("浮层必须在主线程处理");
     // 自动隐藏的菜单栏在滑入时可能越过屏幕边缘。用鼠标所在的屏幕取缩放和可用区域。
     let mouse = NSEvent::mouseLocation();
@@ -176,10 +194,17 @@ pub(super) fn toggle(
                 ACTIVE.set(Some(Presentation {
                     window: window.clone(),
                     native_host,
+                    pinned: Cell::new(false),
+                    hovering: Cell::new(hover),
                     host: owner,
                 }));
-                window.makeKeyAndOrderFront(None);
-                window.makeFirstResponder(Some(view));
+                // 悬停预览时不抢走其他应用的键盘焦点。
+                if hover {
+                    window.orderFrontRegardless();
+                } else {
+                    window.makeKeyAndOrderFront(None);
+                    window.makeFirstResponder(Some(view));
+                }
                 if id == calendar::ID {
                     refresh_calendar();
                 }
@@ -247,13 +272,75 @@ pub(super) fn reveal_clipboard(view: &NSView) {
     })
 }
 
-pub(super) fn reveal_calendar(number: isize) {
+pub(super) fn reveal_calendar(number: isize) -> bool {
     ACTIVE.with_borrow(|active| {
         if let Some(panel) = active.as_ref().filter(|p| p.host.label() == calendar::ID) {
             // 快速关闭再打开时，旧窗口的首帧回调不能把新窗口提前显示出来。
             if panel.window.windowNumber() == number {
                 panel.window.setAlphaValue(1.);
+                return true;
             }
         }
+        false
+    })
+}
+
+// 保持顶边和锚点不动，仅在有待办时向下延伸。过期回调不影响新窗口。
+pub(super) fn layout(number: isize, height: f64, pinned: Option<bool>) {
+    ACTIVE.with_borrow(|a| {
+        let Some(p) = a
+            .as_ref()
+            .filter(|p| p.host.label() == calendar::ID && p.window.windowNumber() == number)
+        else {
+            return;
+        };
+        if let Some(pin) = pinned {
+            p.pinned.set(pin);
+            p.hovering.set(false);
+            if pin {
+                p.window.makeKeyAndOrderFront(None);
+            }
+        }
+        let mut frame = p.window.frame();
+        let top = frame.origin.y + frame.size.height;
+        let bottom = p
+            .window
+            .screen()
+            .map(|s| s.visibleFrame().origin.y)
+            .unwrap_or(frame.origin.y - 300.);
+        frame.size.height = height.min(top - bottom).max(180.);
+        frame.origin.y = top - frame.size.height;
+        if p.window.frame() != frame {
+            p.window.setFrame_display(frame, true);
+        }
+    });
+}
+
+pub(super) fn hovering() -> bool {
+    ACTIVE.with_borrow(|a| a.as_ref().is_some_and(|p| p.hovering.get()))
+}
+
+pub(super) fn mouse_in_calendar() -> bool {
+    ACTIVE.with_borrow(|a| {
+        a.as_ref().is_some_and(|p| {
+            p.host.label() == calendar::ID && contains(p.window.frame(), NSEvent::mouseLocation())
+        })
+    })
+}
+
+pub(super) fn pin_hover() -> bool {
+    ACTIVE.with_borrow(|a| {
+        let Some(p) = a.as_ref().filter(|p| p.hovering.replace(false)) else {
+            return false;
+        };
+        p.pinned.set(true);
+        p.window.makeKeyAndOrderFront(None);
+        let _ = tauri::Emitter::emit_to(
+            &p.host,
+            calendar::ID,
+            "calendar-pinned",
+            p.window.windowNumber(),
+        );
+        true
     })
 }

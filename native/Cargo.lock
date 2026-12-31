@@ -2194,6 +2194,7 @@ version = "1.0.7"
 dependencies = [
  "auto-launch",
  "block2",
+ "cc",
  "getrandom 0.4.3",
  "hmac",
  "http-body-util",

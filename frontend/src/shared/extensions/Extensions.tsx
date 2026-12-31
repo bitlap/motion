@@ -24,7 +24,7 @@ const extensions = [{
     settings: { ...next.calendar, enabled: !!next.enabled.calendar },
   }),
   Content: ({ preferences, change }: ContentProps) =>
-    <CalendarPreferences settings={preferences.calendar} change={calendar => { void change({ ...preferences, calendar }).catch(() => {}) }} />,
+    <CalendarPreferences enabled={!!preferences.enabled.calendar} settings={preferences.calendar} change={calendar => { void change({ ...preferences, calendar }).catch(() => {}) }} />,
 }, {
   id: 'clipboard',
   name: '剪贴板历史',

@@ -9,8 +9,8 @@ import '../../shared/extensions/extensions.css'
 import '../../shared/ui/styles.css'
 import '../../shared/ui/theme.css'
 
-type CalendarView = { locale: Locale; theme: Theme; settings: CalendarSettings }
-type Opening = [number, CalendarView]
+type CalendarView = { locale: Locale; theme: Theme; settings: CalendarSettings; space:string }
+type Opening = [number, CalendarView, string | null, boolean]
 
 function close(openSettings = false) {
   void invoke('close_macos_calendar', { openSettings }).catch(console.error)
@@ -65,8 +65,8 @@ export function CalendarWindow() {
   }, [opening])
 
   if (!opening) return null
-  const [number, view] = opening
+  const [number, view, date, hover] = opening
   return <div className="calendar-window-root" key={number}>
-    <CalendarMonth locale={view.locale} settings={view.settings} openSettings={() => close(true)} />
+    <CalendarMonth panel={{number,space:view.space,date:date??undefined,hover}} locale={view.locale} settings={view.settings} openSettings={() => close(true)} />
   </div>
 }

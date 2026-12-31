@@ -173,18 +173,28 @@ pub(crate) async fn extension_settings(
 }
 
 #[tauri::command]
-pub(crate) async fn save_calendar_settings(
-    window: WebviewWindow,
-    settings: Value,
-) -> Result<(), String> {
+// 快捷键的注册和回滚都在主线程执行，避免持有目录锁等待主线程。
+pub(crate) fn save_calendar_settings(window: WebviewWindow, settings: Value) -> Result<(), String> {
     if window.label() != "main" || !settings["enabled"].is_boolean() {
         return Err("settings".into());
     }
+    let app = window.app_handle();
     let _lock = LOCK.lock().map_err(|_| "directory")?;
-    write(
-        &directory(window.app_handle(), "calendar")?.join("settings.json"),
-        &settings,
-    )
+    let path = directory(app, "calendar")?.join("settings.json");
+    let old = read_settings(&path)?.unwrap_or_default();
+    let apply = |v: &Value| {
+        crate::platform::macos::calendar::set_shortcut(
+            app,
+            v["enabled"] == true,
+            v["shortcut"].as_str().unwrap_or(""),
+        )
+    };
+    apply(&settings)?;
+    if let Err(error) = write(&path, &settings) {
+        let _ = apply(&old);
+        return Err(error);
+    }
+    Ok(())
 }
 
 // 锁内校验同步开始时的快照，避免等待网络时覆盖用户刚刚修改的偏好。
@@ -218,7 +228,20 @@ pub(crate) fn merge_extension_settings(
         next["boards"] = patch["boards"].clone();
     } else {
         for (key, value) in patch.as_object().ok_or("calendar")? {
-            if key != "enabled" {
+            // 只接收旧协议中的共享偏好，远端数据不能启用本机通知或注册快捷键。
+            if matches!(
+                key.as_str(),
+                "showDate"
+                    | "showWeekday"
+                    | "showSeconds"
+                    | "twelveHour"
+                    | "mondayFirst"
+                    | "showLunar"
+                    | "showWeeks"
+                    | "showHolidays"
+                    | "showSolarTerms"
+                    | "holidayRegion"
+            ) {
                 next[key] = value.clone();
             }
         }

@@ -19,7 +19,7 @@ export function solarTerm(date: Date) {
 }
 
 // 采用当地日历上的年月日查表。Intl 的不同 ICU 版本在部分新月日期上会相差一天。
-function lunarDate(date: Date) {
+export function lunarDate(date: Date) {
   const year = date.getFullYear()
   const starts = lunarStarts[year]
   if (!starts) return
@@ -30,7 +30,7 @@ function lunarDate(date: Date) {
   const day = offset - start + 1
   const label = day === 1 ? (month < 0 ? '闰' : '') + monthNames[Math.abs(month) - 1] : lunarDays[day - 1]
   const festival = month === 12 && starts[i + 1]?.[0] === offset + 1 ? '除夕' : traditional[month + '-' + day]
-  return { label, festival }
+  return { label, festival, full: (month < 0 ? '闰' : '') + monthNames[Math.abs(month) - 1] + lunarDays[day - 1] }
 }
 
 const ukNames: Record<string, string> = {
