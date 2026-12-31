@@ -459,6 +459,8 @@ fn status_menu(app: &AppHandle, labels: &Strings) -> tauri::Result<Menu<tauri::W
 pub fn build_status_item(app: &AppHandle) -> tauri::Result<()> {
     let menu = status_menu(app, system_strings())?;
     TrayIconBuilder::with_id(STATUS_ITEM_ID)
+        // 图标和时钟始终共用同一个位置，由 AppKit 保存用户的 ⌘ 拖动结果。
+        .autosave_name("org.bitlap.motion.status")
         .icon_templated(tauri::image::Image::from_bytes(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/icons/status-bar.png"

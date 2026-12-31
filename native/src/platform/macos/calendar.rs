@@ -1,6 +1,7 @@
 //! 菜单栏时钟独立于主窗口的 WebView，收起主窗口后仍更新。
 use super::{menu::STATUS_ITEM_ID, panel};
 use objc2::{rc::autoreleasepool, AnyThread, MainThreadMarker};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags};
 use objc2_foundation::{
     NSDate, NSDateFormatter, NSLocale, NSPoint, NSRect, NSSize, NSString, NSTimeZone,
 };
@@ -62,6 +63,7 @@ pub struct CalendarState {
     config: Mutex<Config>,
     changed: Condvar,
     shortcut: Mutex<Option<Shortcut>>,
+    click_pending: AtomicBool,
     over: AtomicBool,
     watching: AtomicBool,
     pending: Mutex<Option<String>>,
@@ -141,6 +143,10 @@ impl Config {
     }
 }
 
+fn command_down() -> bool {
+    NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command)
+}
+
 pub fn start_clock(app: AppHandle) {
     std::thread::spawn(move || {
         let state = app.state::<CalendarState>();
@@ -150,6 +156,10 @@ pub fn start_clock(app: AppHandle) {
                 .wait_while(state.config.lock().unwrap(), |c| !c.enabled)
                 .unwrap()
                 .clone();
+            // set_title 会重新布局状态项。⌘ 拖动时只延后时钟线程，松开后按当前时间补刷。
+            while command_down() && NSEvent::pressedMouseButtons() & 1 != 0 {
+                std::thread::sleep(Duration::from_millis(100));
+            }
             let interval =
                 if config.settings.show_seconds && config.settings.show_time != Some(false) {
                     1000
@@ -264,6 +274,15 @@ fn clock_rect(rect: Rect, click_x: f64, boundary: f64) -> Option<Rect> {
         })
 }
 
+// AppKit 接管菜单栏排序后，可能只把松开事件交给应用，也可能先松开 ⌘。
+fn status_click(pending: &AtomicBool, button: MouseButtonState, command: bool) -> bool {
+    if button == MouseButtonState::Down {
+        pending.store(!command, Ordering::Release);
+        return false;
+    }
+    pending.swap(false, Ordering::AcqRel) && !command
+}
+
 pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
     let app = tray.app_handle();
     let state = app.state::<CalendarState>();
@@ -275,6 +294,10 @@ pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
             if !config.enabled || !config.settings.hover {
                 return;
             }
+        }
+        if command_down() {
+            state.over.store(false, Ordering::Release);
+            return;
         }
         let clock = clock_boundary(tray).and_then(|b| clock_rect(rect, position.x, b));
         state.over.store(clock.is_some(), Ordering::Release);
@@ -289,7 +312,7 @@ pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
     }
     let TrayIconEvent::Click {
         button: MouseButton::Left,
-        button_state: MouseButtonState::Up,
+        button_state,
         position,
         rect,
         ..
@@ -297,28 +320,46 @@ pub(super) fn on_status_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
     else {
         return;
     };
-    let app = tray.app_handle();
-    if !app.state::<CalendarState>().config.lock().unwrap().enabled {
+    if !status_click(&state.click_pending, button_state, command_down())
+        || !state.config.lock().unwrap().enabled
+    {
         return;
     }
-    let result = if let Some(clock) =
-        clock_boundary(tray).and_then(|boundary| clock_rect(rect, position.x, boundary))
-    {
-        let handle = app.clone();
-        app.run_on_main_thread(move || {
-            if panel::pin_hover() {
+    // AppKit 在拖动或切屏后的首个鼠标事件中可能仍报告旧窗口原点，
+    // 且转发的 locationInWindow 可能固定为按钮中心。等布局完成再用原点击位置分区。
+    let tray = tray.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let app = tray.app_handle().clone();
+        let _ = app.run_on_main_thread(move || {
+            let app = tray.app_handle();
+            if !app.state::<CalendarState>().config.lock().unwrap().enabled {
                 return;
             }
-            if let Err(error) = toggle_panel(&handle, clock, false) {
-                eprintln!("Could not open calendar: {error}");
+            let current = tray.rect().ok().flatten();
+            let rect = status_rect(rect, current, position.x);
+            if let Some(clock) = clock_boundary(&tray).and_then(|b| clock_rect(rect, position.x, b))
+            {
+                if !panel::pin_hover() {
+                    if let Err(error) = toggle_panel(app, clock, false) {
+                        eprintln!("Could not open calendar: {error}");
+                    }
+                }
+            } else if let Err(error) = tray.show_menu() {
+                eprintln!("Could not open Motion status item: {error}");
             }
+        });
+    });
+}
+
+fn status_rect(event: Rect, current: Option<Rect>, x: f64) -> Rect {
+    current
+        .filter(|r| {
+            let left = r.position.to_physical::<f64>(1.).x;
+            let width = r.size.to_physical::<f64>(1.).width;
+            (left..left + width).contains(&x)
         })
-    } else {
-        tray.show_menu()
-    };
-    if let Err(error) = result {
-        eprintln!("Could not open Motion status item: {error}");
-    }
+        .unwrap_or(event)
 }
 
 fn panel_frame(
@@ -557,7 +598,7 @@ fn watch_hover(app: &AppHandle, clock: Rect) {
             if handle
                 .run_on_main_thread(move || {
                     let state = app.state::<CalendarState>();
-                    let over = state.over.load(Ordering::Acquire);
+                    let over = state.over.load(Ordering::Acquire) && !command_down();
                     if first && over && state.config.lock().unwrap().settings.hover {
                         let _ = toggle_panel(&app, clock, true);
                     }
@@ -639,6 +680,30 @@ mod tests {
         config.settings.size = "large".into();
         assert_eq!(config.width(), 360.);
         assert_eq!(Config::default().width(), 320.);
+    }
+
+    #[test]
+    fn command_drag_never_opens_calendar_or_menu() {
+        use MouseButtonState::{Down, Up};
+        let pending = AtomicBool::new(false);
+        for (down, up) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert!(!status_click(&pending, Down, down));
+            assert_eq!(status_click(&pending, Up, up), !down && !up);
+            assert!(!status_click(&pending, Up, false));
+        }
+    }
+
+    #[test]
+    fn first_click_after_moving_uses_the_settled_status_item() {
+        let item = |x| Rect {
+            position: PhysicalPosition::new(x, -2160).into(),
+            size: PhysicalSize::new(274, 66).into(),
+        };
+        let updated = status_rect(item(126), Some(item(-14)), 150.);
+        assert!(clock_rect(updated, 150., 0.24).is_some());
+        assert!(clock_rect(updated, 30., 0.24).is_none());
+        let fallback = status_rect(item(-14), Some(item(1200)), 150.);
+        assert_eq!(fallback.position.to_physical::<i32>(1.).x, -14);
     }
 
     #[test]
