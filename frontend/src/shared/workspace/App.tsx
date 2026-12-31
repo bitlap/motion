@@ -15,12 +15,13 @@ import { storeFile } from '../files/storage'
 import { recordBlocks } from '../editor/blocks/block-history'
 import { configureClipboard } from '../extensions/clipboard/history'
 import { editableBlocks } from '../editor/text/markdown-input'
+import { LibraryChoice } from '../../platform/desktop/LibraryChoice'
 import { isMacAppStore, isMacDesktop } from '../../platform/runtime'
 import { reauthorizeStoreDirectory } from '../data/storage'
 import { exportFile } from '../data/archive/export'
 import { useMacMenu } from '../../platform/desktop/useMacMenu'
 import { watchWorkspaceLifecycle } from '../../platform/lifecycle'
-import { useLocale, useTranslation } from '../i18n'
+import { getLanguagePreference, setLocale, useLocale, useTranslation } from '../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
@@ -55,7 +56,7 @@ import { ArchivePanel } from './tools/ArchivePanel'
 import { BreadcrumbTitle } from './navigation/BreadcrumbTitle'
 import { TrashPanel } from './pages/TrashPanel'
 import { installSyncedWorkspace, moveBetweenProjects, openProject, projectSession, type ProjectSession } from './spaces/spaces'
-import { changeDesktopDirectory, deleteProjectSpace, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSpaceDeletion, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type NativeStorageSettings } from '../data/storage'
+import { changeDesktopDirectory, deleteProjectSpace, isDesktop, isNative, isMobile, loadNativeStorage, loadSpaces, saveNativeTheme, saveSpaceDetails, saveSpaceDeletion, saveSyncedSpace, saveWorkspace, selectProjectSpace, writeAsset, type LibraryCandidate, type LibraryDecision, type NativeStorageSettings } from '../data/storage'
 import { PageGlyph } from '../ui/primitives'
 import type { SyncRepository } from '../sync/sync-spaces'
 import { useCloudSync, type CloudSync } from '../sync/useCloudSync'
@@ -1053,6 +1054,8 @@ function App() {
   const t = useTranslation()
   const [opened, setOpened] = useState<OpenProject>()
   const [loadError, setLoadError] = useState('')
+  const [candidate, setCandidate] = useState<LibraryCandidate>()
+  const [decision, setDecision] = useState<LibraryDecision>()
   const [authorizing, setAuthorizing] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [closeError, setCloseError] = useState(false)
@@ -1186,11 +1189,23 @@ function App() {
     let live = true
     async function start() {
       if (isNative) {
-        const settings = await loadNativeStorage(loadPreferences().theme)
+        const settings = await loadNativeStorage(loadPreferences().theme, getLanguagePreference(), decision)
         if (!live) return
-        setStorage(settings)
         setDisplay({ theme: settings.theme })
         applyTheme(settings.theme)
+        if (settings.language) {
+          try {
+            if (settings.language !== getLanguagePreference()) setLocale(settings.language)
+            savePreferences({ theme: settings.theme })
+          } catch { /* WebView 偏好缓存不可写时，仍允许打开本机资料库。 */ }
+        }
+        // 确认库和授权之前不读取空间、创建示例或启动同步。
+        if ('candidate' in settings) {
+          setCandidate(settings.candidate)
+          return
+        }
+        setCandidate(undefined)
+        setStorage(settings)
       }
       const catalog = await loadSpaces()
       if (!live) return
@@ -1204,8 +1219,9 @@ function App() {
       setOpened({ catalog: next, session, entry: route?.spaceId === activeId ? { type: 'follow', pageId: route.pageId } : undefined })
     }
     void start().catch(error => { if (live) setLoadError(error instanceof Error ? error.message : String(error)) })
+      .finally(() => { if (live) setAuthorizing(false) })
     return () => { live = false }
-  }, [desktopReady, getSession])
+  }, [desktopReady, getSession, decision])
 
   const activate = useCallback(async (space: ProjectSpace, create = false, entry?: TabAction, initial?: Workspace) => {
     if (!opened || changing.current || space.id === opened.catalog.activeId) return false
@@ -1250,6 +1266,12 @@ function App() {
       window.removeEventListener('popstate', follow)
     }
   }, [activate, opened])
+
+  if (!opened && candidate) return <LibraryChoice candidate={candidate} busy={authorizing} error={loadError} decide={next => {
+    setLoadError('')
+    setAuthorizing(true)
+    setDecision(next)
+  }} />
 
   if (!opened) return <div className="startup">
     <img src={`${import.meta.env.BASE_URL}motion.svg`} alt="" />

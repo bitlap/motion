@@ -147,7 +147,12 @@ pub(crate) fn run() {
             crate::shared::storage::space_files::save_space_backup,
             usage::storage_usage,
             usage::clear_storage_cache,
+            #[cfg(not(target_os = "macos"))]
             local::load_storage_settings,
+            #[cfg(target_os = "macos")]
+            local::channels::load_storage_settings,
+            #[cfg(target_os = "macos")]
+            local::channels::save_mac_language,
             local::save_theme,
             local::change_data_directory,
             #[cfg(all(target_os = "macos", feature = "macos-app-store"))]

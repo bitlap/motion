@@ -1061,6 +1061,15 @@ p.markdown-paragraph { white-space: pre-line; }
 .toast-error { color: #a33752; }
 .startup { min-height: 50dvh; display: grid; place-content: center; justify-items: center; gap: 11px; text-align: center; }
 .startup img { width: 38px; }
+.library-choice { height: 100dvh; overflow: auto; align-content: safe center; grid-template-columns: minmax(0, 460px); padding: 28px; }
+.library-choice h2 { font-size: 19px; margin: 4px 0; }
+.library-choice section { display: grid; gap: 5px; width: 100%; text-align: left; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.library-choice section span { color: var(--muted); font-size: 12px; }
+.library-choice section strong + span { margin-top: 8px; }
+.library-choice strong, .library-choice p { overflow-wrap: anywhere; user-select: text; }
+.library-choice p { margin: 0; }
+.library-choice .form-error { color: var(--text-red); }
+.library-choice .modal-actions { justify-content: center; margin-top: 8px; }
 .startup p { color: var(--muted); padding: 0 10px; }
 
 @media (max-width: 870px) {

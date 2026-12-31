@@ -1116,3 +1116,46 @@ test('新建页面可留空、切换或取消模板，子页面独立生成，�
     translated:['项目组例会','Attendees']
   })
 })
+
+test('跨渠道资料库选择允许取消授权、重试和保留当前库', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import {createRoot} from 'react-dom/client'
+    import {flushSync} from 'react-dom'
+    import {LibraryChoice} from './frontend/src/platform/desktop/LibraryChoice'
+    import {setLocale} from './frontend/src/shared/i18n'
+    setLocale('zh-CN')
+    const directory = '/documents/Motion'
+    const calls = [], choices = []
+    window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      calls.push([command, args.options.defaultPath, args.options.directory])
+      return calls.length === 1 ? null : directory
+    }}
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    const render = authorize => flushSync(() => root.render(React.createElement(LibraryChoice,
+      {candidate:{directory,current:'/current',authorize}, busy:false, error:'', decide:c=>choices.push(c)})))
+    render(true)
+    ;(async () => {
+      const click = async selector => {
+        const button = host.querySelector(selector)
+        button.click()
+        await new Promise(resolve=>setTimeout(resolve,30))
+        if (button.disabled) throw Error('选择后按钮不可用')
+      }
+      await click('.primary')
+      const cancelled = choices.length === 0 && host.textContent.includes('/current')
+      await click('.primary')
+      await click('.soft-button')
+      render(false)
+      await click('.primary')
+      window.finishFixture({cancelled, calls, choices})
+    })().catch(error=>window.finishFixture({error:String(error)}))
+  `, { nativePlatform:'macos', waitForResult:true })
+  const expected = '/documents/Motion'
+  const open = { action:'open', expected, selected:expected }
+  assert.deepEqual(result, {
+    cancelled:true, calls:Array(2).fill(['plugin:dialog|open',expected,true]),
+    choices:[open, {action:'separate',expected}, open],
+  })
+})

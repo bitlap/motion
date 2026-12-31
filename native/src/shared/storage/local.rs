@@ -22,6 +22,9 @@ use tauri::{
 #[cfg(all(desktop, not(feature = "macos-app-store")))]
 use std::process::Command;
 
+#[cfg(target_os = "macos")]
+pub(crate) mod channels;
+
 static PROFILE_LOCK: Mutex<Vec<File>> = Mutex::new(Vec::new());
 
 pub(crate) fn release_profile_lock() {
@@ -34,7 +37,7 @@ pub(crate) fn release_profile_lock() {
         .clear();
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     System,
@@ -52,7 +55,10 @@ pub struct StorageSettings {
     custom_directory: bool,
 }
 
+#[derive(Clone)]
 struct StoragePaths {
+    #[cfg(target_os = "macos")]
+    shared_root: Option<PathBuf>,
     settings_file: PathBuf,
     default_directory: PathBuf,
     legacy_library: PathBuf,
@@ -227,6 +233,8 @@ fn paths(app: &AppHandle) -> Result<StoragePaths, String> {
     #[cfg(all(desktop, not(feature = "macos-app-store")))]
     let previous_default = None;
     let paths = StoragePaths {
+        #[cfg(target_os = "macos")]
+        shared_root,
         settings_file: config.join("settings.json"),
         default_directory: data.join("motion"),
         legacy_library,
@@ -254,6 +262,20 @@ impl StoragePaths {
             self.settings_file.clone(),
             serde_json::to_string_pretty(settings).map_err(error)?,
         )
+    }
+
+    // 界面正在使用原库时，切换失败必须继续指向原库，防止后续编辑写入副本。
+    fn commit_change(
+        &self,
+        previous: &StorageSettings,
+        next: &StorageSettings,
+    ) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        if self.shared_root.is_some() {
+            return channels::commit_change(self, previous, next);
+        }
+        let _ = previous;
+        self.save(next)
     }
 
     #[cfg(any(all(desktop, not(feature = "macos-app-store")), test))]
@@ -318,7 +340,7 @@ impl StoragePaths {
         Ok(())
     }
 
-    fn load(&self, initial_theme: Theme) -> Result<StorageSettings, String> {
+    fn saved(&self, initial_theme: Theme) -> Result<Option<StorageSettings>, String> {
         let mut saved: Option<StorageSettings> = load_document(self.settings_file.clone())?
             .map(|text| serde_json::from_str(&text).map_err(error))
             .transpose()?;
@@ -326,6 +348,18 @@ impl StoragePaths {
         if self.previous_default.is_some() && library_migration::pending(config)? {
             saved = Some(self.resume_legacy_migration(config, saved, initial_theme)?);
         }
+        Ok(saved)
+    }
+
+    fn load(&self, initial_theme: Theme) -> Result<StorageSettings, String> {
+        self.load_saved(initial_theme, self.saved(initial_theme)?)
+    }
+
+    fn load_saved(
+        &self,
+        initial_theme: Theme,
+        saved: Option<StorageSettings>,
+    ) -> Result<StorageSettings, String> {
         let old_defaults = || self.previous_default.iter().chain(&self.legacy_documents);
         if let Some(settings) = saved {
             #[cfg(mobile)]
@@ -408,7 +442,7 @@ impl StoragePaths {
     fn relocate(
         &self,
         directory: PathBuf,
-        mut settings: StorageSettings,
+        settings: StorageSettings,
     ) -> Result<StorageSettings, String> {
         if !directory.is_absolute() {
             return Err("请选择有效的本机目录".into());
@@ -448,10 +482,13 @@ impl StoragePaths {
         // 完整副本可用后才切换配置；复制失败不会改变当前资料库指向，原目录保留。
         #[cfg(feature = "macos-app-store")]
         let directory = base;
-        settings.data_directory = directory;
-        settings.custom_directory = true;
-        self.save(&settings)?;
-        Ok(settings)
+        let next = StorageSettings {
+            data_directory: directory,
+            custom_directory: true,
+            ..settings.clone()
+        };
+        self.commit_change(&settings, &next)?;
+        Ok(next)
     }
 }
 
@@ -468,9 +505,13 @@ impl StorageSettings {
 }
 
 pub fn library(app: &AppHandle) -> Result<PathBuf, String> {
-    paths(app)?.load(Theme::System)?.library()
+    let paths = paths(app)?;
+    #[cfg(target_os = "macos")]
+    channels::require_ready(&paths)?;
+    paths.load(Theme::System)?.library()
 }
 
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub async fn load_storage_settings(
     app: AppHandle,
@@ -488,9 +529,16 @@ pub async fn load_storage_settings(
 pub fn save_theme(app: AppHandle, theme: Theme) -> Result<(), String> {
     let _guard = SAVE_LOCK.lock().map_err(error)?;
     let paths = paths(&app)?;
-    let mut settings = paths.load(theme)?;
-    settings.theme = theme;
-    paths.save(&settings)
+    #[cfg(target_os = "macos")]
+    channels::require_ready(&paths)?;
+    let settings = paths.load(theme)?;
+    paths.commit_change(
+        &settings,
+        &StorageSettings {
+            theme,
+            ..settings.clone()
+        },
+    )
 }
 
 #[tauri::command]
@@ -507,6 +555,8 @@ pub async fn change_data_directory(
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = SAVE_LOCK.lock().map_err(error)?;
         let paths = paths(&app)?;
+        #[cfg(target_os = "macos")]
+        channels::require_ready(&paths)?;
         paths.relocate(directory, paths.load(Theme::System)?)
     })
     .await
@@ -657,6 +707,8 @@ mod tests {
 
     fn fixture(root: &Path) -> StoragePaths {
         StoragePaths {
+            #[cfg(target_os = "macos")]
+            shared_root: None,
             settings_file: root.join(".motion/settings.json"),
             default_directory: root.join("ApplicationData/motion"),
             legacy_library: root.join("legacy"),

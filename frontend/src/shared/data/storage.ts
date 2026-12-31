@@ -1,7 +1,7 @@
 import { validateTasks } from '../tasks/validate'
 import { validateFiles } from '../files/parts'
 import { deletedWorkspacePages, mergeDeletionPages, validDeletionPages } from '../sync/deletions'
-import { translate } from '../i18n'
+import { translate, type LanguagePreference } from '../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
@@ -268,8 +268,12 @@ export async function hashAsset(bytes: Uint8Array) {
 export const downloadImageAsset = (id: string, filename: string) => invoke<boolean>('download_image', { id, filename })
 
 export type NativeStorageSettings = { dataDirectory: string; theme: Theme }
-export const loadNativeStorage = (initialTheme: Theme) =>
-  invoke<NativeStorageSettings>('load_storage_settings', { initialTheme })
+export type LibraryCandidate = { directory: string; current: string | null; authorize: boolean }
+export type LibraryDecision = { action: 'open'; expected: string; selected: string } | { action: 'separate'; expected: string }
+type StorageStartup = (NativeStorageSettings | { candidate: LibraryCandidate; theme: Theme }) & { language?: LanguagePreference }
+export const loadNativeStorage = (initialTheme: Theme, initialLanguage: LanguagePreference, choice?: LibraryDecision) =>
+  invoke<StorageStartup>('load_storage_settings', { initialTheme, initialLanguage, choice })
+export const saveMacLanguage = (language: LanguagePreference) => invoke<void>('save_mac_language', { language })
 export const saveNativeTheme = (theme: Theme) => invoke<void>('save_theme', { theme })
 export const changeDesktopDirectory = (directory: string) =>
   invoke<NativeStorageSettings>('change_data_directory', { directory })

@@ -2,7 +2,7 @@ import { LoginItem } from '../../../platform/desktop/LoginItem'
 import { WebAccess } from '../../../platform/desktop/WebAccess'
 import { supportsWebHost } from '../../../platform/desktop/webHost'
 import { hosted, disconnect } from '../../../platform/web/client'
-import { isAndroid, isDesktop, isMacAppStore, supportsUpdater } from '../../../platform/runtime'
+import { isAndroid, isDesktop, isMacAppStore, isMacDesktop, supportsUpdater } from '../../../platform/runtime'
 import { HelpGuide } from '../../ui/HelpGuide'
 import { AppInformation } from '../../ui/AppInformation'
 import { languages, setLocale, useLanguagePreference, useTranslation, type LanguagePreference } from '../../i18n'
@@ -11,7 +11,7 @@ import { ChevronDown, Cloud, HardDrive, Settings2, Info, CircleHelp } from 'luci
 import { CloudSyncSettings } from '../../sync/CloudSyncPanels'
 import type { CloudSync } from '../../sync/useCloudSync'
 import type { Preferences, Theme } from '../../ui/preferences'
-import { chooseDataDirectory, isNative, isMobile, type NativeStorageSettings } from '../../data/storage'
+import { chooseDataDirectory, saveMacLanguage, isNative, isMobile, type NativeStorageSettings } from '../../data/storage'
 import { Modal } from '../../ui/primitives'
 import { StorageUsage } from './StorageUsage'
 import { SettingRow } from '../../ui/SettingRow'
@@ -49,6 +49,7 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
   const blocked = moving || managing || cloud.changingTarget
   const [savingTheme, setSavingTheme] = useState(false)
   const [storageError, setStorageError] = useState('')
+  const [savingLanguage, setSavingLanguage] = useState(false)
   const [languageError, setLanguageError] = useState(false)
 
   async function chooseDirectory(current: string) {
@@ -99,10 +100,15 @@ export function SettingsPanel({ manageSync, showBackups, section, select, displa
         </SettingRow>
         <SettingRow label={t('语言')} htmlFor="settings-language">
           <div className="settings-select">
-            <select id="settings-language" value={language} onChange={event => {
+            <select id="settings-language" value={language} disabled={savingLanguage} onChange={async event => {
+              const value = event.currentTarget.value as LanguagePreference
+              setSavingLanguage(true)
               setLanguageError(false)
-              try { setLocale(event.currentTarget.value as LanguagePreference) }
-              catch { setLanguageError(true) }
+              try {
+                if (isMacDesktop) await saveMacLanguage(value)
+                setLocale(value)
+              } catch { setLanguageError(true) }
+              finally { setSavingLanguage(false) }
             }}>
               <option value="system">{t('跟随系统')}</option>
               {Object.entries(languages).map(([id, label]) => <option key={id} value={id} lang={id}>{label}</option>)}
