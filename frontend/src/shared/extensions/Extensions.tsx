@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CalendarDays, ClipboardList, Search } from 'lucide-react'
 import { ClipboardManager } from './clipboard/Manager'
 import { configureClipboard, type InsertClip } from './clipboard/history'
@@ -23,8 +23,8 @@ const extensions = [{
   configure: (next: ExtensionPreferences) => invoke<void>('save_calendar_settings', {
     settings: { ...next.calendar, enabled: !!next.enabled.calendar },
   }),
-  Content: ({ preferences, change }: ContentProps) =>
-    <CalendarPreferences enabled={!!preferences.enabled.calendar} settings={preferences.calendar} change={calendar => { void change({ ...preferences, calendar }).catch(() => {}) }} />,
+  Content: ({ preferences, change, sync }: ContentProps) =>
+    <CalendarPreferences sync={sync} enabled={!!preferences.enabled.calendar} settings={preferences.calendar} change={calendar => { void change({ ...preferences, calendar }).catch(() => {}) }} />,
 }, {
   id: 'clipboard',
   name: '剪贴板历史',
@@ -32,8 +32,8 @@ const extensions = [{
   available: isMacDesktop,
   Icon: ClipboardList,
   configure: (next: ExtensionPreferences) => configureClipboard(next.clipboard, !!next.enabled.clipboard, true),
-  Content: ({ preferences, change, insert }: ContentProps) =>
-    <ClipboardManager config={preferences.clipboard} enabled={!!preferences.enabled.clipboard} insert={insert}
+  Content: ({ preferences, change, insert, sync }: ContentProps) =>
+    <ClipboardManager sync={sync} config={preferences.clipboard} enabled={!!preferences.enabled.clipboard} insert={insert}
       save={(clipboard, enabled) => change({ ...preferences, clipboard, enabled: { ...preferences.enabled, clipboard: enabled } })} />,
 }] as const
 
@@ -41,7 +41,7 @@ type PreferencesProps = {
   preferences: ExtensionPreferences
   change: (preferences: ExtensionPreferences) => void
 }
-type ContentProps = { preferences: ExtensionPreferences; change: (value: ExtensionPreferences) => Promise<void>; insert?: InsertClip }
+type ContentProps = { sync?: ReactNode; preferences: ExtensionPreferences; change: (value: ExtensionPreferences) => Promise<void>; insert?: InsertClip }
 
 export function ExtensionsPanel({ cloud, openSync, preferences, change, initial, close, insert }: PreferencesProps & {
   cloud?: CloudSync; openSync?: () => void
@@ -97,11 +97,11 @@ export function ExtensionsPanel({ cloud, openSync, preferences, change, initial,
           <div><h3>{t(current.name)}</h3><p>{t(current.description)}</p></div>
           {current.available && <ExtensionSwitch name={t(current.name)} enabled={!!preferences.enabled[current.id]} disabled={saving || !!preferences.errors[current.id]} change={toggle} />}
         </header>
-        {cloud && current.available && <ExtensionControls cloud={cloud} plugin={current.id} open={openSync} />}
         {failure?.id === current.id && <p role="alert">{failure.message}</p>}
         <div className="extension-content" inert={saving}>
           {preferences.errors[current.id] ? <p role="alert">{t(preferences.errors[current.id]!)}</p>
-            : current.available ? <current.Content preferences={preferences} change={save} insert={insert} />
+            : current.available ? <current.Content preferences={preferences} change={save} insert={insert}
+              sync={cloud && <ExtensionControls cloud={cloud} plugin={current.id} open={openSync} details />} />
             : <p className="extensions-empty">{t('此扩展仅在 macOS 客户端可用。')}</p>}
         </div>
       </section> : <p className="extensions-empty">{t('没有找到匹配的扩展')}</p>}

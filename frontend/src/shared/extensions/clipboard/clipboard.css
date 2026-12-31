@@ -15,9 +15,9 @@
 .clip-bottom, .clip-record small, .clip-record time, .clip-day, .clip-detail dl, .clip-card footer { font-size: 12px; color: var(--muted); }
 .clip-counts { white-space: nowrap; }
 .clip-counts span + span { border-left: 1px solid var(--line); padding-left: 10px; }
-.clip-tabs { margin-top: 14px; gap: 24px; color: var(--muted); }
-.clip-tabs button[aria-pressed] { height: 37px; border-bottom: 2px solid transparent; font-size: 14px; font-weight: 550; }
-.clip-tabs button[aria-pressed=true] { border-color: currentColor; color: var(--accent); }
+.clip-tabs { flex: none; margin-top: 14px; gap: 24px; }
+.clip-results:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.clip-manager .extension-sync-pane { padding-block: 14px; overflow: auto; }
 .clip-tabs .soft-button { margin-inline-start: auto; }
 .clip-manager [role=alert] { padding-top: 6px; color: var(--text-red); }
 .clip-manager [role=alert] button, .clip-notice button { margin-left: 14px; color: var(--accent); }
@@ -72,7 +72,7 @@ span.clip-icon { background: var(--kind); color: white; display: grid; place-ite
 .clip-bottom { min-height: 44px; gap: 12px; }
 .clip-bottom > span { margin-right: auto; }
 .clip-bottom button { gap: 5px; height: 28px; }
-.clip-bottom button:hover, .clip-tabs button:hover { color: var(--accent); }
+.clip-bottom button:hover, .clip-tabs .soft-button:hover { color: var(--accent); }
 .clip-settings { padding-top: 14px; overflow: auto; }
 .clip-settings > :not(p) { justify-content: space-between; min-height: 64px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .clip-settings small { display: block; margin-top: 4px; color: var(--muted); }

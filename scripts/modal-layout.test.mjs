@@ -701,6 +701,46 @@ test('搜索预览、导出和同步管理使用同一空间数据，备份默�
   assert.deepEqual(result,{preview:true,options:[3,4],status:true,html:true,calls:['list','open','restore'],restored:true})
 })
 
+test('扩展仅在各自的云同步标签展示同步操作，切换标签不触发同步', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    Object.defineProperty(navigator,'platform',{value:'MacIntel'})
+    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'}},transformCallback:()=>1,
+      invoke:async cmd=>cmd==='clipboard_history'?{items:[],total:0,matched:0}:1}
+    const {createRoot}=require('react-dom/client')
+    const {flushSync}=require('react-dom')
+    const {createElement:h}=require('react')
+    require('./frontend/src/shared/i18n/locale').setLocale('zh-CN')
+    const {ExtensionsPanel}=require('./frontend/src/shared/extensions/Extensions')
+    const {defaults}=require('./frontend/src/shared/extensions/preferences')
+    const requests=[]
+    const cloud={extensions:{prefs:{enabled:false},reports:{}},run:id=>requests.push(id)}
+    const root=createRoot(document.body.appendChild(document.createElement('div')))
+    const render=()=>flushSync(()=>root.render(h(ExtensionsPanel,{preferences:defaults(),cloud,close(){},openSync(){}})))
+    const find=q=>document.querySelector(q)
+    const click=el=>flushSync(()=>el.click())
+    const sync=()=>click(find('[role=tab]:last-child'))
+    const control=()=>find('.extension-sync [role=switch]')
+    render()
+    const initial=!control() && find('[role=tab]:last-child').textContent==='云同步'
+    sync()
+    const disconnected=control().disabled && find('.extension-sync').textContent.includes('未配置云同步')
+    cloud.config={provider:'cos',bucket:'test'}
+    cloud.extensions={prefs:{enabled:true,calendar:true,clipboard:true},locked:true,reports:{}}
+    render()
+    const calendar=control().ariaLabel
+    click([...document.querySelectorAll('.extension-sync button')].find(b=>b.textContent==='立即同步'))
+    click(find('.extension-list-item:last-child'))
+    const history=!control() && find('[role=tab]:last-child').textContent==='云同步'
+    sync()
+    const clipboard=control().ariaLabel
+    const password=!!find('.extension-pass input')
+    click(find('[role=tab]:first-child'))
+    finishFixture({initial,disconnected,calendar,history,clipboard,password,cleared:!find('.extension-pass'),requests})
+  `, { nativePlatform: 'macos', virtualTimeBudget: 3000 })
+  assert.deepEqual(result, { initial:true, disconnected:true, calendar:'日历偏好', history:true,
+    clipboard:'剪贴板收藏', password:true, cleared:true, requests:['calendar'] })
+})
+
 test('Mac 扩展同步默认全关，未解锁不访问收藏，更换目标恢复默认', {
   skip: !chrome && '需要浏览器运行扩展面板检查。',
 }, async () => {

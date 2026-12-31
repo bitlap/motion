@@ -102,9 +102,9 @@ export function ExtensionControls({
         return (
           <div key={id} className="extension-sync-item">
             <div className="extension-sync-line">
-              <span>{plugin ? t('云同步') : names[id]}</span>
-              <small>{status}</small>
-              {plugin && (
+              <span>{names[id]}</span>
+              <small>{plugin && !cloud.config ? t('未配置云同步') : status}</small>
+              {plugin && open && (
                 <button type="button" className="soft-button" onClick={open}>
                   {t('同步管理')}
                 </button>
@@ -133,6 +133,7 @@ export function ExtensionControls({
                 change={(v) => ext.change(id, v)}
               />
             </div>
+            {plugin && cloud.config && !prefs.enabled && <small>{t('请先在同步管理中开启扩展同步')}</small>}
             {details && (
               <small>
                 {id === 'calendar' ? t('日期、时间格式、农历与节假日等偏好') : t('收藏内容、图片和分组 · 端到端加密')}
@@ -145,7 +146,7 @@ export function ExtensionControls({
               </small>
             )}
             {on && stat?.error && <small role="alert">{t(stat.error)}</small>}
-            {needsKey && !plugin && <Password key={cloud.config && storageTarget(cloud.config)} cloud={cloud} />}
+            {needsKey && <Password key={cloud.config && storageTarget(cloud.config)} cloud={cloud} />}
           </div>
         )
       })}

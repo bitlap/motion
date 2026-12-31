@@ -1,5 +1,6 @@
+import { useExtensionTabs } from '../ExtensionTabs'
 import { Shortcut } from '../Shortcut'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ClipboardList, Copy, CornerDownLeft, Ellipsis, Expand, ListFilter, PanelBottom, Plus, Search, Star, Trash2, X } from 'lucide-react'
 import { useLocale, useTranslation } from '../../i18n'
 import { Modal } from '../../ui/primitives'
@@ -8,17 +9,24 @@ import { Preview, Source } from './Preview'
 import './clipboard.css'
 
 type Props = {
+  sync?: ReactNode
   config: ClipboardConfig; enabled: boolean; insert?: InsertClip
   save: (value: ClipboardConfig, enabled: boolean) => Promise<void>
 }
 
 type Confirm = { title: string; text: string; action: () => void; button: string }
-export function ClipboardManager({ config, enabled, save, insert }: Props) {
+export function ClipboardManager({ config, enabled, save, insert, sync }: Props) {
   const t = useTranslation()
   const locale = useLocale()
   const { result, filter, change, current, select, loading, edit, error } = useHistory()
-  const [tab, showTab] = useState(0)
   const [period, setPeriod] = useState(0)
+  const { tabs, tab, pane, showSync, syncPane } = useExtensionTabs(
+    t('剪贴板历史'), [t('历史记录'), t('收藏夹'), t('设置')], sync, index => {
+      if (index > 1 || !!filter.favorite === (index === 1)) return
+      setPeriod(0)
+      change({ favorite: index === 1, query: '', group: '', kind: '', since: undefined, until: undefined })
+    },
+  )
   const [hidden, fold] = useState<string[]>([])
   const [popup, setPopup] = useState<'preview' | 'new' | 'boards'>()
   const [confirm, ask] = useState<Confirm>()
@@ -96,7 +104,7 @@ export function ClipboardManager({ config, enabled, save, insert }: Props) {
     }
   }
   return <div className="clip-manager" onKeyDown={e => {
-    if (e.nativeEvent.isComposing || popup || confirm || tab === 2 || !clip || !(e.target instanceof HTMLElement)
+    if (e.nativeEvent.isComposing || popup || confirm || tab >= 2 || !clip || !(e.target instanceof HTMLElement)
       || e.target.closest('select,button,dialog:not(.extensions-dialog)')) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
@@ -104,19 +112,20 @@ export function ClipboardManager({ config, enabled, save, insert }: Props) {
     } else if (e.key === ' ' && !e.target.closest('input')) { e.preventDefault(); setPopup('preview') }
     else if (e.key === 'Enter' && !loading) { e.preventDefault(); copy(clip) }
   }}>
-    <div className="clip-tabs">{['历史记录', '收藏夹', '设置'].map((label, i) =>
-      <button key={label} aria-pressed={tab === i} onClick={() => { showTab(i); setPeriod(0); change({ favorite: i === 1, query: '', group: '', kind: '', since: undefined, until: undefined }) }}>{t(label)}</button>)}
+    <div className="clip-tabs">{tabs}
       <button className="soft-button" onClick={() => void run(() => openCards())}><PanelBottom size={16}/>{t('底部卡片')}</button>
     </div>
-    {(problem || error) && <div role="alert">{problem || error}<button onClick={() => { report(''); change({}) }}>{t('重试')}</button></div>}
-    {tab === 2 ? <div className="clip-settings">
+    {syncPane}
+    {!showSync && (problem || error) && <div role="alert">{problem || error}<button onClick={() => { report(''); change({}) }}>{t('重试')}</button></div>}
+    <div {...pane(2)} className="clip-settings">
       <div><span>{t('底部卡片快捷键')}<small>{t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut} save={shortcut => update({ shortcut })}/></div>
       <label><span>{t('保留历史记录')}</span><select value={config.days} onChange={e => update({ days: Number(e.target.value) })}>
         {durations.map(days => <option key={days} value={days}>{days === 365 ? t('1 年') : days ? t('{0} 天', days) : t('永久保留')}</option>)}</select></label>
       <label className="extension-option">{t('清理时保留收藏')}<input type="checkbox" checked={config.protect} onChange={() => update({ protect: !config.protect })}/></label>
       <div>{t('清理历史记录')}<button className="soft-button destructive-button" disabled={!result?.total || loading} onClick={() => clear()}>{t('清理全部')}</button></div>
-      <p>{t('普通历史仅保存在本机。可单独同步收藏，停用后仍按保留规则清理。')}</p>
-    </div> : <>
+      <p>{t('普通历史仅保存在本机。停用后仍按保留规则清理。')}</p>
+    </div>
+    {[0, 1].map(index => <div key={index} {...pane(index)} className="clip-results">{index === tab && <>
       <div className="clip-filters">
         <label className="extensions-search"><Search size={15}/><input type="search" value={filter.query ?? ''} placeholder={t('搜索内容或来源应用')} onChange={e => change({ query: e.target.value })}/></label>
         <label><CalendarDays size={15}/><select aria-label={t('时间范围')} value={period} onChange={e => {
@@ -175,8 +184,8 @@ export function ClipboardManager({ config, enabled, save, insert }: Props) {
           {result.page + 1} / {pages}<button title={t('下一页')} disabled={result.page + 1 >= pages || loading} onClick={() => change({ page: result.page + 1 })}><ChevronRight size={14}/></button></>}
         {!!days.length && <button onClick={() => fold(hidden.length ? [] : days)}><ChevronsDownUp size={14}/>{hidden.length ? t('全部展开') : t('全部收起')}</button>}
       </div>
-    </>}
-    {notice && <div className="clip-notice" role="status">{notice.message}{notice.undo && <button onClick={() => mutate({ action: 'undo', token: notice.undo! })}>{t('撤销')}</button>}</div>}
+    </>}</div>)}
+    {!showSync && notice && <div className="clip-notice" role="status">{notice.message}{notice.undo && <button onClick={() => mutate({ action: 'undo', token: notice.undo! })}>{t('撤销')}</button>}</div>}
     {popup === 'preview' && clip && <Modal title={t('预览')} wide className="clip-large" close={() => setPopup(undefined)}><div className="clip-preview"><Preview key={clip.id} clip={clip}/></div></Modal>}
     {popup === 'boards' && clip && <Modal title={t('收藏分组')} close={() => setPopup(undefined)}>
       {boards.map(g => <label className="extension-option" key={g}>{boardName(g)}<input type="checkbox" disabled={pending} checked={clip.groups.includes(g)} onChange={() => { star(clip, g); setPopup(undefined) }}/></label>)}

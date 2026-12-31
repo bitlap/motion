@@ -1,7 +1,8 @@
-import { useState, useId, useRef, type CSSProperties } from 'react'
+import { useState, useRef, type CSSProperties, type ReactNode } from 'react'
 import { ChevronUp, ChevronDown, GripVertical, RotateCcw } from 'lucide-react'
 import { useLocale, useTranslation, type Locale } from '../i18n'
 import { notificationError, replaceNotifications, requestNotifications } from '../../platform/desktop/notifications'
+import { useExtensionTabs } from './ExtensionTabs'
 import { Shortcut } from './Shortcut'
 import {
   calendarOptions,
@@ -16,7 +17,6 @@ import { lunarDate } from './calendar-labels'
 import { dateId, hasSchedule } from './holiday-schedules'
 import { CalendarMonth, useClock } from './Calendar'
 
-const tabs = ['时钟', '月历', '外观', '提醒通知'] as const
 const labels = { date: '显示日期', weekday: '显示星期', time: '显示时间', lunar: '菜单栏农历', text: '自定义文字' }
 const fields = {
   date: 'showDate',
@@ -62,24 +62,21 @@ export function CalendarPreferences({
   settings: s,
   change,
   enabled = true,
+  sync,
 }: {
   settings: CalendarSettings
   change: (settings: CalendarSettings) => void
   enabled?: boolean
+  sync?: ReactNode
 }) {
   const t = useTranslation(),
     locale = useLocale()
-  const id = useId()
-  const [tab, setTab] = useState(0)
+  const { tabs, pane, showSync, syncPane } = useExtensionTabs(
+    t('日历设置'),
+    [t('时钟'), t('月历'), t('外观'), locale === 'zh-CN' ? '提醒' : t('提醒通知')],
+    sync,
+  )
   const [previewDay, setPreviewDay] = useState(() => dateId(new Date()))
-  function pane(index: number) {
-    return {
-      id: id + '-panel-' + index,
-      role: 'tabpanel',
-      'aria-labelledby': id + '-tab-' + index,
-      hidden: index !== tab,
-    }
-  }
   const [error, report] = useState('')
   const [asking, setAsking] = useState(false)
   const [sent, setSent] = useState(false)
@@ -162,35 +159,9 @@ export function CalendarPreferences({
   const reminder = !!(s.remindStart || s.remindEnd || s.remindWork)
   return (
     <div className="calendar-preferences">
-      <div className="calendar-controls">
-        <div className="calendar-tabs" role="tablist" aria-label={t('日历设置')}>
-          {tabs.map((label, index) => (
-            <button
-              key={label}
-              type="button"
-              role="tab"
-              id={id + '-tab-' + index}
-              aria-selected={index === tab}
-              aria-controls={id + '-panel-' + index}
-              tabIndex={index === tab ? 0 : -1}
-              onClick={() => setTab(index)}
-              onKeyDown={(event) => {
-                const next = {
-                  ArrowLeft: (index + tabs.length - 1) % tabs.length,
-                  ArrowRight: (index + 1) % tabs.length,
-                  Home: 0,
-                  End: tabs.length - 1,
-                }[event.key]
-                if (next === undefined) return
-                event.preventDefault()
-                setTab(next)
-                event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
-              }}
-            >
-              {label === '提醒通知' && locale === 'zh-CN' ? '提醒' : t(label)}
-            </button>
-          ))}
-        </div>
+      <div className="calendar-tabs">{tabs}</div>
+      {syncPane}
+      <div className="calendar-controls" hidden={showSync}>
         <div {...pane(0)} className="extension-options">
           {order.map((part, index) => (
             <div
@@ -367,6 +338,7 @@ export function CalendarPreferences({
       </div>
       <section
         className="calendar-preview"
+        hidden={showSync}
         aria-label={t('日历预览')}
         data-theme={
           s.appearance === 'system'

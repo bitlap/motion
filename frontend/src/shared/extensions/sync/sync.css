@@ -1,5 +1,7 @@
 .extension-sync { min-width: 0; font-size: 13px; }
 .extension-sync-line { display: flex; align-items: center; gap: 10px; min-height: 42px; }
+.extension-sync-pane .extension-sync-line { flex-wrap: wrap; }
+.extension-sync-pane .extension-sync-line > span { font-size: 14px; font-weight: 550; flex-basis: max-content; }
 .extension-sync-line > :first-child { flex: 1; }
 .settings-sync-controls .extension-sync { border-block: 1px solid var(--line); padding: 6px 0; }
 .settings-sync-controls .extension-sync-item { padding-left: 16px; }
