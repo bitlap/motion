@@ -12,7 +12,7 @@ const FILE: &str = "public.file-url";
 const PNG: &str = "public.png";
 const SELF: &str = "org.bitlap.motion.clipboard-replay";
 
-fn classify(value: &str) -> (&'static str, &'static str) {
+pub(super) fn classify(value: &str) -> (&'static str, &'static str) {
     let trimmed = value.trim();
     if trimmed.starts_with('#')
         && matches!(trimmed.len(), 4 | 5 | 7 | 9)
@@ -143,6 +143,7 @@ fn capture_with_source(
         image: Vec::new(),
         thumb: None,
         icon: None,
+        rich: None,
     };
     if has(FILE) {
         // 只记录 Finder 提供的文件引用，绝不读取引用指向的文件。
@@ -174,6 +175,13 @@ fn capture_with_source(
         if entry.text.trim().is_empty() || entry.text.len() > 2 * 1024 * 1024 {
             return None;
         }
+        entry.rich = ["public.rtf", "public.html"]
+            .into_iter()
+            .filter(|t| has(t))
+            .find_map(|t| {
+                let data = board.dataForType(&NSString::from_str(t))?;
+                (data.len() <= 2 * 1024 * 1024).then(|| (t.into(), data.to_vec()))
+            });
         let (kind, format) = classify(&entry.text);
         entry.kind = kind;
         entry.format = format.into();
@@ -193,6 +201,9 @@ fn capture_with_source(
 pub fn replay(board: &NSPasteboard, body: &Body) -> bool {
     board.clearContents();
     board.setString_forType(&NSString::from_str("1"), &NSString::from_str(SELF));
+    if let Some((flavor, data)) = &body.rich {
+        board.setData_forType(Some(&NSData::with_bytes(data)), &NSString::from_str(flavor));
+    }
     match body.kind.as_str() {
         "image" => board.setData_forType(
             Some(&NSData::with_bytes(&body.image)),
@@ -219,7 +230,24 @@ mod tests {
             board.clearContents();
             assert!(board
                 .setString_forType(&NSString::from_str("SELECT 1;"), &NSString::from_str(TEXT)));
-            assert_eq!(read().unwrap().format, "SQL");
+            let flavor = NSString::from_str("public.html");
+            let html = NSData::with_bytes(b"<b>SELECT 1;</b>");
+            board.setData_forType(Some(&html), &flavor);
+            let sql = read().unwrap();
+            assert_eq!(sql.format, "SQL");
+            assert_eq!(sql.rich.as_ref().unwrap().1, html.to_vec());
+            assert!(replay(
+                &board,
+                &Body {
+                    kind: "code".into(),
+                    text: sql.text,
+                    rich: sql.rich,
+                    ..Body::default()
+                }
+            ));
+            assert_eq!(board.dataForType(&flavor).unwrap().to_vec(), html.to_vec());
+            board.clearContents();
+            board.setString_forType(&NSString::from_str("private"), &NSString::from_str(TEXT));
             board.setString_forType(
                 &NSString::from_str("1"),
                 &NSString::from_str("org.nspasteboard.ConcealedType"),
@@ -235,6 +263,7 @@ mod tests {
                 &Body {
                     kind: "image".into(),
                     text: String::new(),
+                    rich: None,
                     image: item.image
                 }
             ));

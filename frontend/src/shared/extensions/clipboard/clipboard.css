@@ -138,3 +138,47 @@ span.clip-icon { background: var(--kind); color: white; display: grid; place-ite
   @keyframes clip-enter { from { transform: translateY(5px); } }
   .clip-record, .clip-card { transition: background-color 120ms, box-shadow 120ms; }
 }
+
+.clip-source-select { max-width: 110px; }
+.clip-rail { flex: none; position: relative; }
+.clip-rail .clip-card { position: absolute; top: 0; bottom: 0; cursor: default; user-select: none; }
+.clip-card[data-selected=true] { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px #5198fa; }
+.clip-card > div:first-child > span { min-width: 0; }
+.clip-card strong, .clip-queue li span, .clip-filter-panel > button { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clip-card strong { font-weight: 550; }
+.clip-card > div:first-child b { display: grid; place-items: center; border-radius: 50%; width: 26px; height: 26px; flex: none; background: #ffffff36; }
+.clip-tools > button[aria-pressed=true], .clip-progress { color: var(--accent); background: var(--clip-selected); }
+.clip-progress { display: flex; align-items: center; gap: 5px; border-radius: 6px; padding: 6px 10px; }
+.clip-tray [role=status] button { display: inline-flex; margin-left: 12px; color: var(--accent); }
+:is(.clip-tray,.clip-manager) mark { color: inherit; background: #f2be4366; border-radius: 3px; }
+.clip-pop, .clip-editor {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 6px 25px #0003; padding: 5px; z-index: 12; max-height: calc(100dvh - 16px); overflow: auto;
+}
+.clip-pop { position: absolute; display: flex; align-items: flex-start; }
+.clip-actions { width: 194px; }
+.clip-actions button { display: flex; width: 100%; gap: 10px; border-radius: 6px; align-items: center; height: 29px; padding: 0 9px; }
+.clip-actions button :is(kbd,svg:last-child) { margin-left: auto; color: var(--muted); font: inherit; font-size: 11px; }
+.clip-actions button > span { width: 14px; }
+.clip-actions button[aria-expanded=true], .clip-pop button:not(.primary):hover { background: var(--clip-fill); }
+.clip-submenu { align-self: stretch; padding-left: 5px; margin-left: 5px; border-left: 1px solid var(--line); }
+.clip-submenu button { overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.clip-shade { position: absolute; inset: 0; background: #090c163d; display: grid; place-items: center; z-index: 13; }
+.clip-editor { width: min(620px,95%); display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.clip-editor textarea { height: min(49dvh,280px); resize: none; }
+.clip-filter-panel, .clip-merge, .clip-queue { width: 320px; padding: 8px; display: grid; gap: 8px; }
+.clip-filter-panel > :is(div,label), .clip-merge > div, .clip-queue > div, .clip-queue li,
+.clip-pop footer, .clip-editor footer { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.clip-filter-panel select, .clip-pop input:not([type=checkbox]), .clip-editor :is(input,textarea) {
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; color: inherit; background: var(--clip-fill); min-width: 0;
+}
+.clip-filter-panel select { width: 65%; }
+.clip-filter-panel button, .clip-merge button, .clip-queue button, .clip-editor button { border-radius: 6px; padding: 5px 7px; }
+.clip-filter-panel > button { max-width: 290px; text-align: left; }
+.clip-filter-panel button[aria-pressed=true], .clip-merge button[aria-pressed=true] { background: var(--clip-selected); color: var(--accent); }
+.clip-pop footer, .clip-editor footer { justify-content: flex-end; }
+.clip-merge pre, .clip-queue ol { margin: 0; overflow: auto; max-height: min(42dvh,210px); padding: 5px; background: var(--clip-fill); border-radius: 6px; }
+.clip-merge pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.clip-queue li { cursor: grab; }
+.clip-queue li > svg { color: var(--muted); flex: none; }
+.clip-queue li span { flex: 1; }

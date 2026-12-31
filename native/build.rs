@@ -10,7 +10,17 @@ fn main() {
         let source = "src/platform/macos/notifications/center.m";
         println!("cargo:rerun-if-changed={source}");
         println!("cargo:rustc-link-lib=framework=UserNotifications");
-        cc::Build::new()
+        let clipboard = "src/platform/macos/clipboard/system.m";
+        println!("cargo:rerun-if-changed={clipboard}");
+        for name in ["ApplicationServices", "Vision", "ImageIO"] {
+            println!("cargo:rustc-link-lib=framework={name}");
+        }
+        let mut build = cc::Build::new();
+        if std::env::var_os("CARGO_FEATURE_MACOS_APP_STORE").is_none() {
+            build.define("MOTION_DIRECT_PASTE", None);
+        }
+        build
+            .file(clipboard)
             .file(source)
             .flag("-fobjc-arc")
             .flag("-fblocks")

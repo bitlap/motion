@@ -5,7 +5,10 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, C
 import { useLocale, useTranslation } from '../../i18n'
 import { Modal } from '../../ui/primitives'
 import { boardName, bodyOf, copyClip, dayName, durations, kinds, openCards, timeRange, titleOfClip, useHistory, type Clip, type ClipboardConfig, type Edit, type InsertClip } from './history'
-import { Preview, Source } from './Preview'
+import { Match, Preview, Source } from './Preview'
+import { invoke } from '@tauri-apps/api/core'
+import { isMacAppStore } from '../../../platform/runtime'
+import { ClipMenu, ClipEditor, editable, type Editing, type Point } from './Actions'
 import './clipboard.css'
 
 type Props = {
@@ -19,12 +22,14 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
   const t = useTranslation()
   const locale = useLocale()
   const { result, filter, change, current, select, loading, edit, error } = useHistory()
+  const [menu, setMenu] = useState<Point>()
+  const [editing, editor] = useState<Editing>()
   const [period, setPeriod] = useState(0)
   const { tabs, tab, pane, showSync, syncPane } = useExtensionTabs(
     t('剪贴板历史'), [t('历史记录'), t('收藏夹'), t('设置')], sync, index => {
       if (index > 1 || !!filter.favorite === (index === 1)) return
       setPeriod(0)
-      change({ favorite: index === 1, query: '', group: '', kind: '', since: undefined, until: undefined })
+      change({ favorite: index === 1, query: '', group: '', source:'', kind: '', since: undefined, until: undefined })
     },
   )
   const [hidden, fold] = useState<string[]>([])
@@ -70,7 +75,7 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     void run(async () => {
       const [token, count] = await edit(action)
       if (action.action === 'undo') tell({ message: t('已恢复 {0} 条记录', count) })
-      if (action.action === 'clear' || action.action === 'delete') tell({ message: t('已移除 {0} 条记录', count), undo: count ? token : undefined })
+      if (action.action === 'clear' || action.action === 'delete' || (action.action === 'batch' && action.group === undefined)) tell({ message: t('已移除 {0} 条记录', count), undo: count ? token : undefined })
     })
   }
   function clear(day?: string) {
@@ -104,8 +109,15 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     }
   }
   return <div className="clip-manager" onKeyDown={e => {
-    if (e.nativeEvent.isComposing || popup || confirm || tab >= 2 || !clip || !(e.target instanceof HTMLElement)
+    if (e.nativeEvent.isComposing || menu || editing || popup || confirm || tab >= 2 || !clip || !(e.target instanceof HTMLElement)
       || e.target.closest('select,button,dialog:not(.extensions-dialog)')) return
+    if ((e.metaKey||e.ctrlKey) && !e.target.closest('input')) {
+      const key=e.key.toLowerCase()
+      if(key==='r'||(key==='e'&&editable(clip))){e.preventDefault();editor({clip,mode:key==='r'?'rename':'text'})}
+      else if(key==='backspace'&&!e.repeat){e.preventDefault();mutate({action:'delete',id:clip.id})}
+      else if(key==='c' && !window.getSelection()?.toString()){e.preventDefault();copy(clip)}
+      return
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       move(visible.indexOf(clip) + (e.key === 'ArrowDown' ? 1 : -1))
@@ -119,6 +131,14 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     {!showSync && (problem || error) && <div role="alert">{problem || error}<button onClick={() => { report(''); change({}) }}>{t('重试')}</button></div>}
     <div {...pane(2)} className="clip-settings">
       <div><span>{t('底部卡片快捷键')}<small>{t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut} save={shortcut => update({ shortcut })}/></div>
+      <div><span>{t('粘贴下一条快捷键')}</span><Shortcut shortcut={config.nextShortcut??''} save={nextShortcut=>update({nextShortcut})}/></div>
+      {!isMacAppStore && <label className="extension-option"><span>{t('直接粘贴')}<small>{t('需要辅助功能权限。未授权时仅复制。')}</small></span>
+        <input type="checkbox" checked={!!config.direct} onChange={e=>{
+          const direct=e.target.checked
+          if(direct) void invoke('clipboard_access',{request:true}).catch(()=>report(t('操作失败，请重试')))
+          update({direct})
+        }}/></label>}
+      <label className="extension-option"><span>{t('搜索图片中的文字')}<small>{t('在本机识别历史和新增图片')}</small></span><input type="checkbox" checked={!!config.ocr} onChange={e=>update({ocr:e.target.checked})}/></label>
       <label><span>{t('保留历史记录')}</span><select value={config.days} onChange={e => update({ days: Number(e.target.value) })}>
         {durations.map(days => <option key={days} value={days}>{days === 365 ? t('1 年') : days ? t('{0} 天', days) : t('永久保留')}</option>)}</select></label>
       <label className="extension-option">{t('清理时保留收藏')}<input type="checkbox" checked={config.protect} onChange={() => update({ protect: !config.protect })}/></label>
@@ -127,7 +147,9 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     </div>
     {[0, 1].map(index => <div key={index} {...pane(index)} className="clip-results">{index === tab && <>
       <div className="clip-filters">
-        <label className="extensions-search"><Search size={15}/><input type="search" value={filter.query ?? ''} placeholder={t('搜索内容或来源应用')} onChange={e => change({ query: e.target.value })}/></label>
+        <label className="extensions-search"><Search size={15}/><input type="search" maxLength={256} value={filter.query ?? ''} placeholder={t('搜索内容或来源应用')} onChange={e => change({ query: e.target.value })}/></label>
+        <label><select className="clip-source-select" aria-label={t('来源')} value={filter.source??''} onChange={e=>change({source:e.target.value})}>
+          <option value="">{t('全部应用')}</option>{result?.sources?.map(s=><option key={s}>{s}</option>)}</select></label>
         <label><CalendarDays size={15}/><select aria-label={t('时间范围')} value={period} onChange={e => {
           const d = Number(e.target.value)
           setPeriod(d)
@@ -149,9 +171,9 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
               <button className="icon-button" title={t('按天清理')} disabled={loading} onClick={() => clear(day)}><Trash2 size={14}/></button></div>
             {!hidden.includes(day) && items.filter(i => i.day === day).map(c => <div className="clip-record" key={c.id} data-clip={c.id} aria-current={clip === c}
               onClick={() => { select(c.id); list.current?.focus({ preventScroll: true }) }} onDoubleClick={() => copy(c)}
-              onContextMenu={e => { e.preventDefault(); select(c.id); setPopup('boards') }}>
+              onContextMenu={e => { e.preventDefault(); select(c.id); setMenu({x:e.clientX,y:e.clientY}) }}>
               <Source clip={c} icons={result!.icons}/>
-              <div><strong>{titleOfClip(c)}</strong><small>{c.source} · {c.kind === 'code' ? c.format : t(kinds[c.kind])}</small></div>
+              <div><strong><Match text={titleOfClip(c)} query={filter.query}/></strong><small>{c.source} · {c.kind === 'code' ? c.format : t(kinds[c.kind])}</small></div>
               {!!c.groups.length && <Star className="clip-gold" size={12}/>}<time>{new Date(c.stamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
             </div>)}
           </Fragment>)}
@@ -162,9 +184,10 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
             <button className="icon-button" title={t('放大预览')} onClick={() => setPopup('preview')}><Expand size={16}/></button>
             <button className="icon-button" title={t('收藏分组')} onClick={() => setPopup('boards')}><Ellipsis size={17}/></button>
           </div>
-          <div className="clip-preview" key={clip.id}><Preview clip={clip}/></div>
+          <div className="clip-preview" key={clip.id}><Preview clip={clip} query={filter.query}/></div>
           <dl><dt>{t('来源')}</dt><dd><Source clip={clip} icons={result!.icons}/>{clip.source}</dd>
             <dt>{t('复制时间')}</dt><dd>{new Date(clip.stamp).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+            {(clip.copies??0)>1&&<><dt>{t('复制次数')}</dt><dd>{clip.copies}</dd></>}
             <dt>{t('格式')}</dt><dd>{clip.format} · {clip.size < 1024 ? clip.size + ' B' : (clip.size/1024).toFixed(1) + ' KB'}</dd></dl>
           <div><button className="icon-button destructive-button" title={t('删除记录')} onClick={() => mutate({ action: 'delete', id: clip.id })}><Trash2 size={16}/></button>
             <button className="soft-button" onClick={() => copy(clip)}><Copy size={15}/>{t('复制')}</button>
@@ -185,6 +208,10 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
         {!!days.length && <button onClick={() => fold(hidden.length ? [] : days)}><ChevronsDownUp size={14}/>{hidden.length ? t('全部展开') : t('全部收起')}</button>}
       </div>
     </>}</div>)}
+    {menu&&clip&&<ClipMenu items={[clip]} boards={boards} point={menu} close={()=>setMenu(undefined)}
+      edit={mutate} editor={editor} preview={()=>setPopup('preview')} copy={()=>copy(clip)}
+      insert={insert?()=>void run(async()=>insert(clip,await bodyOf(clip.id))):undefined}/>}
+    {editing&&<ClipEditor value={editing} close={()=>editor(undefined)} save={async action=>{await edit(action)}}/>}
     {!showSync && notice && <div className="clip-notice" role="status">{notice.message}{notice.undo && <button onClick={() => mutate({ action: 'undo', token: notice.undo! })}>{t('撤销')}</button>}</div>}
     {popup === 'preview' && clip && <Modal title={t('预览')} wide className="clip-large" close={() => setPopup(undefined)}><div className="clip-preview"><Preview key={clip.id} clip={clip}/></div></Modal>}
     {popup === 'boards' && clip && <Modal title={t('收藏分组')} close={() => setPopup(undefined)}>

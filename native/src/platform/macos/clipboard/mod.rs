@@ -1,4 +1,5 @@
 //! 只在明确启用后观察 macOS 通用剪贴板。窗口与搜索不持有监听线程的状态锁。
+pub mod dispatch;
 pub mod favorites;
 mod pasteboard;
 mod store;
@@ -27,6 +28,12 @@ pub struct Config {
     protect: bool,
     #[serde(default)]
     boards: Vec<String>,
+    #[serde(default)]
+    direct: bool,
+    #[serde(default)]
+    ocr: bool,
+    #[serde(default, rename = "nextShortcut")]
+    next_shortcut: String,
 }
 
 #[derive(Default)]
@@ -41,7 +48,9 @@ pub struct Service {
     watch: Mutex<Watch>,
     changed: Condvar,
     db: Mutex<Option<Connection>>,
-    shortcut: Mutex<Option<Shortcut>>,
+    shortcut: Mutex<[Option<Shortcut>; 2]>,
+    queue: Mutex<dispatch::Queue>,
+    target: Mutex<i32>,
 }
 fn now() -> i64 {
     SystemTime::now()
@@ -89,6 +98,7 @@ fn notify(app: &AppHandle, event: &str) {
     let _ = app.emit_to(ID, event, ());
 }
 pub fn start(app: AppHandle) {
+    dispatch::ocr_worker(app.clone());
     std::thread::spawn(move || {
         let st = app.state::<Service>();
         let mut last = None;
@@ -164,6 +174,7 @@ pub fn start(app: AppHandle) {
 fn show(app: &AppHandle) -> tauri::Result<()> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
+        *handle.state::<Service>().target.lock().unwrap() = dispatch::target();
         let result = super::panel::toggle(&handle, ID, "Motion", |screen| {
             let work = screen.visibleFrame();
             NSRect::new(
@@ -199,26 +210,35 @@ pub fn clipboard_configure(
     }
     let app = window.app_handle();
     let service = app.state::<Service>();
-    let next = if config.enabled && !config.shortcut.is_empty() {
-        let key = config
-            .shortcut
-            .parse::<Shortcut>()
-            .map_err(|_| "shortcut")?;
-        if key.mods.is_empty() {
+    let parse = |raw: &str| -> Result<Option<Shortcut>, String> {
+        if !config.enabled || raw.is_empty() {
+            return Ok(None);
+        }
+        let key = raw.parse::<Shortcut>().map_err(|_| "shortcut")?;
+        // 禁止占用系统粘贴，避免直接粘贴触发自己的快捷键。
+        if key.mods.is_empty() || "Super+KeyV".parse::<Shortcut>().ok() == Some(key) {
             return Err("shortcut".into());
         }
-        Some(key)
-    } else {
-        None
+        Ok(Some(key))
     };
+    let next = [parse(&config.shortcut)?, parse(&config.next_shortcut)?];
+    if next[0].is_some() && next[0] == next[1] {
+        return Err("shortcut".into());
+    }
     let mut registered = service.shortcut.lock().unwrap();
-    let switch = |old: Option<Shortcut>, next: Option<Shortcut>| -> Result<(), String> {
-        // 先试注册新组合，冲突时保留旧组合。
+    let switch = |i: usize, old: Option<Shortcut>, next: Option<Shortcut>| -> Result<(), String> {
+        if old == next {
+            return Ok(());
+        }
         if let Some(key) = next {
             app.global_shortcut()
-                .on_shortcut(key, |app, _, event| {
+                .on_shortcut(key, move |app, _, event| {
                     if event.state() == ShortcutState::Pressed {
-                        let _ = show(app);
+                        if i == 0 {
+                            let _ = show(app);
+                        } else {
+                            dispatch::next(app)
+                        }
                     }
                 })
                 .map_err(|_| "shortcut")?;
@@ -233,19 +253,23 @@ pub fn clipboard_configure(
         }
         Ok(())
     };
-    if *registered != next {
-        switch(*registered, next)?;
+    // 任一注册或设置写入失败时恢复原组合，不提前应用保留规则。
+    switch(0, registered[0], next[0])?;
+    if let Err(e) = switch(1, registered[1], next[1]) {
+        switch(0, next[0], registered[0])?;
+        return Err(e);
     }
-    // 先验证快捷键，再持久化，最后才应用保留期限，写入失败不能触发历史清理。
     if persist == Some(true) {
-        if let Err(error) = extensions::save_clipboard_settings(app, serde_json::json!(config)) {
-            if *registered != next {
-                switch(next, *registered)?;
-            }
-            return Err(error);
+        if let Err(e) = extensions::save_clipboard_settings(app, serde_json::json!(config)) {
+            switch(1, next[1], registered[1])?;
+            switch(0, next[0], registered[0])?;
+            return Err(e);
         }
     }
     *registered = next;
+    if !config.enabled {
+        *service.queue.lock().unwrap() = dispatch::Queue::default();
+    }
     let mut watch = service.watch.lock().unwrap();
     if watch.config.as_ref() != Some(&config) {
         if watch.config.as_ref().map(|c| c.enabled) != Some(config.enabled) {
@@ -253,7 +277,7 @@ pub fn clipboard_configure(
         }
         watch.config = Some(config);
         watch.clean = true;
-        service.changed.notify_one();
+        service.changed.notify_all();
     }
     Ok(())
 }
@@ -292,7 +316,7 @@ pub async fn clipboard_edit(
     edit: store::Edit,
 ) -> Result<(i64, usize), String> {
     allow(&window)?;
-    if window.label() != "main" && !matches!(&edit, store::Edit::Star { .. }) {
+    if window.label() != "main" && matches!(&edit, store::Edit::Clear { .. }) {
         return Err("window".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -300,7 +324,9 @@ pub async fn clipboard_edit(
         let token = now();
         let delete = matches!(
             &edit,
-            store::Edit::Delete { .. } | store::Edit::Clear { .. }
+            store::Edit::Delete { .. }
+                | store::Edit::Clear { .. }
+                | store::Edit::Batch { group: None, .. }
         );
         let count = database(app, |db| store::edit(db, edit, token))?;
         notify(app, "clipboard-change");
@@ -310,7 +336,7 @@ pub async fn clipboard_edit(
                 std::thread::sleep(Duration::from_secs(13));
                 let st = app.state::<Service>();
                 st.watch.lock().unwrap().clean = true;
-                st.changed.notify_one();
+                st.changed.notify_all();
             });
         }
         Ok((token, count))

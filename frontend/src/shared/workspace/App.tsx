@@ -224,7 +224,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
       void configureClipboard(clipboard, !!enabled.clipboard).catch(e => {
         if (e !== 'shortcut') return showError()
         setNotice({ id: key(), message: '快捷键不可用，请换一个组合', error: true })
-        void configureClipboard({ ...clipboard, shortcut: '' }, !!enabled.clipboard).catch(showError)
+        void configureClipboard({ ...clipboard, shortcut: '', nextShortcut: '' }, !!enabled.clipboard).catch(showError)
       })
     })
     const refreshPreferences = () => void loadExtensionPreferences().then(next => { if (active) setExtensions(next) })

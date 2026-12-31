@@ -134,6 +134,10 @@ pub(crate) fn run() {
             #[cfg(target_os = "macos")]
             macos::clipboard::favorites::apply_favorite,
             #[cfg(target_os = "macos")]
+            macos::clipboard::dispatch::clipboard_action,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::dispatch::clipboard_access,
+            #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_copy,
             #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_panel,

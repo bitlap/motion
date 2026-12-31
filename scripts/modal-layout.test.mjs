@@ -1201,3 +1201,78 @@ test('跨渠道资料库选择允许取消授权、重试和保留当前库', { 
     choices:[open, {action:'separate',expected}, open],
   })
 })
+
+test('剪贴板十万条虚拟滚动、跨页选择、右键菜单和粘贴顺序', {skip: !chrome}, async () => {
+  const css = await readFile('frontend/src/shared/extensions/clipboard/clipboard.css','utf8')
+  const result = await runEditorFixture(`
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { ClipboardCards } from './frontend/src/shared/extensions/clipboard/Cards'
+    document.head.appendChild(document.createElement('style')).textContent=${JSON.stringify(css)}
+    const calls=[], edits=[], pages=[]
+    window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
+      if(cmd==='extension_settings')return {enabled:true,direct:true}
+      if(cmd==='clipboard_access')return true
+      if(cmd==='clipboard_edit'){edits.push(args.edit);return [123,2]}
+      if(cmd==='clipboard_action'){
+        calls.push(args.action)
+        return {done:0,pending:(args.action.ids??[]).map(id=>[id,'item '+id])}
+      }
+      if(cmd==='clipboard_history'){
+        const page=args.filter.page??0
+        pages.push(page)
+        const items=Array.from({length:48},(_,i)=>({id:page*48+i+1,summary:'item '+(page*48+i+1),kind:'text',groups:[],source:'test',stamp:0}))
+        return {matched:100000,page,limit:48,items,icons:{},snapshot:1}
+      }
+    }}
+    const find=s=>document.querySelector(s)
+    const cards=()=>Array.from(document.querySelectorAll('.clip-card'))
+    const card=n=>cards().find(c=>c.querySelector('pre')?.textContent==='item '+n)
+    const wait=async(fn,label)=>{
+      for(let i=0;i<100&&!fn();i++) await new Promise(r=>setTimeout(r,20))
+      if(!fn())throw Error(label)
+    }
+    const click=(n,opts={},type='click')=>flushSync(()=>card(n).dispatchEvent(new MouseEvent(type,{bubbles:true,...opts})))
+    const key=(key,opts={})=>flushSync(()=>find('.clip-tray').dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...opts})))
+    ;(async()=>{
+      const root=createRoot(document.body.appendChild(document.createElement('div')))
+      flushSync(()=>root.render(React.createElement(ClipboardCards)))
+      await wait(()=>card(2),'start')
+      const step=card(2).offsetLeft-card(1).offsetLeft
+      const scroll=n=>{find('.clip-track').scrollLeft=n*step;find('.clip-track').dispatchEvent(new Event('scroll'))}
+      scroll(46)
+      await wait(()=>card(49),'boundary')
+      click(49)
+      click(47,{shiftKey:true})
+      await wait(()=>find('.clip-card b')&&document.querySelectorAll('.clip-card b').length===3,'shift')
+      key('c',{metaKey:true})
+      const order=calls.at(-1).ids
+      key('Enter')
+      flushSync(()=>find('.clip-merge > div button:nth-child(3)').click())
+      flushSync(()=>find('.clip-merge footer button:first-child').click())
+      const merged=calls.at(-1).separator
+      key('Escape')
+      flushSync(()=>find('.clip-bottom > button').click())
+      await wait(()=>find('.clip-queue'),'stack')
+      flushSync(()=>find('.clip-queue > div button').click())
+      await wait(()=>find('.clip-queue li')?.textContent.includes('item 47'),'reverse')
+      const reversed=calls.at(-1).ids
+      key('Escape')
+      click(48,{metaKey:true})
+      click(47,{},'contextmenu')
+      const menu=!!find('.clip-actions') && !edits.length
+      flushSync(()=>find('.clip-actions button:last-child').click())
+      await wait(()=>find('[role=status] button'),'undo')
+      flushSync(()=>find('[role=status] button').click())
+      await wait(()=>edits.length===2,'restore')
+      scroll(74500)
+      await wait(()=>card(74501),'jump')
+      click(74501)
+      key('Enter',{shiftKey:true})
+      const last=calls.at(-1)
+      window.finishFixture({order,merged,reversed,menu,deleted:edits[0].ids,undo:edits[1].token,limited:cards().length<30&&pages.length<20,plain:last.plain,id:last.ids[0]})
+    })().catch(e=>window.finishFixture({error:e.message,pages}))
+  `, {waitForResult:true})
+  assert.deepEqual(result,{order:[49,48,47],merged:', ',reversed:[47,48,49],menu:true,deleted:[49,47],undo:123,limited:true,plain:true,id:74501})
+})

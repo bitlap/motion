@@ -4,9 +4,12 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { translate as t } from '../../i18n'
 
 export const durations = [7, 30, 90, 180, 365, 0]
-export type ClipboardConfig = { days: number; protect: boolean; shortcut: string; boards: string[] }
+export type ClipboardConfig = { direct?: boolean; ocr?: boolean; nextShortcut?: string; days: number; protect: boolean; shortcut: string; boards: string[] }
 export function readClipboardConfig(raw?: Partial<ClipboardConfig>): ClipboardConfig {
   return {
+    ...(raw?.direct === true && { direct:true }),
+    ...(raw?.ocr === true && { ocr:true }),
+    ...(typeof raw?.nextShortcut === 'string' && raw.nextShortcut && { nextShortcut:raw.nextShortcut }),
     days: durations.includes(raw?.days ?? -1) ? raw!.days! : 365,
     protect: raw?.protect !== false,
     shortcut: typeof raw?.shortcut === 'string' ? raw.shortcut : '',
@@ -18,22 +21,26 @@ export function configureClipboard(config: ClipboardConfig, enabled: boolean, pe
 }
 export const kinds = { text: '文本', image: '图片', code: '代码', file: '文件', link: '链接', color: '颜色' }
 export type Clip = {
-  id: number; day: string; stamp: number; source: string; format: string; summary: string
+  id: number; title?: string; copies?: number; day: string; stamp: number; source: string; format: string; summary: string
   kind: keyof typeof kinds; groups: string[]; size: number; thumb: string | null
 }
 export type InsertClip = (item: Clip, bytes: ArrayBuffer) => Promise<void>
-type Result = {
+export type Result = {
+  snapshot?: number; sources?: string[]
   items: Clip[]; icons: Record<string, string>; days: Record<string, number>; page: number; limit: number
   total: number; today: number; favorites: number; matched: number; protected: number; maxId: number
 }
-export type Filter = { query?: string; kind?: string; group?: string; favorite?: boolean; since?: number; until?: number; page?: number; day?: string; maxId?: number }
-export type Edit = { action: 'star'; id: number; groups: string[] } | { action: 'clear'; filter: Filter; protect: boolean }
+export type Filter = { source?: string; query?: string; kind?: string; group?: string; favorite?: boolean; since?: number; until?: number; page?: number; day?: string; maxId?: number }
+export type Edit = {action:'rename'; id:number; title:string} | {action:'text';id:number;text:string}
+  | {action:'batch'; ids:number[];group?:string;remove?:boolean}
+  | { action: 'star'; id: number; groups: string[] } | { action: 'clear'; filter: Filter; protect: boolean }
   | { action: 'delete'; id: number } | { action: 'undo'; token: number }
 
 export const openCards = (manage = false) => invoke<void>('clipboard_panel', { manage })
 export const bodyOf = (id: number) => invoke<ArrayBuffer>('clipboard_body', { id })
 export const copyClip = (id: number) => invoke<void>('clipboard_copy', { id })
 export function titleOfClip(c: Clip) {
+  if (c.title) return c.title
   if (c.kind === 'image') return t('图片') + ' · PNG'
   if (c.kind === 'file') {
     try { return decodeURIComponent(c.summary.split('/').filter(Boolean).pop() || c.summary) } catch { return c.summary }
@@ -78,7 +85,7 @@ export function useHistory(tray = false) {
     const timer = setTimeout(() => {
       void invoke<Result>('clipboard_history', { filter: JSON.parse(params) }).then(page => {
         if (alive) { display(page); fail('') }
-      }).catch(() => { if (alive) fail(t('无法读取剪贴板历史')) }).finally(() => { if (alive) busy(false) })
+      }).catch(() => { if (alive) {display(undefined); fail(t('无法读取剪贴板历史'))} }).finally(() => { if (alive) busy(false) })
     }, JSON.parse(params).query ? 170 : 0)
     return () => { clearTimeout(timer); alive = false }
   }, [params, revision])
