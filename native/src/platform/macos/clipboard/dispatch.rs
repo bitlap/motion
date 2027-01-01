@@ -66,6 +66,9 @@ pub struct Status {
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum Action {
     Status,
+    Text {
+        text: String,
+    },
     Queue {
         ids: Vec<i64>,
         #[serde(default)]
@@ -81,6 +84,17 @@ pub enum Action {
         plain: bool,
         copy: bool,
     },
+}
+
+pub(super) fn plain_text(text: String) -> Result<store::Body, String> {
+    if text.trim().is_empty() || text.len() > 8 * 1024 * 1024 {
+        return Err("text".into());
+    }
+    Ok(store::Body {
+        kind: "text".into(),
+        text,
+        ..Default::default()
+    })
 }
 
 fn compose(
@@ -228,6 +242,7 @@ fn deliver(app: &AppHandle, job: &Job, body: store::Body, copy: bool) -> Result<
 fn execute(app: &AppHandle, q: &mut Queue, job: &Job) -> Result<Status, String> {
     mode(&app.state::<Service>(), job.epoch)?;
     match &job.action {
+        Action::Text { text } => deliver(app, job, plain_text(text.clone())?, false)?,
         Action::Status => {
             let result = database(app, |db| status(db, q))?;
             q.ids = result.pending.iter().map(|v| v.0).collect();
@@ -295,7 +310,7 @@ pub(super) fn start(app: AppHandle) {
                 }
             }
             let sent = result.is_ok()
-                && (matches!(job.action, Action::Send { .. })
+                && (matches!(job.action, Action::Send { .. } | Action::Text { .. })
                     || matches!(job.action, Action::Next { .. }) && queue.done > done);
             if let Some(reply) = job.reply {
                 let _ = reply.send(result);
@@ -350,6 +365,52 @@ pub fn next(app: &AppHandle) {
     }
 }
 
+fn recognize(bytes: &[u8]) -> Result<String, String> {
+    static VISION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _lock = VISION.lock().map_err(|_| "ocr")?;
+    unsafe {
+        let p = motion_clip_ocr(bytes.as_ptr(), bytes.len());
+        if p.is_null() {
+            return Err("ocr".into());
+        }
+        let text = CStr::from_ptr(p)
+            .to_string_lossy()
+            .chars()
+            .take(65536)
+            .collect();
+        motion_clip_free(p);
+        Ok(text)
+    }
+}
+
+// 手动取字复用已有结果，但不会开启自动索引，也不会把结果写回原图片。
+#[tauri::command]
+pub async fn clipboard_extract_text(window: WebviewWindow, id: i64) -> Result<String, String> {
+    super::allow(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (cached, bytes) = database(window.app_handle(), |db| {
+            db.query_row(
+                "SELECT NULLIF(ocr,''), CASE WHEN COALESCE(ocr,'')='' THEN image END
+             FROM clips JOIN bodies USING(id) WHERE id=? AND kind='image' AND removed=0",
+                [id],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<Vec<u8>>>(1)?,
+                    ))
+                },
+            )
+        })?;
+        if let Some(text) = cached {
+            Ok(text)
+        } else {
+            recognize(&bytes.ok_or("image")?)
+        }
+    })
+    .await
+    .map_err(|_| "ocr")?
+}
+
 pub fn ocr_worker(app: AppHandle) {
     std::thread::spawn(move || {
         let st = app.state::<Service>();
@@ -381,20 +442,7 @@ pub fn ocr_worker(app: AppHandle) {
                 });
                 if let Ok(Some((id, bytes))) = job {
                     // 不在数据库锁内调用 Vision。停用或删除后丢弃迟到的结果。
-                    let text = unsafe {
-                        let p = motion_clip_ocr(bytes.as_ptr(), bytes.len());
-                        if p.is_null() {
-                            String::new()
-                        } else {
-                            let text = CStr::from_ptr(p)
-                                .to_string_lossy()
-                                .chars()
-                                .take(65536)
-                                .collect::<String>();
-                            motion_clip_free(p);
-                            text
-                        }
-                    };
+                    let text = recognize(&bytes).unwrap_or_default();
                     if enabled()
                         && database(&app, |db| {
                             db.execute(

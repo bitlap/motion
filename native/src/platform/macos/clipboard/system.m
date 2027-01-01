@@ -139,17 +139,41 @@ char *motion_clip_ocr(const uint8_t *bytes, size_t length) {
         if (!image) return NULL;
         VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image options:@{}];
         CGImageRelease(image);
-        VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
-        request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-        if (@available(macOS 11.0, *)) request.recognitionLanguages = @[@"zh-Hans", @"en-US"];
-        request.usesLanguageCorrection = NO;
-        if (![handler performRequests:@[request] error:nil]) return NULL;
-        NSMutableArray *lines = [NSMutableArray array];
-        for (VNRecognizedTextObservation *row in request.results) {
-            NSString *text = [row topCandidates:1].firstObject.string;
-            if (text.length) [lines addObject:text];
+        if (@available(macOS 10.15, *)) {
+            VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
+            request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+            if (@available(macOS 11.0, *)) request.recognitionLanguages = @[@"zh-Hans", @"en-US"];
+            request.usesLanguageCorrection = NO;
+            // 某些设备无法初始化硬件推理，先换用 CPU，最后才降级到快速模型。
+            BOOL recognized = [handler performRequests:@[request] error:nil];
+            if (!recognized) {
+                if (@available(macOS 14.0, *)) {
+                    NSDictionary *stages = [request supportedComputeStageDevicesAndReturnError:nil];
+                    for (VNComputeStage stage in stages) {
+                        for (id device in stages[stage]) {
+                            if ([device isKindOfClass:NSClassFromString(@"MLCPUComputeDevice")]) {
+                                [request setComputeDevice:device forComputeStage:stage];
+                                break;
+                            }
+                        }
+                    }
+                    recognized = [handler performRequests:@[request] error:nil];
+                }
+            }
+            if (!recognized) {
+                request = [VNRecognizeTextRequest new];
+                request.recognitionLevel = VNRequestTextRecognitionLevelFast;
+                request.usesLanguageCorrection = NO;
+                if (![handler performRequests:@[request] error:nil]) return NULL;
+            }
+            NSMutableArray *lines = [NSMutableArray array];
+            for (VNRecognizedTextObservation *row in request.results) {
+                NSString *text = [row topCandidates:1].firstObject.string;
+                if (text.length) [lines addObject:text];
+            }
+            return strdup([lines componentsJoinedByString:@"\n"].UTF8String);
         }
-        return strdup([lines componentsJoinedByString:@"\n"].UTF8String);
+        return NULL;
     }
 }
 void motion_clip_free(char *text) { free(text); }

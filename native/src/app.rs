@@ -123,6 +123,11 @@ pub(crate) fn run() {
             extensions::holiday_cache,
             #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_configure,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::pasteboard::clipboard_drag,
+            #[cfg(target_os = "macos")]
+            macos::clipboard::dispatch::clipboard_extract_text,
+            #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_paste_running,
             #[cfg(target_os = "macos")]
             macos::clipboard::clipboard_history,

@@ -1,7 +1,7 @@
 //! 只在明确启用后观察 macOS 通用剪贴板。窗口与搜索不持有监听线程的状态锁。
 pub mod dispatch;
 pub mod favorites;
-mod pasteboard;
+pub mod pasteboard;
 mod store;
 
 use crate::shared::storage::extensions;
@@ -104,10 +104,37 @@ fn notify(app: &AppHandle, event: &str) {
 pub fn start(app: AppHandle) {
     dispatch::start(app.clone());
     dispatch::ocr_worker(app.clone());
+    // 限制队列长度，避免连续复制大图时无限占用内存。串行落库保留复制顺序。
+    let (tx, rx) = mpsc::sync_channel(2);
+    let writer = app.clone();
+    std::thread::spawn(move || {
+        for (epoch, stamp, raw) in rx {
+            let st = writer.state::<Service>();
+            if st.watch.lock().unwrap().epoch != epoch {
+                continue;
+            }
+            let Some(entry) = autoreleasepool(|_| pasteboard::prepare(raw)) else {
+                continue;
+            };
+            let result = database(&writer, |db| {
+                if st.watch.lock().unwrap().epoch != epoch {
+                    return Ok(false);
+                }
+                store::insert(db, entry, stamp)?;
+                Ok(true)
+            });
+            match result {
+                Ok(true) => notify(&writer, "clipboard-change"),
+                Ok(false) => (),
+                Err(_) => notify(&writer, "clipboard-error"),
+            }
+        }
+    });
     std::thread::spawn(move || {
         let st = app.state::<Service>();
         let mut last = None;
         let mut known = HashSet::new();
+        let mut burst_until = std::time::Instant::now();
         let mut next_clean = 0;
         let mut epoch = 0;
         loop {
@@ -145,28 +172,23 @@ pub fn start(app: AppHandle) {
                     if !last.replace(current).is_some_and(|n| n != current) {
                         return None;
                     }
-                    let value = pasteboard::capture(&board, &mut known)?;
-                    (board.changeCount() == current).then_some(value)
+                    burst_until = std::time::Instant::now() + Duration::from_secs(2);
+                    pasteboard::capture(&board, &mut known, current)
                 });
                 if let Some(entry) = entry {
-                    let result = database(&app, |db| {
-                        if st.watch.lock().unwrap().epoch != epoch {
-                            return Ok(false);
-                        }
-                        store::insert(db, entry, now())?;
-                        Ok(true)
-                    });
-                    match result {
-                        Ok(true) => notify(&app, "clipboard-change"),
-                        Ok(false) => (),
-                        Err(_) => notify(&app, "clipboard-error"),
+                    if tx.send((epoch, now(), entry)).is_err() {
+                        return;
                     }
                 }
             }
             let w = st.watch.lock().unwrap();
             if w.epoch == epoch && !w.clean {
                 let delay = if config.enabled {
-                    Duration::from_millis(350)
+                    Duration::from_millis(if std::time::Instant::now() < burst_until {
+                        12
+                    } else {
+                        80
+                    })
                 } else {
                     Duration::from_secs(3600)
                 };
@@ -396,10 +418,18 @@ pub async fn clipboard_edit(
 }
 
 #[tauri::command]
-pub async fn clipboard_copy(window: WebviewWindow, id: i64) -> Result<(), String> {
+pub async fn clipboard_copy(
+    window: WebviewWindow,
+    id: i64,
+    text: Option<String>,
+) -> Result<(), String> {
     allow(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let body = database(window.app_handle(), |db| store::read(db, id))?;
+        let body = if let Some(text) = text {
+            dispatch::plain_text(text)?
+        } else {
+            database(window.app_handle(), |db| store::read(db, id))?
+        };
         if !autoreleasepool(|_| pasteboard::replay(&NSPasteboard::generalPasteboard(), &body)) {
             return Err("copy".into());
         }

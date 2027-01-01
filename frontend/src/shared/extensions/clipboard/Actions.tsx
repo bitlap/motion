@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  ArrowLeftRight,
+  ScanText,
   Check,
   ChevronRight,
   ClipboardPaste,
@@ -16,7 +18,7 @@ import { useTranslation } from '../../i18n'
 import { boardName, bodyOf, type Clip, type Edit } from './history'
 
 export type Point = { x: number; y: number }
-export type Editing = { clip: Clip; mode: 'rename' | 'text' }
+export type Editing = { clip: Clip; mode: 'rename' | 'text' | 'tools' }
 export const editable = (c: Clip) => c.kind !== 'image' && c.kind !== 'file'
 
 export function Popover({
@@ -137,6 +139,14 @@ export function ClipMenu({
         {canJoin || single ? row(Copy, t('复制'), copy, '⌘C') : null}
         {queue && row(ListOrdered, t('加入粘贴队列'), queue)}
         {single && row(Eye, t('预览'), preview, 'Space')}
+        {single &&
+          clip.kind !== 'file' &&
+          row(
+            clip.kind === 'image' ? ScanText : ArrowLeftRight,
+            clip.kind === 'image' ? t('提取文字') : t('文本转换'),
+            () => editor({ clip, mode: 'tools' }),
+            '⌘K',
+          )}
         {insert && row(ClipboardPaste, t('插入正文'), insert)}
         {single && editable(clip) && row(Pencil, t('编辑内容'), () => editor({ clip, mode: 'text' }), '⌘E')}
         {single && row(Tag, t('重命名'), () => editor({ clip, mode: 'rename' }), '⌘R')}

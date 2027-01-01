@@ -56,11 +56,18 @@ export type Edit = {action:'rename'; id:number; title:string} | {action:'text';i
 export const openCards = (manage = false) => invoke<void>('clipboard_panel', { manage })
 export const bodyOf = (id: number) => invoke<ArrayBuffer>('clipboard_body', { id })
 export const copyClip = (id: number) => invoke<void>('clipboard_copy', { id })
+export function fileLabel(url: string, full = false) {
+  const name = full ? url.replace(/^file:\/\//, '') : url.split('/').filter(Boolean).pop() || url
+  try { return decodeURIComponent(name) } catch { return name }
+}
 export function titleOfClip(c: Clip) {
   if (c.title) return c.title
   if (c.kind === 'image') return t('图片') + ' · PNG'
   if (c.kind === 'file') {
-    try { return decodeURIComponent(c.summary.split('/').filter(Boolean).pop() || c.summary) } catch { return c.summary }
+    const first = c.summary.split('\n', 1)[0]
+    const count = c.format?.match(/× (\d+)$/)?.[1]
+    const name = fileLabel(first)
+    return count ? name + ' · ' + t('{0} 个文件', Number(count)) : name
   }
   return c.summary.replace(/\s+/g, ' ').trim() || t(kinds[c.kind])
 }

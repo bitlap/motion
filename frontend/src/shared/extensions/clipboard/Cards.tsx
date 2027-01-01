@@ -30,6 +30,7 @@ import {
 import { Match, Preview, Source } from './Preview'
 import { useTrack } from './useTrack'
 import { ClipMenu, ClipEditor, Popover, editable, type Editing, type Point } from './Actions'
+import { ClipTools, dragFile, canDragFile } from './ClipTools'
 import { FilterPanel, remember } from './FilterPanel'
 
 type Queue = { pending: [number, string][]; done: number }
@@ -218,7 +219,8 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
     if (action.action === 'undo') tell({ message: t('已恢复 {0} 条记录', n) })
   }
   const mutate = (action: Edit) => void update(action).catch(fail)
-  const star = (clip: Clip) => mutate({ action: 'batch', ids: [clip.id], group: clip.groups.length ? '' : 'common' })
+  const star = (clip: Clip) =>
+    mutate({ action: 'batch', ids: [clip.id], group: clip.groups.length ? '' : 'common' })
   function saveQueue(next: number[], reset = false) {
     if (next.length > 1000) {
       tell({ message: t('最多选择 1000 条') })
@@ -259,6 +261,11 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
           else if (multi) choose(index)
           else if (filter.query) search({ query: '' })
           else void openCards()
+          return
+        }
+        if (cmd && key === 'k' && !multi && current && current.kind !== 'file' && !loading) {
+          e.preventDefault()
+          editor({ clip: current, mode: 'tools' })
           return
         }
         if (cmd && key === 'f') {
@@ -359,10 +366,21 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
       </div>
       {expanded ? (
         <div className="clip-expanded" role="region" aria-label={t('预览')}>
-          <button className="icon-button" title={t('上一条')} disabled={index <= 0} onClick={() => choose(index - 1)}>
+          <button
+            className="icon-button"
+            title={t('上一条')}
+            disabled={index <= 0}
+            onClick={() => choose(index - 1)}
+          >
             <ChevronLeft size={20} />
           </button>
-          <div key={current?.id} className="clip-preview" tabIndex={0} onDoubleClick={togglePreview}>
+          <div
+            key={current?.id}
+            className="clip-preview"
+            tabIndex={0}
+            onPointerDown={(e) => dragFile(e, current, fail)}
+            onDoubleClick={togglePreview}
+          >
             {current && <Preview clip={current} query={filter.query} />}
           </div>
           <button
@@ -402,7 +420,10 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
                     style={style}
                     aria-current={i === index}
                     data-selected={order >= 0}
-                    draggable
+                    draggable={!canDragFile(c)}
+                    onPointerDown={(e) => {
+                      if (!(e.target as Element).closest('.clip-card-head')) dragFile(e, c, fail)
+                    }}
                     onDragStart={(e) => e.dataTransfer.setData('text/x-motion-clip', String(c.id))}
                     onClick={(e) => choose(i, e)}
                     onDoubleClick={() => send(false, false, [c])}
@@ -413,7 +434,7 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
                       pop({ type: 'menu', point: { x: e.clientX, y: e.clientY } })
                     }}
                   >
-                    <div>
+                    <div className="clip-card-head" draggable={canDragFile(c)}>
                       <span title={c.source}>
                         <strong>
                           <Match text={c.title || t(kinds[c.kind])} query={filter.query} />
@@ -472,6 +493,11 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
             t('共 {0} 条', count)
           )}
         </span>
+        {!multi && current && current.kind !== 'file' && (
+          <button disabled={loading} onClick={() => editor({ clip: current, mode: 'tools' })}>
+            {current.kind === 'image' ? t('提取文字') : t('文本转换')} <kbd>⌘K</kbd>
+          </button>
+        )}
         {!!pending.length && <button onClick={next}>{direct ? t('粘贴下一条') : t('复制下一条')}</button>}
         {multi ? (
           <>
@@ -596,15 +622,26 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
           )}
         </Popover>
       )}
-      {editing && (
-        <ClipEditor
-          value={editing}
+      {editing?.mode === 'tools' ? (
+        <ClipTools
+          clip={editing.clip}
+          direct={direct}
           close={() => {
             editor(undefined)
             focusTray()
           }}
-          save={update}
         />
+      ) : (
+        editing && (
+          <ClipEditor
+            value={editing}
+            close={() => {
+              editor(undefined)
+              focusTray()
+            }}
+            save={update}
+          />
+        )
       )}
     </div>
   )

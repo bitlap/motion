@@ -183,3 +183,11 @@ span.clip-icon { background: var(--kind); color: white; display: grid; place-ite
 .clip-queue li { cursor: grab; }
 .clip-queue li > svg { color: var(--muted); flex: none; }
 .clip-queue li span { flex: 1; }
+
+.clip-convert header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.clip-convert select { background: var(--clip-fill); color: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.clip-convert textarea { font: 13px/1.55 ui-monospace, monospace; }
+.clip-convert [role=alert] { margin-right: auto; color: var(--muted); font-size: 12px; }
+.clip-file-list > span { display: flex; gap: 7px; align-items: baseline; overflow-wrap: anywhere; margin-bottom: 5px; }
+.clip-file-list svg { flex: none; align-self: flex-start; color: var(--muted); margin-top: 2px; }
+.clip-rail .clip-card:is(.clip-file,.clip-image), .clip-preview :is(.clip-file-list,img) { cursor: grab; user-select: none; }

@@ -1,13 +1,14 @@
 import { useExtensionTabs } from '../ExtensionTabs'
 import { Shortcut } from '../Shortcut'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ClipboardList, Copy, CornerDownLeft, Ellipsis, Expand, ListFilter, PanelBottom, Plus, Search, Star, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, ScanText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ClipboardList, Copy, CornerDownLeft, Ellipsis, Expand, ListFilter, PanelBottom, Plus, Search, Star, Trash2, X } from 'lucide-react'
 import { useLocale, useTranslation } from '../../i18n'
 import { Modal } from '../../ui/primitives'
 import { defaultCardShortcut, boardName, bodyOf, copyClip, dayName, durations, kinds, openCards, timeRange, titleOfClip, useHistory, type Clip, type ClipboardConfig, type Edit, type InsertClip } from './history'
 import { Match, Preview, Source } from './Preview'
 import { invoke } from '@tauri-apps/api/core'
 import { isMacAppStore } from '../../../platform/runtime'
+import { ClipTools, dragFile } from './ClipTools'
 import { ClipMenu, ClipEditor, editable, type Editing, type Point } from './Actions'
 import './clipboard.css'
 
@@ -87,6 +88,7 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
   const [confirm, ask] = useState<Confirm>()
   const [name, rename] = useState('')
   const [pending, lock] = useState(false)
+  const dragError = () => tell({ message: t('操作失败，请重试') })
   const [notice, tell] = useState<{ message: string; undo?: number }>()
   const [problem, report] = useState('')
   const list = useRef<HTMLDivElement>(null)
@@ -170,7 +172,8 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
       || e.target.closest('select,button,dialog:not(.extensions-dialog)')) return
     if ((e.metaKey||e.ctrlKey) && !e.target.closest('input')) {
       const key=e.key.toLowerCase()
-      if(key==='r'||(key==='e'&&editable(clip))){e.preventDefault();editor({clip,mode:key==='r'?'rename':'text'})}
+      if(key==='k'&&clip.kind!=='file'){e.preventDefault();editor({clip,mode:'tools'})}
+      else if(key==='r'||(key==='e'&&editable(clip))){e.preventDefault();editor({clip,mode:key==='r'?'rename':'text'})}
       else if(key==='backspace'&&!e.repeat){e.preventDefault();mutate({action:'delete',id:clip.id})}
       else if(key==='c' && !window.getSelection()?.toString()){e.preventDefault();copy(clip)}
       return
@@ -228,7 +231,7 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
             <div className="clip-day"><button aria-expanded={!hidden.includes(day)} onClick={() => fold(hidden.includes(day) ? hidden.filter(d => d !== day) : [...hidden, day])}>
               {hidden.includes(day) ? <ChevronRight size={14}/> : <ChevronDown size={14}/>}{dayName(day, locale)}<small>{t('{0} 条', result!.days[day])}</small></button>
               <button className="icon-button" title={t('按天清理')} disabled={loading} onClick={() => clear(day)}><Trash2 size={14}/></button></div>
-            {!hidden.includes(day) && items.filter(i => i.day === day).map(c => <div className="clip-record" key={c.id} data-clip={c.id} aria-current={clip === c}
+            {!hidden.includes(day) && items.filter(i => i.day === day).map(c => <div className="clip-record" key={c.id} data-clip={c.id} onPointerDown={e=>dragFile(e,c,dragError)} aria-current={clip === c}
               onClick={() => { select(c.id); list.current?.focus({ preventScroll: true }) }} onDoubleClick={() => copy(c)}
               onContextMenu={e => { e.preventDefault(); select(c.id); setMenu({x:e.clientX,y:e.clientY}) }}>
               <Source clip={c} icons={result!.icons}/>
@@ -239,11 +242,14 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
         </div>
         {clip ? <div className="clip-detail">
           <div><strong>{titleOfClip(clip)}</strong>
+            {clip.kind!=='file'&&<button className="icon-button" title={(clip.kind==='image'?t('提取文字'):t('文本转换'))+' ⌘K'} onClick={()=>editor({clip,mode:'tools'})}>
+              {clip.kind==='image'?<ScanText size={16}/>:<ArrowLeftRight size={16}/>}
+            </button>}
             <button className="icon-button" title={clip.groups.length ? t('移出收藏') : t('加入收藏')} onClick={() => star(clip)}><Star className={clip.groups.length ? 'clip-gold' : ''} size={17}/></button>
             <button className="icon-button" title={t('放大预览')} onClick={() => setPopup('preview')}><Expand size={16}/></button>
             <button className="icon-button" title={t('收藏分组')} onClick={() => setPopup('boards')}><Ellipsis size={17}/></button>
           </div>
-          <div className="clip-preview" key={clip.id}><Preview clip={clip} query={filter.query}/></div>
+          <div className="clip-preview" onPointerDown={e=>dragFile(e,clip,dragError)} key={clip.id}><Preview clip={clip} query={filter.query}/></div>
           <dl><dt>{t('来源')}</dt><dd><Source clip={clip} icons={result!.icons}/>{clip.source}</dd>
             <dt>{t('复制时间')}</dt><dd>{new Date(clip.stamp).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</dd>
             {(clip.copies??0)>1&&<><dt>{t('复制次数')}</dt><dd>{clip.copies}</dd></>}
@@ -270,9 +276,9 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     {menu&&clip&&<ClipMenu items={[clip]} boards={boards} point={menu} close={()=>setMenu(undefined)}
       edit={mutate} editor={editor} preview={()=>setPopup('preview')} copy={()=>copy(clip)}
       insert={insert?()=>void run(async()=>insert(clip,await bodyOf(clip.id))):undefined}/>}
-    {editing&&<ClipEditor value={editing} close={()=>editor(undefined)} save={async action=>{await edit(action)}}/>}
+    {editing?.mode==='tools'?<ClipTools clip={editing.clip} close={()=>editor(undefined)} copied={()=>tell({message:t('已复制')})}/>:editing&&<ClipEditor value={editing} close={()=>editor(undefined)} save={async action=>{await edit(action)}}/>}
     {!showSync && notice && <div className="clip-notice" role="status">{notice.message}{notice.undo && <button onClick={() => mutate({ action: 'undo', token: notice.undo! })}>{t('撤销')}</button>}</div>}
-    {popup === 'preview' && clip && <Modal title={t('预览')} wide className="clip-large" close={() => setPopup(undefined)}><div className="clip-preview"><Preview key={clip.id} clip={clip}/></div></Modal>}
+    {popup === 'preview' && clip && <Modal title={t('预览')} wide className="clip-large" close={() => setPopup(undefined)}><div className="clip-preview" onPointerDown={e=>dragFile(e,clip,dragError)}><Preview key={clip.id} clip={clip}/></div></Modal>}
     {popup === 'boards' && clip && <Modal title={t('收藏分组')} close={() => setPopup(undefined)}>
       {boards.map(g => <label className="extension-option" key={g}>{boardName(g)}<input type="checkbox" disabled={pending} checked={clip.groups.includes(g)} onChange={() => { star(clip, g); setPopup(undefined) }}/></label>)}
       <button className="soft-button" onClick={() => setPopup('new')}><Plus size={15}/>{t('新建分组')}</button>

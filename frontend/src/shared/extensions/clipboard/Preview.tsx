@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { Code2, File, FileText, Image, Link, Palette } from 'lucide-react'
 import { useTranslation } from '../../i18n'
 import { findCodeLanguage, highlightCode } from '../../editor/code/code-languages'
-import { bodyOf, kinds, type Clip } from './history'
+import { bodyOf, fileLabel, kinds, type Clip } from './history'
 
 const icons = { code: Code2, text: FileText, file: File, image: Image, link: Link, color: Palette }
 export function Source({ clip, icons: apps }: { clip: Clip; icons: Record<string, string> }) {
   const Icon = icons[clip.kind]
   return apps[clip.source] ? (
-    <img className="clip-icon" alt="" src={'data:image/png;base64,' + apps[clip.source]} />
+    <img draggable={false} className="clip-icon" alt="" src={'data:image/png;base64,' + apps[clip.source]} />
   ) : (
     <span className={'clip-icon clip-' + clip.kind}>
       <Icon size={16} />
@@ -23,7 +23,10 @@ export function Match({ text, query }: { text: string; query?: string }) {
     .filter((s) => s && !/^(app|type):/i.test(s))
     .slice(0, 64)
   if (!terms?.length) return <>{text}</>
-  const pattern = new RegExp('(' + terms.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi')
+  const pattern = new RegExp(
+    '(' + terms.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')',
+    'gi',
+  )
   // 长日志只高亮前 200 个匹配，避免短关键词产生数万个 DOM 节点。
   const parts = text.split(pattern, 400)
   return (
@@ -77,6 +80,21 @@ export function Preview({ clip, compact = false, query }: { clip: Clip; compact?
   if (kind === 'image') {
     const src = value ?? (clip.thumb && 'data:image/png;base64,' + clip.thumb)
     return src ? <img src={src} alt={t(kinds.image)} draggable={false} /> : null
+  }
+  if (kind === 'file') {
+    const urls = (value ?? summary).split('\n')
+    return (
+      <pre className="clip-file-list">
+        {urls.map((url, i) => (
+          <span key={i}>
+            <File size={15} />
+            <span>
+              <Match text={fileLabel(url, !compact)} query={query} />
+            </span>
+          </span>
+        ))}
+      </pre>
+    )
   }
   if (kind === 'color' && /^#[0-9a-f]{3,8}$/i.test(summary.trim())) {
     return (

@@ -5,12 +5,73 @@ use objc2_app_kit::{
     NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSRunningApplication, NSWorkspace,
 };
 use objc2_foundation::{NSData, NSDataBase64EncodingOptions, NSDictionary, NSString};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::{collections::HashSet, io::Cursor};
+use tauri::{Manager, WebviewWindow};
 
 const TEXT: &str = "public.utf8-plain-text";
 const FILE: &str = "public.file-url";
 const PNG: &str = "public.png";
 const SELF: &str = "org.bitlap.motion.clipboard-replay";
+
+extern "C" {
+    fn motion_clip_files(board: *const NSPasteboard) -> *mut c_char;
+    fn motion_clip_free(text: *mut c_char);
+    fn motion_clip_write_files(board: *const NSPasteboard, text: *const c_char) -> bool;
+    fn motion_clip_drag(
+        view: *mut c_void,
+        text: *const c_char,
+        bytes: *const u8,
+        length: usize,
+    ) -> bool;
+}
+
+fn files(board: &NSPasteboard) -> Option<String> {
+    unsafe {
+        let ptr = motion_clip_files(board);
+        if ptr.is_null() {
+            return None;
+        }
+        let urls = CStr::from_ptr(ptr).to_str().ok().map(str::to_owned);
+        motion_clip_free(ptr);
+        urls
+    }
+}
+
+#[tauri::command]
+pub async fn clipboard_drag(window: WebviewWindow, id: i64) -> Result<(), String> {
+    super::allow(&window)?;
+    let app = window.app_handle().clone();
+    let body = tauri::async_runtime::spawn_blocking(move || {
+        super::database(&app, |db| super::store::read(db, id))
+    })
+    .await
+    .map_err(|_| "drag")??;
+    match body.kind.as_str() {
+        "image" if !body.image.is_empty() => (),
+        "file" if body.image.is_empty() => (),
+        _ => return Err("drag".into()),
+    }
+    let text = CString::new(body.text).map_err(|_| "file")?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .with_webview(move |view| {
+            let ok = unsafe {
+                motion_clip_drag(
+                    view.inner().cast(),
+                    text.as_ptr(),
+                    body.image.as_ptr(),
+                    body.image.len(),
+                )
+            };
+            let _ = tx.send(ok);
+        })
+        .map_err(|_| "window")?;
+    rx.await
+        .unwrap_or(false)
+        .then_some(())
+        .ok_or_else(|| "drag".into())
+}
 
 pub(super) fn classify(value: &str) -> (&'static str, &'static str) {
     let trimmed = value.trim();
@@ -102,8 +163,17 @@ pub(super) fn thumbnail(bytes: &[u8], width: u32) -> Option<String> {
     )
 }
 
-pub fn capture(board: &NSPasteboard, known: &mut HashSet<String>) -> Option<Entry> {
-    capture_with_source(board, known, || {
+pub(super) struct Capture {
+    entry: Entry,
+    icon_bundle: Option<String>,
+}
+
+pub(super) fn capture(
+    board: &NSPasteboard,
+    known: &mut HashSet<String>,
+    version: isize,
+) -> Option<Capture> {
+    capture_with_source(board, known, version, || {
         NSWorkspace::sharedWorkspace().frontmostApplication()
     })
 }
@@ -111,8 +181,9 @@ pub fn capture(board: &NSPasteboard, known: &mut HashSet<String>) -> Option<Entr
 fn capture_with_source(
     board: &NSPasteboard,
     known: &mut HashSet<String>,
+    version: isize,
     source_app: impl FnOnce() -> Option<Retained<NSRunningApplication>>,
-) -> Option<Entry> {
+) -> Option<Capture> {
     let types = board.types()?;
     let has = |name: &str| types.containsObject(&NSString::from_str(name));
     // 在读取内容前检查敏感、临时和自行写入的标记。
@@ -148,8 +219,13 @@ fn capture_with_source(
     if has(FILE) {
         // 只记录 Finder 提供的文件引用，绝不读取引用指向的文件。
         entry.kind = "file";
-        entry.format = "URL".into();
-        entry.text = board.stringForType(&NSString::from_str(FILE))?.to_string();
+        entry.text = files(board)?;
+        let count = entry.text.lines().count();
+        entry.format = if count > 1 {
+            format!("URL × {count}")
+        } else {
+            "URL".into()
+        };
     } else if let Some(t) = [PNG, "public.tiff", "public.jpeg"]
         .into_iter()
         .find(|t| has(t))
@@ -158,14 +234,9 @@ fn capture_with_source(
         if bytes.len() > 96 * 1024 * 1024 {
             return None;
         }
-        entry.image = if t == PNG && bytes.len() <= 24 * 1024 * 1024 {
-            bytes.to_vec()
-        } else {
-            png(&bytes)?
-        };
-        entry.thumb = Some(thumbnail(&entry.image, 220)?);
+        entry.image = bytes.to_vec();
         entry.kind = "image";
-        entry.format = "PNG".into();
+        entry.format = t.into();
     } else if has(TEXT) {
         let text = board.stringForType(&NSString::from_str(TEXT))?;
         if text.len() > 2 * 1024 * 1024 {
@@ -182,23 +253,54 @@ fn capture_with_source(
                 let data = board.dataForType(&NSString::from_str(t))?;
                 (data.len() <= 2 * 1024 * 1024).then(|| (t.into(), data.to_vec()))
             });
-        let (kind, format) = classify(&entry.text);
-        entry.kind = kind;
-        entry.format = format.into();
     } else {
         return None;
     }
-    if known.insert(entry.source.clone()) {
-        entry.icon = app
-            .and_then(|a| a.icon())
-            .and_then(|icon| icon.TIFFRepresentation())
-            .and_then(|data| png(&data))
-            .and_then(|bytes| thumbnail(&bytes, 64));
+    // 校验发生在读取完原始内容后，避免首次生成来源图标时错过新内容。
+    if board.changeCount() != version {
+        return None;
+    }
+    let icon_bundle = if known.insert(entry.source.clone()) {
+        app.and_then(|a| a.bundleIdentifier())
+            .map(|id| id.to_string())
+    } else {
+        None
+    };
+    Some(Capture { entry, icon_bundle })
+}
+
+// 解码、缩略图和大段文本分类都在写入线程执行，不阻塞下一次采集。
+pub(super) fn prepare(raw: Capture) -> Option<Entry> {
+    let mut entry = raw.entry;
+    entry.icon = raw
+        .icon_bundle
+        .and_then(|id| {
+            NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(&id))
+                .firstObject()
+        })
+        .and_then(|app| app.icon())
+        .and_then(|icon| icon.TIFFRepresentation())
+        .and_then(|data| png(&data))
+        .and_then(|bytes| thumbnail(&bytes, 64));
+    if entry.kind == "image" {
+        if entry.format != PNG || entry.image.len() > 24 * 1024 * 1024 {
+            entry.image = png(&NSData::from_vec(entry.image))?;
+        }
+        entry.thumb = Some(thumbnail(&entry.image, 220)?);
+        entry.format = "PNG".into();
+    } else if entry.kind == "text" {
+        let (kind, format) = classify(&entry.text);
+        entry.kind = kind;
+        entry.format = format.into();
     }
     Some(entry)
 }
 
 pub fn replay(board: &NSPasteboard, body: &Body) -> bool {
+    if body.kind == "file" {
+        return CString::new(body.text.as_str())
+            .is_ok_and(|text| unsafe { motion_clip_write_files(board, text.as_ptr()) });
+    }
     board.clearContents();
     board.setString_forType(&NSString::from_str("1"), &NSString::from_str(SELF));
     if let Some((flavor, data)) = &body.rich {
@@ -209,10 +311,7 @@ pub fn replay(board: &NSPasteboard, body: &Body) -> bool {
             Some(&NSData::with_bytes(&body.image)),
             &NSString::from_str(PNG),
         ),
-        kind => board.setString_forType(
-            &NSString::from_str(&body.text),
-            &NSString::from_str(if kind == "file" { FILE } else { TEXT }),
-        ),
+        _ => board.setString_forType(&NSString::from_str(&body.text), &NSString::from_str(TEXT)),
     }
 }
 
@@ -226,7 +325,10 @@ mod tests {
             let board = NSPasteboard::pasteboardWithUniqueName();
             // 独立粘贴板没有前台来源。避免测试线程在无应用主循环时请求桌面应用图标。
             let mut known = HashSet::new();
-            let mut read = || capture_with_source(&board, &mut known, || None);
+            let mut read = || {
+                capture_with_source(&board, &mut known, board.changeCount(), || None)
+                    .and_then(prepare)
+            };
             board.clearContents();
             assert!(board
                 .setString_forType(&NSString::from_str("SELECT 1;"), &NSString::from_str(TEXT)));
@@ -253,6 +355,19 @@ mod tests {
                 &NSString::from_str("org.nspasteboard.ConcealedType"),
             );
             assert!(read().is_none());
+            board.clearContents();
+            let urls = "file:///tmp/a%20b.txt\nfile:///tmp/%E6%B5%8B%0A.png";
+            let mut group = Body {
+                kind: "file".into(),
+                text: urls.into(),
+                ..Body::default()
+            };
+            assert!(replay(&board, &group));
+            assert_eq!(files(&board).as_deref(), Some(urls));
+            assert!(read().is_none());
+            group.text.push_str("\nhttps://example.com");
+            assert!(!replay(&board, &group));
+            assert_eq!(files(&board).as_deref(), Some(urls));
             board.clearContents();
             let image = include_bytes!("../../../../icons/128x128.png");
             board.setData_forType(Some(&NSData::with_bytes(image)), &NSString::from_str(PNG));

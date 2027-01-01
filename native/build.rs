@@ -11,6 +11,8 @@ fn main() {
         println!("cargo:rerun-if-changed={source}");
         println!("cargo:rustc-link-lib=framework=UserNotifications");
         let clipboard = "src/platform/macos/clipboard/system.m";
+        let files = "src/platform/macos/clipboard/files.m";
+        println!("cargo:rerun-if-changed={files}");
         println!("cargo:rerun-if-changed={clipboard}");
         for name in ["ApplicationServices", "Carbon", "Vision", "ImageIO"] {
             println!("cargo:rustc-link-lib=framework={name}");
@@ -21,6 +23,7 @@ fn main() {
         }
         build
             .file(clipboard)
+            .file(files)
             .file(source)
             .flag("-fobjc-arc")
             .flag("-fblocks")
