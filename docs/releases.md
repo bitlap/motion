@@ -1,6 +1,6 @@
 # 统一版本与发布
 
-macOS、Windows、iOS 和 Android 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别启动桌面 GitHub Release、iOS TestFlight 和 macOS TestFlight 三套独立工作流。文件名区分平台与架构，发布说明按 macOS、Windows、iOS、Android 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
+macOS、Windows、iOS 和 Android 共用 `X.Y.Z` 版本号。一个 `vX.Y.Z` 标签分别启动桌面 GitHub Release、iOS TestFlight 和 macOS TestFlight 三套独立工作流。1.0.7 和 1.0.8 只发布 GitHub 安装包，两个 TestFlight 工作流仅执行版本校验。文件名区分平台与架构，发布说明按 macOS、Windows、iOS、Android 分章节。App Store Connect 的营销版本只有数字，例如 `1.0.0`，不带 `v` 或平台后缀；Apple 构建号单独递增。
 
 发布前执行[发布检查清单](../RELEASE_CHECKLIST.md)，同时核对[平台能力](platform-support.md)和中英文官网；不要仅检查安装包构建。
 

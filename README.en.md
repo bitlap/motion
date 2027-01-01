@@ -25,7 +25,7 @@ macOS, Windows and Android installers share a GitHub Release. iOS builds are dis
 
 Switching from an Android debug build? Export each workspace to a backup outside the app before uninstalling it. Subsequent signed releases support in-place updates.
 
-Native macOS TestFlight builds are built and uploaded on version tags starting with 1.0.4; installation requires Apple processing and test group distribution. See the [store channel guide](./docs/macos-testflight.md) (Chinese).
+Mac and iOS TestFlight builds are invitation-only. Some versions ship only on GitHub. See the [release notes](https://github.com/bitlap/motion/releases) for availability.
 
 macOS DMG installers use Developer ID signing and Apple notarization, including iCloud entitlements. Windows supports COS / S3. See the [development guide](./docs/development.md#icloud-签名) for signing your own builds.
 
@@ -37,6 +37,7 @@ macOS DMG installers use Developer ID signing and Apple notarization, including 
 - Choose **Multidimensional table** to create a database. You can embed it in a document and switch between table, board, and calendar views.
 - Enable [Web access](./docs/usage.md#web-访问) in the direct Mac download or Windows app to edit your desktop library from a browser. Changes transfer incrementally and unsaved edits retry on reconnect. Web access is off by default.
 - Organize tasks with lists, due dates, priorities, tags, and subtasks. Link a checkbox to edit it from either the document or the task list.
+- On Mac, enable the menu bar calendar and clipboard history in Extensions. Turn on task reminders separately in Settings → Notifications.
 - Whiteboards with shapes, sticky notes, images, drawing, and connectors.
 - Workspaces, page trees, tabs, search, and page history.
 - Notion and Feishu import, Markdown / PDF export, and ZIP backups.

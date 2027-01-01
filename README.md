@@ -25,7 +25,7 @@ macOS、Windows 和 Android 安装包在同一个 GitHub Release 提供，iOS �
 
 首次从 Android 调试版切换到正式签名版，请先逐个空间导出备份到应用外，再卸载调试版。之后可直接安装同一签名的新版 APK。
 
-macOS 原生 TestFlight 自 1.0.4 起随版本标签构建并上传；安装需等待 Apple 处理及测试组分发，见[商店渠道说明](./docs/macos-testflight.md)。
+Mac 和 iOS 的 TestFlight 仅面向受邀成员。部分版本只发布 GitHub 安装包，各版本渠道见[发布说明](https://github.com/bitlap/motion/releases)。
 
 macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 iCloud 权限；Windows 支持 COS / S3。自行构建时的签名要求见[开发指南](./docs/development.md#icloud-签名)。
 
@@ -37,6 +37,7 @@ macOS DMG 发布安装包使用 Developer ID 签名和 Apple 公证，并包含 
 - 多维表格支持表格、看板与日历视图，也可嵌入正文直接编辑。
 - [Web 访问](./docs/usage.md#web-访问)可让浏览器连接 Mac 直装版或 Windows 客户端，直接编辑桌面资料库，支持增量传输和重连后自动重试保存，默认关闭。
 - [待办](./docs/usage.md#待办)支持清单、日期、优先级、标签和子任务，可将文档复选框加入待办并双向编辑。
+- Mac 可按需开启[菜单栏日历和剪贴板历史](./docs/usage.md#扩展)，也可以在「设置 → 通知」单独开启待办提醒。
 - 画板：图形、便签、图片、手绘和连线。
 - 项目空间、页面树、标签页、搜索与页面历史。
 - 从 Notion 或飞书导入。已有 Notion 页面可[预览增量修复](./docs/usage.md#修复已导入的-notion-页面)，保留在 Motion 中的后续编辑。支持 Markdown / PDF 导出和 ZIP 备份。
