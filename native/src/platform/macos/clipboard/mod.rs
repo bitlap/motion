@@ -12,11 +12,14 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use std::{
     collections::HashSet,
-    sync::{Condvar, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Condvar, Mutex, OnceLock,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 pub(super) const ID: &str = "motion-clipboard";
 
@@ -50,8 +53,8 @@ pub struct Service {
     changed: Condvar,
     db: Mutex<Option<Connection>>,
     shortcut: Mutex<[Option<Shortcut>; 2]>,
-    queue: Mutex<dispatch::Queue>,
-    target: Mutex<i32>,
+    jobs: OnceLock<mpsc::SyncSender<dispatch::Job>>,
+    target: Mutex<Option<Arc<dispatch::Target>>>,
 }
 fn now() -> i64 {
     SystemTime::now()
@@ -99,6 +102,7 @@ fn notify(app: &AppHandle, event: &str) {
     let _ = app.emit_to(ID, event, ());
 }
 pub fn start(app: AppHandle) {
+    dispatch::start(app.clone());
     dispatch::ocr_worker(app.clone());
     std::thread::spawn(move || {
         let st = app.state::<Service>();
@@ -175,7 +179,9 @@ pub fn start(app: AppHandle) {
 fn show(app: &AppHandle) -> tauri::Result<()> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        *handle.state::<Service>().target.lock().unwrap() = dispatch::target();
+        let service = handle.state::<Service>();
+        let original = dispatch::target(&service);
+        *service.target.lock().unwrap() = original;
         let result = super::panel::toggle(&handle, ID, "Motion", |screen| {
             let work = screen.visibleFrame();
             NSRect::new(
@@ -198,6 +204,42 @@ fn allow(window: &WebviewWindow) -> Result<(), String> {
     } else {
         Err("window".into())
     }
+}
+
+extern "C" {
+    fn motion_clip_system_key(
+        code: *const std::ffi::c_char,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        cmd: bool,
+    ) -> bool;
+    fn motion_clip_paste_running() -> bool;
+}
+
+#[tauri::command]
+pub fn clipboard_paste_running(window: WebviewWindow) -> Result<bool, String> {
+    allow(&window)?;
+    Ok(unsafe { motion_clip_paste_running() })
+}
+
+fn system_key(key: Shortcut) -> bool {
+    let code = std::ffi::CString::new(key.key.to_string()).unwrap();
+    unsafe {
+        motion_clip_system_key(
+            code.as_ptr(),
+            key.mods.contains(Modifiers::CONTROL),
+            key.mods.contains(Modifiers::ALT),
+            key.mods.contains(Modifiers::SHIFT),
+            key.mods.contains(Modifiers::SUPER),
+        )
+    }
+}
+
+// 同一次按住只触发一次，松开后立即允许下一次按键。
+fn first_press(held: &AtomicBool, event: ShortcutState) -> bool {
+    let pressed = event == ShortcutState::Pressed;
+    !held.swap(pressed, Ordering::Relaxed) && pressed
 }
 
 #[tauri::command]
@@ -224,7 +266,7 @@ pub fn clipboard_configure(
     };
     let next = [
         parse(config.shortcut.as_deref().unwrap_or_default())?,
-        parse(&config.next_shortcut)?,
+        parse(&config.next_shortcut).map_err(|_| "next-shortcut")?,
     ];
     if next[0].is_some() && next[0] == next[1] {
         return Err("shortcut".into());
@@ -235,9 +277,13 @@ pub fn clipboard_configure(
             return Ok(());
         }
         if let Some(key) = next {
+            if app.global_shortcut().is_registered(key) || system_key(key) {
+                return Err("shortcut".into());
+            }
+            let held = AtomicBool::new(false);
             app.global_shortcut()
                 .on_shortcut(key, move |app, _, event| {
-                    if event.state() == ShortcutState::Pressed {
+                    if first_press(&held, event.state()) {
                         if i == 0 {
                             let _ = show(app);
                         } else {
@@ -259,9 +305,9 @@ pub fn clipboard_configure(
     };
     // 任一注册或设置写入失败时恢复原组合，不提前应用保留规则。
     switch(0, registered[0], next[0])?;
-    if let Err(e) = switch(1, registered[1], next[1]) {
+    if switch(1, registered[1], next[1]).is_err() {
         switch(0, next[0], registered[0])?;
-        return Err(e);
+        return Err("next-shortcut".into());
     }
     if persist == Some(true) {
         if let Err(e) = extensions::save_clipboard_settings(app, serde_json::json!(config)) {
@@ -272,7 +318,7 @@ pub fn clipboard_configure(
     }
     *registered = next;
     if !config.enabled {
-        *service.queue.lock().unwrap() = dispatch::Queue::default();
+        service.target.lock().unwrap().take();
     }
     let mut watch = service.watch.lock().unwrap();
     if watch.config.as_ref() != Some(&config) {
@@ -413,6 +459,17 @@ mod tests {
         config.shortcut = Some("Shift+Super+KeyV".into());
         let key = config.shortcut.unwrap().parse::<Shortcut>().unwrap();
         assert_ne!(key, "Super+KeyV".parse::<Shortcut>().unwrap());
+    }
+
+    #[test]
+    fn rapid_presses_are_distinct_from_auto_repeat() {
+        use ShortcutState::{Pressed, Released};
+        let held = AtomicBool::new(false);
+        let events = [Pressed, Pressed, Released, Pressed, Released, Pressed];
+        assert_eq!(
+            events.map(|e| first_press(&held, e)),
+            [true, false, false, true, false, true]
+        );
     }
 
     #[test]

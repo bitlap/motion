@@ -12,7 +12,7 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=UserNotifications");
         let clipboard = "src/platform/macos/clipboard/system.m";
         println!("cargo:rerun-if-changed={clipboard}");
-        for name in ["ApplicationServices", "Vision", "ImageIO"] {
+        for name in ["ApplicationServices", "Carbon", "Vision", "ImageIO"] {
             println!("cargo:rustc-link-lib=framework={name}");
         }
         let mut build = cc::Build::new();

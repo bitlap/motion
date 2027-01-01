@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ClipboardList, Copy, CornerDownLeft, Ellipsis, Expand, ListFilter, PanelBottom, Plus, Search, Star, Trash2, X } from 'lucide-react'
 import { useLocale, useTranslation } from '../../i18n'
 import { Modal } from '../../ui/primitives'
-import { boardName, bodyOf, copyClip, dayName, durations, kinds, openCards, timeRange, titleOfClip, useHistory, type Clip, type ClipboardConfig, type Edit, type InsertClip } from './history'
+import { defaultCardShortcut, boardName, bodyOf, copyClip, dayName, durations, kinds, openCards, timeRange, titleOfClip, useHistory, type Clip, type ClipboardConfig, type Edit, type InsertClip } from './history'
 import { Match, Preview, Source } from './Preview'
 import { invoke } from '@tauri-apps/api/core'
 import { isMacAppStore } from '../../../platform/runtime'
@@ -32,6 +32,22 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
       change({ favorite: index === 1, query: '', group: '', source:'', kind: '', since: undefined, until: undefined })
     },
   )
+  // 第三方应用可以共享全局按键，运行状态只能用于提示，不能据此撤销用户的绑定。
+  const [pasteRunning, setPasteRunning] = useState(false)
+  useEffect(() => {
+    if (tab !== 2 || !enabled) return
+    let active = true
+    const check = () => void invoke<boolean>('clipboard_paste_running')
+      .then(running => { if (active) setPasteRunning(running === true) }).catch(() => {})
+    check()
+    window.addEventListener('focus', check)
+    return () => {
+      active = false
+      window.removeEventListener('focus', check)
+    }
+  }, [tab, enabled])
+  const warning = (shortcut?: string | null) => enabled && pasteRunning && shortcut === defaultCardShortcut
+    ? t('Paste 正在运行。若 ⇧⌘V 同时唤起两款应用，请更换其中一个快捷键。') : ''
   const [authorized, setAuthorized] = useState<boolean>()
   const [guide, setGuide] = useState(false)
   const wasEnabled = useRef(enabled)
@@ -171,8 +187,8 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     {syncPane}
     {!showSync && (problem || error) && <div role="alert">{problem || error}<button onClick={() => { report(''); change({}) }}>{t('重试')}</button></div>}
     <div {...pane(2)} className="clip-settings">
-      <div><span>{t('底部卡片快捷键')}<small>{t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut ?? ''} save={shortcut => update({ shortcut: shortcut || null })}/></div>
-      <div><span>{t('粘贴下一条快捷键')}</span><Shortcut shortcut={config.nextShortcut??''} save={nextShortcut=>update({nextShortcut})}/></div>
+      <div><span>{t('底部卡片快捷键')}<small>{warning(config.shortcut) || t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut ?? ''} save={shortcut => update({ shortcut: shortcut || null })}/></div>
+      <div><span>{t('粘贴下一条快捷键')}{warning(config.nextShortcut) && <small>{warning(config.nextShortcut)}</small>}</span><Shortcut shortcut={config.nextShortcut??''} save={nextShortcut=>update({nextShortcut})}/></div>
       {!isMacAppStore && <div className="extension-option clip-direct">
         <label htmlFor="clip-direct-paste">{t('直接粘贴')}<small role="status">{authorized === false
             ? t('当前仅复制。请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Motion。')

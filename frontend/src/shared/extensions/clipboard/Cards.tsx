@@ -234,7 +234,7 @@ export function ClipboardCards({ onFirstPaint }: { onFirstPaint?: () => void }) 
   }
   const pending = queue.pending.map((v) => v[0])
   const addQueue = () => saveQueue([...pending, ...ids], !pending.length)
-  const next = () => void command({ action: 'next' }).catch(fail)
+  const next = () => void command({ action: 'next', copy: !direct }).then(setQueue).catch(fail)
   function reorder(from: number, to: number) {
     if (!Number.isInteger(from) || from < 0 || from >= pending.length || to < 0 || to >= pending.length) return
     const order = pending.slice()

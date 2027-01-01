@@ -415,13 +415,16 @@ test('剪贴板卡片默认 ⇧⌘V，保留自定义与手动清除，冲突时
     const calls = []
     window.__TAURI_INTERNALS__ = { invoke: async (_, { config, persist }) => {
       calls.push([config.enabled, config.shortcut, config.nextShortcut, persist])
-      if (config.enabled && config.shortcut) throw 'shortcut'
+      if (config.nextShortcut === 'Super+Space') throw 'next-shortcut'
+      if (config.enabled && config.shortcut === 'Shift+Super+KeyV') throw 'shortcut'
     }}
     ;(async () => {
       const prefs = readClipboardConfig({shortcut:'', nextShortcut:'Super+KeyJ'})
       await configureClipboard(prefs, false)
       const fallback = await configureClipboard(prefs, true, { activating:true, persist:true })
       const cleared = readClipboardConfig(JSON.parse(JSON.stringify(fallback)))
+      const custom = { ...prefs, shortcut:'Super+KeyK', nextShortcut:'Super+Space' }
+      await configureClipboard(custom, true, { activating:true })
       window.finishFixture({initial:readClipboardConfig().shortcut, cleared:cleared.shortcut, calls})
     })()
   `)
@@ -429,6 +432,8 @@ test('剪贴板卡片默认 ⇧⌘V，保留自定义与手动清除，冲突时
     [false,'Shift+Super+KeyV','Super+KeyJ',false],
     [true,'Shift+Super+KeyV','Super+KeyJ',true],
     [true,null,'Super+KeyJ',true],
+    [true,'Super+KeyK','Super+Space',false],
+    [true,'Super+KeyK','',false],
   ] })
 })
 
@@ -1307,6 +1312,7 @@ test('直接粘贴区分设置意愿和辅助功能授权，返回时静默刷�
     window.__TAURI_INTERNALS__ = {metadata:{currentWindow:{label:'main'}},transformCallback:()=>1,
       invoke:async (cmd, args)=>{
         if(cmd==='clipboard_access'){prompts.push(args.request);return allowed}
+        if(cmd==='clipboard_paste_running')return !allowed
         if(cmd==='clipboard_history')return {items:[],total:0,matched:0}
         return 1
       }}
@@ -1323,13 +1329,15 @@ test('直接粘贴区分设置意愿和辅助功能授权，返回时静默刷�
     const wait=async word=>{for(let i=0;i<50&&!status().includes(word);i++)await new Promise(r=>setTimeout(r,10));return status().includes(word)}
     ;(async()=>{
       const copy=await wait('当前仅复制')
+      const warns=()=>document.querySelector('.clip-settings').textContent.includes('Paste 正在运行')
+      const conflict=warns()
       allowed=true
       window.dispatchEvent(new Event('focus'))
       const paste=await wait('已获辅助功能权限')
-      finishFixture({copy,paste,prompts})
+      finishFixture({copy,paste,prompts,conflict,cleared:!warns()})
     })().catch(e=>finishFixture({error:e.message}))
   `,{nativePlatform:'macos',waitForResult:true})
-  assert.deepEqual(result,{copy:true,paste:true,prompts:[false,false]})
+  assert.deepEqual(result,{copy:true,paste:true,prompts:[false,false],conflict:true,cleared:true})
 })
 
 test('剪贴板历史两处启用入口均可跳过授权，已授权或保存失败时不打扰', {skip: !chrome}, async () => {

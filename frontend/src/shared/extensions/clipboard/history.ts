@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { translate as t } from '../../i18n'
 
 export const durations = [7, 30, 90, 180, 365, 0]
-const defaultCardShortcut = 'Shift+Super+KeyV'
+export const defaultCardShortcut = 'Shift+Super+KeyV'
 export type ClipboardConfig = { direct?: boolean; ocr?: boolean; nextShortcut?: string; days: number; protect: boolean; shortcut: string | null; boards: string[] }
 export function readClipboardConfig(raw?: Partial<ClipboardConfig>): ClipboardConfig {
   return {
@@ -22,14 +22,18 @@ export function readClipboardConfig(raw?: Partial<ClipboardConfig>): ClipboardCo
 export async function configureClipboard(config: ClipboardConfig, enabled: boolean, options: { persist?: boolean; activating?: boolean } = {}) {
   const apply = (value: ClipboardConfig) =>
     invoke<void>('clipboard_configure', { config: { ...value, enabled }, persist: !!options.persist })
-  try {
-    await apply(config)
-  } catch (error) {
-    // 启动或首次启用时，默认组合冲突不能阻止记录或占用队列快捷键。手动改键仍按原流程报错。
-    if (error !== 'shortcut' || !enabled || !options.activating || config.shortcut !== defaultCardShortcut) throw error
-    const fallback = { ...config, shortcut: null }
-    await apply(fallback)
-    return fallback
+  // 启动时只停用发生冲突的绑定。手动修改失败保留原设置，交给用户重新选择。
+  let next = config
+  for (;;) {
+    try {
+      await apply(next)
+      return next === config ? undefined : next
+    } catch (error) {
+      if (!enabled || !options.activating) throw error === 'next-shortcut' ? 'shortcut' : error
+      if (error === 'next-shortcut' && next.nextShortcut) next = { ...next, nextShortcut: '' }
+      else if (error === 'shortcut' && next.shortcut) next = { ...next, shortcut: null }
+      else throw error
+    }
   }
 }
 export const kinds = { text: '文本', image: '图片', code: '代码', file: '文件', link: '链接', color: '颜色' }

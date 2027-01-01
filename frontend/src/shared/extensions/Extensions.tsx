@@ -65,7 +65,7 @@ export function ExtensionsPanel({ cloud, openSync, preferences, change, initial,
     setSaving(true)
     try {
       const fallback = await current.configure(next, preferences)
-      if (fallback) setFailure({ id: current.id, message: t('剪贴板历史已启用。⇧⌘V 不可用，请在设置中选择其他快捷键。') })
+      if (fallback) setFailure({ id: current.id, message: t('剪贴板历史已启用。冲突的快捷键已停用，请在设置中重新选择。') })
       change(fallback ? { ...next, clipboard: fallback } : next)
     } catch (error) {
       setFailure({ id: current.id, message: error === 'shortcut' ? t('快捷键不可用，请换一个组合') : t('无法保存，请重试') })

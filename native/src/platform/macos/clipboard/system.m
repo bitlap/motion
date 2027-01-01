@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <Carbon/Carbon.h>
 #import <Vision/Vision.h>
 #import <ImageIO/ImageIO.h>
 
@@ -19,31 +20,90 @@ bool motion_clip_access(bool request) {
 #endif
 }
 
-pid_t motion_clip_target(void) {
-    return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+// 只记录窗口和焦点元素的身份，不读取输入内容。应用未提供可靠焦点时保留手动复制。
+#ifdef MOTION_DIRECT_PASTE
+static NSArray *focusedTarget(void) {
+    pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    if (pid <= 0 || !motion_clip_access(false)) return nil;
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    if (!app) return nil;
+    AXUIElementSetMessagingTimeout(app, 0.08);
+    CFTypeRef window = NULL, field = NULL;
+    AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &window);
+    if (window) AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &field);
+    CFRelease(app);
+    id win = CFBridgingRelease(window), focus = CFBridgingRelease(field);
+    if (!win || !focus || CFGetTypeID(window) != AXUIElementGetTypeID() ||
+        CFGetTypeID(field) != AXUIElementGetTypeID()) return nil;
+    return @[@(pid), win, focus];
+}
+#endif
+
+CFTypeRef motion_clip_capture(void) {
+#ifdef MOTION_DIRECT_PASTE
+    @autoreleasepool { return CFBridgingRetain(focusedTarget()); }
+#else
+    return NULL;
+#endif
 }
 
-// 非激活浮层收回键盘焦点之后，仍需核对前台应用和剪贴板版本。只向原进程发送一次粘贴。
-void motion_clip_paste(pid_t target, NSInteger version) {
+void motion_clip_release(CFTypeRef target) { CFRelease(target); }
+
+// 返回值只表示系统事件已投递，目标应用是否接收文本由对方决定。
+bool motion_clip_paste(CFTypeRef target, NSInteger version) {
 #ifdef MOTION_DIRECT_PASTE
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 75 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (target <= 0 || motion_clip_target() != target ||
-            NSPasteboard.generalPasteboard.changeCount != version || !motion_clip_access(false)) return;
+    @autoreleasepool {
+        NSArray *original = (__bridge NSArray *)target;
+        if (!original || ![original isEqualToArray:focusedTarget()]) return false;
+        pid_t pid = [original[0] intValue];
         CGEventRef down = CGEventCreateKeyboardEvent(NULL, 9, true);
         CGEventRef up = CGEventCreateKeyboardEvent(NULL, 9, false);
-        if (down && up) {
+        bool sent = down && up && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == pid &&
+                    NSPasteboard.generalPasteboard.changeCount == version;
+        if (sent) {
             CGEventSetFlags(down, kCGEventFlagMaskCommand);
             CGEventSetFlags(up, kCGEventFlagMaskCommand);
-            CGEventPostToPid(target, down);
-            CGEventPostToPid(target, up);
+            CGEventPostToPid(pid, down);
+            CGEventPostToPid(pid, up);
         }
         if (down) CFRelease(down);
         if (up) CFRelease(up);
-    });
+        return sent;
+    }
 #else
     (void)target;
     (void)version;
+    return false;
 #endif
+}
+
+// 系统快捷键和全局快捷键可能同时响应，不能只依赖注册返回值。
+bool motion_clip_system_key(const char *code, bool ctrl, bool alt, bool shift, bool cmd) {
+    @autoreleasepool {
+        static const UInt32 letters[] = {0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6};
+        static const UInt32 digits[] = {29,18,19,20,21,23,22,26,28,25};
+        static const UInt32 functions[] = {122,120,99,118,96,97,98,100,101,109,103,111,105,107,113,106,64,79,80};
+        UInt32 key;
+        if (strlen(code)==4 && !strncmp(code,"Key",3) && code[3]>='A' && code[3]<='Z') key=letters[code[3]-'A'];
+        else if (strlen(code)==6 && !strncmp(code,"Digit",5) && isdigit(code[5])) key=digits[code[5]-'0'];
+        else if (!strcmp(code,"Space")) key=kVK_Space;
+        else if (*code=='F' && atoi(code+1)>=1 && atoi(code+1)<=19) key=functions[atoi(code+1)-1];
+        else return false;
+        UInt32 mods = (ctrl ? controlKey : 0) | (alt ? optionKey : 0) |
+                      (shift ? shiftKey : 0) | (cmd ? cmdKey : 0);
+        CFArrayRef hotkeys = NULL;
+        if (CopySymbolicHotKeys(&hotkeys) != noErr) return false;
+        for (NSDictionary *item in CFBridgingRelease(hotkeys)) {
+            if ([item[(__bridge NSString *)kHISymbolicHotKeyEnabled] boolValue] &&
+                [item[(__bridge NSString *)kHISymbolicHotKeyCode] unsignedIntValue] == key &&
+                [item[(__bridge NSString *)kHISymbolicHotKeyModifiers] unsignedIntValue] == mods) return true;
+        }
+        return false;
+    }
+}
+
+bool motion_clip_paste_running(void) {
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.wiheads.paste"].count > 0;
 }
 
 // 系统 Vision 在后台串行识别，采样后再解码，避免大截图占满内存。

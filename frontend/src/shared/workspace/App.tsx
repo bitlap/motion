@@ -224,7 +224,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
       void configureClipboard(clipboard, !!enabled.clipboard, { activating: true }).then(fallback => {
         if (!active || !fallback) return
         setExtensions(current => current === prefs ? { ...prefs, clipboard: fallback } : current)
-        setNotice({ id: key(), message: '剪贴板历史已启用。⇧⌘V 不可用，请在设置中选择其他快捷键。', error: true })
+        setNotice({ id: key(), message: '剪贴板历史已启用。冲突的快捷键已停用，请在设置中重新选择。', error: true })
       }).catch(e => {
         if (e !== 'shortcut') return showError()
         setNotice({ id: key(), message: '快捷键不可用，请换一个组合', error: true })
@@ -233,6 +233,8 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
     })
     const refreshPreferences = () => void loadExtensionPreferences().then(next => { if (active) setExtensions(next) })
     window.addEventListener('motion-extension-settings', refreshPreferences)
+    const pasteFailure = getCurrentWindow().listen('clipboard-paste-failed', () =>
+      setNotice({ id: key(), message: '未发送粘贴，队列已保留。请检查原输入框和辅助功能权限。', error: true }))
     const failure = getCurrentWindow().listen('clipboard-error', showError)
     const unlisten = getCurrentWindow().listen<string>('motion-open-extensions', event =>
       setOverlay({ kind: 'extensions', selected: event.payload === 'clipboard' ? 'clipboard' : 'calendar' }))
@@ -241,6 +243,7 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
       active = false
       window.removeEventListener('motion-extension-settings', refreshPreferences)
       void unlisten.then(release => release(), () => undefined)
+      void pasteFailure.then(release => release(), () => undefined)
       void failure.then(release => release(), () => undefined)
     }
   }, [])

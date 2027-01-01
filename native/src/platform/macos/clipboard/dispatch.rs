@@ -3,19 +3,44 @@ use super::{database, notify, pasteboard, store, Service, ID};
 use objc2_app_kit::NSPasteboard;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, c_void, CStr};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow};
+use tokio::sync::oneshot;
 
 extern "C" {
     fn motion_clip_access(request: bool) -> bool;
-    fn motion_clip_target() -> i32;
-    fn motion_clip_paste(target: i32, version: isize);
+    fn motion_clip_capture() -> *const c_void;
+    fn motion_clip_release(target: *const c_void);
+    fn motion_clip_paste(target: *const c_void, version: isize) -> bool;
     fn motion_clip_ocr(bytes: *const u8, len: usize) -> *mut c_char;
     fn motion_clip_free(text: *mut c_char);
 }
 
-pub fn target() -> i32 {
-    unsafe { motion_clip_target() }
+// 原生侧返回持有的不可变快照。跨线程仅用于比较身份，最后一次使用后释放。
+pub(super) struct Target(*const c_void);
+unsafe impl Send for Target {}
+unsafe impl Sync for Target {}
+impl Drop for Target {
+    fn drop(&mut self) {
+        unsafe { motion_clip_release(self.0) }
+    }
+}
+
+pub(super) fn target(st: &Service) -> Option<Arc<Target>> {
+    if !st
+        .watch
+        .lock()
+        .unwrap()
+        .config
+        .as_ref()
+        .is_some_and(|c| c.enabled && c.direct)
+    {
+        return None;
+    }
+    let ptr = unsafe { motion_clip_capture() };
+    (!ptr.is_null()).then(|| Arc::new(Target(ptr)))
 }
 
 #[tauri::command]
@@ -28,9 +53,8 @@ pub fn clipboard_access(window: WebviewWindow, request: bool) -> Result<bool, St
 }
 
 #[derive(Default)]
-pub(super) struct Queue {
+struct Queue {
     ids: Vec<i64>,
-    last: Option<std::time::Instant>,
     done: usize,
 }
 #[derive(Serialize)]
@@ -47,7 +71,10 @@ pub enum Action {
         #[serde(default)]
         reset: bool,
     },
-    Next,
+    Next {
+        #[serde(default)]
+        copy: bool,
+    },
     Send {
         ids: Vec<i64>,
         separator: String,
@@ -111,12 +138,78 @@ fn status(db: &Connection, q: &Queue) -> rusqlite::Result<Status> {
     })
 }
 
-fn execute(app: &AppHandle, action: Action, pid: i32) -> Result<Status, String> {
+impl Queue {
+    fn head(&mut self, db: &Connection) -> rusqlite::Result<Option<store::Body>> {
+        // “下一条”可在卡片已关闭时触发。只跳过已移除的记录，读库失败留在原处。
+        while let Some(&id) = self.ids.first() {
+            if let Some(body) = store::read(db, id).optional()? {
+                return Ok(Some(body));
+            }
+            self.ids.remove(0);
+        }
+        Ok(None)
+    }
+
+    fn advance(&mut self, delivery: Result<(), String>) -> Result<(), String> {
+        delivery?;
+        self.ids.remove(0);
+        self.done += 1;
+        Ok(())
+    }
+}
+
+pub(super) struct Job {
+    action: Action,
+    target: Option<Arc<Target>>,
+    epoch: u64,
+    reply: Option<oneshot::Sender<Result<Status, String>>>,
+}
+
+fn mode(st: &Service, epoch: u64) -> Result<bool, String> {
+    let w = st.watch.lock().unwrap();
+    w.config
+        .as_ref()
+        .filter(|_| w.epoch == epoch)
+        .map(|c| c.enabled && c.direct)
+        .ok_or_else(|| "disabled".into())
+}
+
+fn deliver(app: &AppHandle, job: &Job, body: store::Body, copy: bool) -> Result<(), String> {
     let st = app.state::<Service>();
-    let mut q = st.queue.try_lock().map_err(|_| "busy")?;
-    let (ids, separator, plain, copy, next) = match action {
+    let direct = mode(&st, job.epoch)? && !copy;
+    let version = objc2::rc::autoreleasepool(|_| {
+        let board = NSPasteboard::generalPasteboard();
+        pasteboard::replay(&board, &body).then(|| board.changeCount())
+    })
+    .ok_or("copy")?;
+    // 浮层销毁会结束前端调用，不能依赖前端存活来推进队列。只在工作线程等待主线程。
+    if app.get_webview_window(ID).is_some() {
+        let (tx, rx) = mpsc::channel();
+        app.run_on_main_thread(move || {
+            super::super::panel::close(ID);
+            let _ = tx.send(());
+        })
+        .map_err(|_| "panel")?;
+        rx.recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "panel")?;
+        if direct {
+            std::thread::sleep(Duration::from_millis(75));
+        }
+    }
+    if direct {
+        let target = job.target.as_ref().ok_or("paste")?;
+        if !mode(&st, job.epoch)? || !unsafe { motion_clip_paste(target.0, version) } {
+            return Err("paste".into());
+        }
+    }
+    Ok(())
+}
+
+fn execute(app: &AppHandle, q: &mut Queue, job: &Job) -> Result<Status, String> {
+    mode(&app.state::<Service>(), job.epoch)?;
+    match &job.action {
         Action::Status => {
-            let result = database(app, |db| status(db, &q))?;
+            let result = database(app, |db| status(db, q))?;
             q.ids = result.pending.iter().map(|v| v.0).collect();
             return Ok(result);
         }
@@ -125,9 +218,8 @@ fn execute(app: &AppHandle, action: Action, pid: i32) -> Result<Status, String> 
                 return Err("limit".into());
             }
             let new = Queue {
-                last: None,
-                ids,
-                done: if reset { 0 } else { q.done },
+                ids: ids.clone(),
+                done: if *reset { 0 } else { q.done },
             };
             let result = database(app, |db| status(db, &new))?;
             if result.pending.len() != new.ids.len() {
@@ -136,62 +228,82 @@ fn execute(app: &AppHandle, action: Action, pid: i32) -> Result<Status, String> 
             *q = new;
             return Ok(result);
         }
-        Action::Next => {
-            let Some(&id) = q.ids.first() else {
-                return Ok(Status {
-                    pending: vec![],
-                    done: 0,
-                });
-            };
-            (vec![id], String::new(), false, false, true)
+        Action::Next { copy } => {
+            if let Some(body) = database(app, |db| q.head(db))? {
+                q.advance(deliver(app, job, body, *copy))?;
+            }
         }
         Action::Send {
             ids,
             separator,
             plain,
             copy,
-        } => (ids, separator, plain, copy, false),
-    };
-    // 下一条的按键连发不应在前一次系统粘贴完成前改写剪贴板。
-    if next
-        && q.last
-            .is_some_and(|last| last.elapsed() < std::time::Duration::from_millis(180))
-    {
-        return Ok(Status {
-            pending: Vec::new(),
-            done: q.done,
-        });
-    }
-    let body = database(app, |db| compose(db, &ids, &separator, plain))?;
-    let direct = !copy
-        && st
-            .watch
-            .lock()
-            .unwrap()
-            .config
-            .as_ref()
-            .is_some_and(|c| c.enabled && c.direct);
-    let version = objc2::rc::autoreleasepool(|_| {
-        let board = NSPasteboard::generalPasteboard();
-        pasteboard::replay(&board, &body).then(|| board.changeCount())
-    })
-    .ok_or("copy")?;
-    if next {
-        q.last = Some(std::time::Instant::now());
-        q.ids.remove(0);
-        q.done += 1;
-    }
-    app.run_on_main_thread(move || {
-        super::super::panel::close(ID);
-        if direct && pid > 0 {
-            unsafe { motion_clip_paste(pid, version) }
+        } => {
+            let body = database(app, |db| compose(db, ids, separator, *plain))?;
+            deliver(app, job, body, *copy)?;
         }
-    })
-    .map_err(|_| "panel")?;
+    }
     Ok(Status {
         pending: vec![],
         done: q.done,
     })
+}
+
+// 单一接收端保证按键顺序。给目标应用留出读取剪贴板的时间，快速连按排队而不丢弃。
+pub(super) fn start(app: AppHandle) {
+    let (tx, rx) = mpsc::sync_channel::<Job>(1000);
+    app.state::<Service>()
+        .jobs
+        .set(tx)
+        .expect("剪贴板派发仅初始化一次");
+    std::thread::spawn(move || {
+        let mut epoch = 0;
+        let mut queue = Queue::default();
+        for job in rx {
+            if epoch != job.epoch {
+                epoch = job.epoch;
+                queue = Queue::default();
+            }
+            let done = queue.done;
+            let result = execute(&app, &mut queue, &job);
+            if let Err(err) = &result {
+                match err.as_str() {
+                    "paste" => notify(&app, "clipboard-paste-failed"),
+                    "disabled" => (),
+                    _ if job.reply.is_none() => notify(&app, "clipboard-error"),
+                    _ => (),
+                }
+            }
+            let sent = result.is_ok()
+                && (matches!(job.action, Action::Send { .. })
+                    || matches!(job.action, Action::Next { .. }) && queue.done > done);
+            if let Some(reply) = job.reply {
+                let _ = reply.send(result);
+            }
+            if sent {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    });
+}
+
+fn submit(
+    st: &Service,
+    action: Action,
+    target: Option<Arc<Target>>,
+    reply: Option<oneshot::Sender<Result<Status, String>>>,
+) -> Result<(), String> {
+    let epoch = st.watch.lock().unwrap().epoch;
+    st.jobs
+        .get()
+        .ok_or("dispatch")?
+        .try_send(Job {
+            action,
+            target,
+            epoch,
+            reply,
+        })
+        .map_err(|_| "busy".into())
 }
 
 #[tauri::command]
@@ -199,21 +311,23 @@ pub async fn clipboard_action(window: WebviewWindow, action: Action) -> Result<S
     if window.label() != ID {
         return Err("window".into());
     }
-    let app = window.app_handle().clone();
-    let pid = *app.state::<Service>().target.lock().unwrap();
-    tauri::async_runtime::spawn_blocking(move || execute(&app, action, pid))
-        .await
-        .map_err(|_| "dispatch")?
+    let st = window.state::<Service>();
+    let original = st.target.lock().unwrap().clone();
+    let (tx, rx) = oneshot::channel();
+    submit(&st, action, original, Some(tx))?;
+    rx.await.map_err(|_| "dispatch")?
 }
 
 pub fn next(app: &AppHandle) {
-    let pid = target();
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if execute(&app, Action::Next, pid).is_err() {
-            notify(&app, "clipboard-error")
-        }
-    });
+    let st = app.state::<Service>();
+    let original = if app.get_webview_window(ID).is_some() {
+        st.target.lock().unwrap().clone()
+    } else {
+        target(&st)
+    };
+    if submit(&st, Action::Next { copy: false }, original, None).is_err() {
+        notify(app, "clipboard-error")
+    }
 }
 
 pub fn ocr_worker(app: AppHandle) {
@@ -293,8 +407,7 @@ mod tests {
           INSERT INTO rich_text VALUES(1,'public.html',x'41');",
         )
         .unwrap();
-        let q = Queue {
-            last: None,
+        let mut q = Queue {
             ids: vec![2, 1],
             done: 3,
         };
@@ -310,5 +423,12 @@ mod tests {
             .unwrap();
         assert_eq!(status(&db, &q).unwrap().pending.len(), 1);
         assert!(compose(&db, &q.ids, "", false).is_err());
+        q.ids.insert(0, 99);
+        assert_eq!(q.head(&db).unwrap().unwrap().text, "A");
+        assert!(q.advance(Err("paste".into())).is_err());
+        assert_eq!((&q.ids[..], q.done), (&[1i64][..], 3));
+        q.advance(Ok(())).unwrap();
+        assert!(q.head(&db).unwrap().is_none());
+        assert_eq!(q.done, 4);
     }
 }
