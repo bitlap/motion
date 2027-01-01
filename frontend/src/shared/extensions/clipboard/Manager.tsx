@@ -33,9 +33,23 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     },
   )
   const [authorized, setAuthorized] = useState<boolean>()
+  const [guide, setGuide] = useState(false)
+  const wasEnabled = useRef(enabled)
+  useEffect(() => {
+    // 两个启用入口都在保存成功后更新 enabled。重新打开面板不重复引导。
+    const activated = enabled && !wasEnabled.current
+    wasEnabled.current = enabled
+    if (!enabled) setGuide(false)
+    if (!activated || isMacAppStore) return
+    let active = true
+    void invoke<boolean>('clipboard_access', { request: false }).then(granted => {
+      if (active && granted === false) setGuide(true)
+    }).catch(() => { /* 检查失败不妨碍使用历史记录。 */ })
+    return () => { active = false }
+  }, [enabled])
   useEffect(() => {
     if (tab !== 2 || !enabled || !config.direct || isMacAppStore) return
-    // 系统设置返回时重新查询，只有主动打开开关才请求授权。
+    // 系统设置返回时重新查询，只有用户明确选择授权才打开系统设置。
     let revision = 0
     const check = () => {
       const current = ++revision
@@ -83,6 +97,13 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     try { await action() } catch (e) {
       report(e === 'shortcut' ? t('快捷键不可用，请换一个组合') : t('操作失败，请重试'))
     } finally { lock(false) }
+  }
+  function enableDirectPaste() {
+    setGuide(false)
+    void run(async () => {
+      if (!config.direct) await save({ ...config, direct: true }, enabled)
+      await invoke('clipboard_access', { request: true })
+    })
   }
   function update(fields: Partial<ClipboardConfig>, on = enabled) {
     const next = { ...config, ...fields }
@@ -152,16 +173,14 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     <div {...pane(2)} className="clip-settings">
       <div><span>{t('底部卡片快捷键')}<small>{t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut} save={shortcut => update({ shortcut })}/></div>
       <div><span>{t('粘贴下一条快捷键')}</span><Shortcut shortcut={config.nextShortcut??''} save={nextShortcut=>update({nextShortcut})}/></div>
-      {!isMacAppStore && <label className="extension-option">
-        <span>{t('直接粘贴')}<small role="status">{authorized === false
-          ? t('当前仅复制。请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Motion。')
-          : authorized ? t('已获辅助功能权限。回车粘贴，⌘C 仅复制。') : t('需要辅助功能权限。未授权时仅复制。')}</small></span>
-        <input type="checkbox" aria-label={t('直接粘贴')} checked={!!config.direct} onChange={e => {
-          const direct = e.target.checked
-          if (direct) void invoke('clipboard_access', { request: true }).catch(() => report(t('操作失败，请重试')))
-          update({ direct })
-        }}/>
-      </label>}
+      {!isMacAppStore && <div className="extension-option clip-direct">
+        <label htmlFor="clip-direct-paste">{t('直接粘贴')}<small role="status">{authorized === false
+            ? t('当前仅复制。请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Motion。')
+            : authorized ? t('已获辅助功能权限。回车粘贴，⌘C 仅复制。') : t('需要辅助功能权限。未授权时仅复制。')}</small></label>
+        {authorized === false && <button className="soft-button" disabled={pending} onClick={enableDirectPaste}>{t('打开系统设置')}</button>}
+        <input id="clip-direct-paste" type="checkbox" aria-label={t('直接粘贴')} checked={!!config.direct} disabled={pending}
+          onChange={e => e.target.checked ? enableDirectPaste() : update({ direct: false })}/>
+      </div>}
       <label className="extension-option"><span>{t('搜索图片中的文字')}<small>{t('在本机识别历史和新增图片')}</small></span><input type="checkbox" checked={!!config.ocr} onChange={e=>update({ocr:e.target.checked})}/></label>
       <label><span>{t('保留历史记录')}</span><select value={config.days} onChange={e => update({ days: Number(e.target.value) })}>
         {durations.map(days => <option key={days} value={days}>{days === 365 ? t('1 年') : days ? t('{0} 天', days) : t('永久保留')}</option>)}</select></label>
@@ -245,6 +264,13 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     {popup === 'new' && <Modal title={t('新建分组')} close={() => setPopup(undefined)}>
       <form className="form-stack" onSubmit={e => { e.preventDefault(); createGroup() }}><input maxLength={24} placeholder={t('分组名称')} value={name} onChange={e => rename(e.target.value)}/>
         <button className="primary" disabled={pending || !name.trim() || boards.some(b => b === name.trim() || boardName(b) === name.trim())}>{t('创建')}</button></form>
+    </Modal>}
+    {enabled && guide && <Modal title={t('允许 Motion 直接粘贴？')} close={() => setGuide(false)}>
+      <p className="modal-description">{t('剪贴板历史已启用。要粘贴到原应用的光标位置，请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Motion。跳过后仍可复制并按 ⌘V 粘贴。')}</p>
+      <div className="modal-actions">
+        <button className="soft-button" onClick={() => setGuide(false)}>{t('暂时跳过')}</button>
+        <button className="primary" disabled={pending} onClick={enableDirectPaste}>{config.direct ? t('打开系统设置') : t('开启直接粘贴并前往授权')}</button>
+      </div>
     </Modal>}
     {confirm && <Modal title={confirm.title} close={() => ask(undefined)}><p className="modal-description">{confirm.text}</p>
       <div className="modal-actions"><button className="soft-button" onClick={() => ask(undefined)}>{t('取消')}</button>

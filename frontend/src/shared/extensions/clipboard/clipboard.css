@@ -75,6 +75,7 @@ span.clip-icon { background: var(--kind); color: white; display: grid; place-ite
 .clip-bottom button:hover, .clip-tabs .soft-button:hover { color: var(--accent); }
 .clip-settings { padding-top: 14px; overflow: auto; }
 .clip-settings > :not(p) { justify-content: space-between; min-height: 64px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.clip-settings .clip-direct label { flex: 1; cursor: pointer; }
 .clip-settings small { display: block; margin-top: 4px; color: var(--muted); }
 .clip-settings p { color: var(--muted); line-height: 1.65; }
 .clip-notice { background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 20px #1116; padding: 10px 16px; position: absolute; bottom: 19px; left: 50%; transform: translateX(-50%); border-radius: 10px; }

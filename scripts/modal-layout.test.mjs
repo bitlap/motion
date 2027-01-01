@@ -1308,3 +1308,61 @@ test('直接粘贴区分设置意愿和辅助功能授权，返回时静默刷�
   `,{nativePlatform:'macos',waitForResult:true})
   assert.deepEqual(result,{copy:true,paste:true,prompts:[false,false]})
 })
+
+test('剪贴板历史两处启用入口均可跳过授权，已授权或保存失败时不打扰', {skip: !chrome}, async () => {
+  const result = await runEditorFixture(`
+    Object.defineProperty(navigator,'platform',{value:'MacIntel'})
+    let allowed=false, fail=true
+    const requests=[]
+    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'}},transformCallback:()=>1,
+      invoke:async(cmd,args)=>{
+        if(cmd==='clipboard_configure' && fail)throw 'shortcut'
+        if(cmd==='clipboard_access'){requests.push(args.request);return allowed}
+        if(cmd==='clipboard_history')return {items:[],total:0,matched:0}
+        return 1
+      }}
+    const {createRoot}=require('react-dom/client')
+    const {flushSync}=require('react-dom')
+    const {createElement:h,useState}=require('react')
+    require('./frontend/src/shared/i18n/locale').setLocale('zh-CN')
+    const {ExtensionsPanel}=require('./frontend/src/shared/extensions/Extensions')
+    const {defaults}=require('./frontend/src/shared/extensions/preferences')
+    function Panel(){
+      const [preferences,change]=useState(defaults)
+      return h(ExtensionsPanel,{initial:'clipboard',preferences,change,close(){}})
+    }
+    const root=createRoot(document.body.appendChild(document.createElement('div')))
+    flushSync(()=>root.render(h(Panel)))
+    const find=q=>document.querySelector(q)
+    const toggle=()=>find('.extension-switch input')
+    const guide=()=>find('dialog dialog[open]')
+    const wait=async check=>{
+      for(let i=0;i<100;i++){if(check())return;await new Promise(r=>setTimeout(r,10))}
+      throw Error(String(check))
+    }
+    ;(async()=>{
+      toggle().click()
+      await wait(()=>find('.extension-details > [role=alert]'))
+      const failed=!guide()&&!toggle().checked&&!requests.length
+      fail=false
+      toggle().click()
+      await wait(guide)
+      guide().querySelector('.soft-button').click()
+      await wait(()=>!guide())
+      const skipped=toggle().checked&&!find('#clip-direct-paste').checked&&!requests.includes(true)
+      toggle().click()
+      await wait(()=>!toggle().checked && find('.clip-empty .primary'))
+      find('.clip-empty .primary').click()
+      await wait(guide)
+      guide().querySelector('.primary').click()
+      await wait(()=>!guide() && find('#clip-direct-paste').checked && requests.includes(true))
+      toggle().click()
+      await wait(()=>!toggle().checked)
+      allowed=true
+      toggle().click()
+      await wait(()=>toggle().checked && requests.length>=4)
+      finishFixture({failed,skipped,requests,silent:!guide()})
+    })().catch(e=>finishFixture({error:e.message,requests}))
+  `,{nativePlatform:'macos',waitForResult:true})
+  assert.deepEqual(result,{failed:true,skipped:true,requests:[false,false,true,false],silent:true})
+})

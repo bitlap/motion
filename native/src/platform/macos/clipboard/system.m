@@ -5,11 +5,14 @@
 
 bool motion_clip_access(bool request) {
 #ifdef MOTION_DIRECT_PASTE
-    if (request) {
-        NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
-        return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
-    }
-    return AXIsProcessTrusted();
+    bool trusted = AXIsProcessTrusted();
+    if (!request || trusted) return trusted;
+    // 先让系统将当前应用加入辅助功能列表。曾拒绝时系统可能不再弹窗。
+    NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+    if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options)) return true;
+    NSURL *pane = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
+    [NSWorkspace.sharedWorkspace openURL:pane];
+    return false;
 #else
     (void)request;
     return false;
