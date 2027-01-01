@@ -331,13 +331,12 @@ test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原�
     import { createRoot } from 'react-dom/client'
     import { flushSync } from 'react-dom'
     import { ClipboardCards } from './frontend/src/shared/extensions/clipboard/Cards'
-    let filtered = false
     const items = [1, 2].map(id => ({id, kind:'text', summary:'记录'+id, source:'Motion', groups:[], stamp:0}))
     window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
       if (cmd === 'extension_settings') return {boards: ['自定义分组']}
       if (cmd === 'clipboard_history') {
-        filtered = args.filter.query === '记录'
-        return {items, matched:2, limit:48, page:0, icons:{}}
+        const results = args.filter.query === '记录' ? items.map(c => ({...c, title:'筛选结果'+c.id})) : items
+        return {items:results, matched:2, limit:48, page:0, icons:{}}
       }
       return new TextEncoder().encode('原文'+args.id).buffer
     }}
@@ -362,7 +361,9 @@ test('剪贴板卡片在筛选后保留选择，空格和按钮均可预览原�
       input.focus()
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '记录')
       input.dispatchEvent(new Event('input', {bubbles:true}))
-      await wait(() => filtered && document.querySelectorAll('.clip-card')[1] && find('.clip-boards')?.textContent.includes('自定义分组'))
+      // 查询时仍保留上一批卡片，等新结果已渲染且加载结束后再点击。
+      await wait(() => document.querySelectorAll('.clip-card-head strong')[1]?.textContent === '筛选结果2'
+        && !find('.clip-bottom button:disabled') && find('.clip-boards')?.textContent.includes('自定义分组'))
       flushSync(() => document.querySelectorAll('.clip-card')[1].click())
       const selected = document.activeElement !== input && input.value === '记录'
       key(' ')
