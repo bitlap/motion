@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::sync::oneshot;
 
@@ -13,7 +13,7 @@ extern "C" {
     fn motion_clip_access(request: bool) -> bool;
     fn motion_clip_capture() -> *const c_void;
     fn motion_clip_release(target: *const c_void);
-    fn motion_clip_paste(target: *const c_void, version: isize) -> bool;
+    fn motion_clip_paste(target: *const c_void, version: isize, pending: *mut bool) -> bool;
     fn motion_clip_ocr(bytes: *const u8, len: usize) -> *mut c_char;
     fn motion_clip_free(text: *mut c_char);
 }
@@ -174,6 +174,25 @@ fn mode(st: &Service, epoch: u64) -> Result<bool, String> {
         .ok_or_else(|| "disabled".into())
 }
 
+// 卡片收起时 macOS 可能短暂无法查询焦点。只等待明确的过渡状态，
+// 一旦目标改变、权限失效或事件已经发出就停止，绝不重发 ⌘V。
+fn send_when_ready(
+    restoring: bool,
+    mut attempt: impl FnMut(&mut bool) -> Result<bool, String>,
+) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_millis(700);
+    loop {
+        let mut pending = false;
+        if attempt(&mut pending)? {
+            return Ok(());
+        }
+        if !restoring || !pending || Instant::now() >= deadline {
+            return Err("paste".into());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 fn deliver(app: &AppHandle, job: &Job, body: store::Body, copy: bool) -> Result<(), String> {
     let st = app.state::<Service>();
     let direct = mode(&st, job.epoch)? && !copy;
@@ -183,7 +202,8 @@ fn deliver(app: &AppHandle, job: &Job, body: store::Body, copy: bool) -> Result<
     })
     .ok_or("copy")?;
     // 浮层销毁会结束前端调用，不能依赖前端存活来推进队列。只在工作线程等待主线程。
-    if app.get_webview_window(ID).is_some() {
+    let restoring = app.get_webview_window(ID).is_some();
+    if restoring {
         let (tx, rx) = mpsc::channel();
         app.run_on_main_thread(move || {
             super::super::panel::close(ID);
@@ -198,9 +218,9 @@ fn deliver(app: &AppHandle, job: &Job, body: store::Body, copy: bool) -> Result<
     }
     if direct {
         let target = job.target.as_ref().ok_or("paste")?;
-        if !mode(&st, job.epoch)? || !unsafe { motion_clip_paste(target.0, version) } {
-            return Err("paste".into());
-        }
+        send_when_ready(restoring, |pending| {
+            Ok(mode(&st, job.epoch)? && unsafe { motion_clip_paste(target.0, version, pending) })
+        })?;
     }
     Ok(())
 }
@@ -396,6 +416,28 @@ pub fn ocr_worker(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn focus_recovery_does_not_retry_rejected_or_sent_events() {
+        let mut attempts = 0;
+        send_when_ready(true, |pending| {
+            attempts += 1;
+            *pending = attempts == 1;
+            Ok(attempts == 2)
+        })
+        .unwrap();
+        assert_eq!(attempts, 2);
+        for restoring in [true, false] {
+            let mut count = 0;
+            let result = send_when_ready(restoring, |pending| {
+                count += 1;
+                *pending = !restoring;
+                Ok(false)
+            });
+            assert!(result.is_err());
+            assert_eq!(count, 1);
+        }
+    }
+
     #[test]
     fn ordered_queue_and_plain_paste_do_not_change_history() {
         let dir = tempfile::tempdir().unwrap();

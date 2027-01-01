@@ -22,15 +22,17 @@ bool motion_clip_access(bool request) {
 
 // 只记录窗口和焦点元素的身份，不读取输入内容。应用未提供可靠焦点时保留手动复制。
 #ifdef MOTION_DIRECT_PASTE
-static NSArray *focusedTarget(void) {
-    pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+static NSArray *focusedTarget(pid_t pid, AXError *error) {
+    *error = kAXErrorFailure;
     if (pid <= 0 || !motion_clip_access(false)) return nil;
     AXUIElementRef app = AXUIElementCreateApplication(pid);
     if (!app) return nil;
     AXUIElementSetMessagingTimeout(app, 0.08);
     CFTypeRef window = NULL, field = NULL;
-    AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &window);
-    if (window) AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &field);
+    *error = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &window);
+    if (*error == kAXErrorSuccess && window) {
+        *error = AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &field);
+    }
     CFRelease(app);
     id win = CFBridgingRelease(window), focus = CFBridgingRelease(field);
     if (!win || !focus || CFGetTypeID(window) != AXUIElementGetTypeID() ||
@@ -41,7 +43,11 @@ static NSArray *focusedTarget(void) {
 
 CFTypeRef motion_clip_capture(void) {
 #ifdef MOTION_DIRECT_PASTE
-    @autoreleasepool { return CFBridgingRetain(focusedTarget()); }
+    @autoreleasepool {
+        AXError error;
+        pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+        return CFBridgingRetain(focusedTarget(pid, &error));
+    }
 #else
     return NULL;
 #endif
@@ -50,12 +56,26 @@ CFTypeRef motion_clip_capture(void) {
 void motion_clip_release(CFTypeRef target) { CFRelease(target); }
 
 // 返回值只表示系统事件已投递，目标应用是否接收文本由对方决定。
-bool motion_clip_paste(CFTypeRef target, NSInteger version) {
+bool motion_clip_paste(CFTypeRef target, NSInteger version, bool *pending) {
+    *pending = false;
 #ifdef MOTION_DIRECT_PASTE
     @autoreleasepool {
         NSArray *original = (__bridge NSArray *)target;
-        if (!original || ![original isEqualToArray:focusedTarget()]) return false;
+        if (!original || NSPasteboard.generalPasteboard.changeCount != version) return false;
         pid_t pid = [original[0] intValue];
+        pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+        if (front != pid) {
+            // 浮层让出焦点时系统可能仍报告 Motion。若已切到第三个应用，立即取消。
+            *pending = front == 0 || front == getpid();
+            return false;
+        }
+        AXError error;
+        NSArray *current = focusedTarget(pid, &error);
+        if (!current) {
+            *pending = error == kAXErrorCannotComplete || error == kAXErrorNoValue;
+            return false;
+        }
+        if (![original isEqualToArray:current]) return false;
         CGEventRef down = CGEventCreateKeyboardEvent(NULL, 9, true);
         CGEventRef up = CGEventCreateKeyboardEvent(NULL, 9, false);
         bool sent = down && up && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == pid &&
