@@ -221,10 +221,14 @@ function WorkspaceView({ restoreSpace, catalog, session, entry, switching, selec
       if (problem) setNotice({ id: key(), message: problem, error: true })
       if (prefs.errors.clipboard) return
       const { clipboard, enabled } = prefs
-      void configureClipboard(clipboard, !!enabled.clipboard).catch(e => {
+      void configureClipboard(clipboard, !!enabled.clipboard, { activating: true }).then(fallback => {
+        if (!active || !fallback) return
+        setExtensions(current => current === prefs ? { ...prefs, clipboard: fallback } : current)
+        setNotice({ id: key(), message: '剪贴板历史已启用。⇧⌘V 不可用，请在设置中选择其他快捷键。', error: true })
+      }).catch(e => {
         if (e !== 'shortcut') return showError()
         setNotice({ id: key(), message: '快捷键不可用，请换一个组合', error: true })
-        void configureClipboard({ ...clipboard, shortcut: '', nextShortcut: '' }, !!enabled.clipboard).catch(showError)
+        void configureClipboard({ ...clipboard, shortcut: null, nextShortcut: '' }, !!enabled.clipboard).catch(showError)
       })
     })
     const refreshPreferences = () => void loadExtensionPreferences().then(next => { if (active) setExtensions(next) })

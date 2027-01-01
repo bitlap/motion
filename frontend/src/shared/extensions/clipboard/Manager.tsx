@@ -171,7 +171,7 @@ export function ClipboardManager({ config, enabled, save, insert, sync }: Props)
     {syncPane}
     {!showSync && (problem || error) && <div role="alert">{problem || error}<button onClick={() => { report(''); change({}) }}>{t('重试')}</button></div>}
     <div {...pane(2)} className="clip-settings">
-      <div><span>{t('底部卡片快捷键')}<small>{t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut} save={shortcut => update({ shortcut })}/></div>
+      <div><span>{t('底部卡片快捷键')}<small>{t('启用后全局生效，可留空。')}</small></span><Shortcut shortcut={config.shortcut ?? ''} save={shortcut => update({ shortcut: shortcut || null })}/></div>
       <div><span>{t('粘贴下一条快捷键')}</span><Shortcut shortcut={config.nextShortcut??''} save={nextShortcut=>update({nextShortcut})}/></div>
       {!isMacAppStore && <div className="extension-option clip-direct">
         <label htmlFor="clip-direct-paste">{t('直接粘贴')}<small role="status">{authorized === false

@@ -23,7 +23,8 @@ pub(super) const ID: &str = "motion-clipboard";
 #[derive(Default, Deserialize, serde::Serialize, Clone, PartialEq)]
 pub struct Config {
     enabled: bool,
-    shortcut: String,
+    // 新设置用 null 表示手动清除，区别于旧版本的默认空字符串。
+    shortcut: Option<String>,
     days: u16,
     protect: bool,
     #[serde(default)]
@@ -221,7 +222,10 @@ pub fn clipboard_configure(
         }
         Ok(Some(key))
     };
-    let next = [parse(&config.shortcut)?, parse(&config.next_shortcut)?];
+    let next = [
+        parse(config.shortcut.as_deref().unwrap_or_default())?,
+        parse(&config.next_shortcut)?,
+    ];
     if next[0].is_some() && next[0] == next[1] {
         return Err("shortcut".into());
     }
@@ -401,6 +405,15 @@ pub fn clipboard_panel(window: WebviewWindow, manage: bool) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_shortcut_is_distinct_from_paste_and_can_be_cleared() {
+        let mut config = Config::default();
+        assert!(serde_json::to_value(&config).unwrap()["shortcut"].is_null());
+        config.shortcut = Some("Shift+Super+KeyV".into());
+        let key = config.shortcut.unwrap().parse::<Shortcut>().unwrap();
+        assert_ne!(key, "Super+KeyV".parse::<Shortcut>().unwrap());
+    }
 
     #[test]
     fn relocation_flushes_wal_and_excludes_concurrent_writers() {

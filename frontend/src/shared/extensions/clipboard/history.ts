@@ -4,7 +4,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { translate as t } from '../../i18n'
 
 export const durations = [7, 30, 90, 180, 365, 0]
-export type ClipboardConfig = { direct?: boolean; ocr?: boolean; nextShortcut?: string; days: number; protect: boolean; shortcut: string; boards: string[] }
+const defaultCardShortcut = 'Shift+Super+KeyV'
+export type ClipboardConfig = { direct?: boolean; ocr?: boolean; nextShortcut?: string; days: number; protect: boolean; shortcut: string | null; boards: string[] }
 export function readClipboardConfig(raw?: Partial<ClipboardConfig>): ClipboardConfig {
   return {
     ...(raw?.direct === true && { direct:true }),
@@ -12,12 +13,24 @@ export function readClipboardConfig(raw?: Partial<ClipboardConfig>): ClipboardCo
     ...(typeof raw?.nextShortcut === 'string' && raw.nextShortcut && { nextShortcut:raw.nextShortcut }),
     days: durations.includes(raw?.days ?? -1) ? raw!.days! : 365,
     protect: raw?.protect !== false,
-    shortcut: typeof raw?.shortcut === 'string' ? raw.shortcut : '',
+    // 旧版未配置时保存空字符串。新版用 null 保留用户主动清除的选择。
+    shortcut: raw?.shortcut === null ? null :
+      typeof raw?.shortcut === 'string' && raw.shortcut ? raw.shortcut : defaultCardShortcut,
     boards: Array.isArray(raw?.boards) ? raw.boards.filter(x => typeof x === 'string') : [],
   }
 }
-export function configureClipboard(config: ClipboardConfig, enabled: boolean, persist = false) {
-  return invoke<void>('clipboard_configure', { config: { ...config, enabled }, persist })
+export async function configureClipboard(config: ClipboardConfig, enabled: boolean, options: { persist?: boolean; activating?: boolean } = {}) {
+  const apply = (value: ClipboardConfig) =>
+    invoke<void>('clipboard_configure', { config: { ...value, enabled }, persist: !!options.persist })
+  try {
+    await apply(config)
+  } catch (error) {
+    // 启动或首次启用时，默认组合冲突不能阻止记录或占用队列快捷键。手动改键仍按原流程报错。
+    if (error !== 'shortcut' || !enabled || !options.activating || config.shortcut !== defaultCardShortcut) throw error
+    const fallback = { ...config, shortcut: null }
+    await apply(fallback)
+    return fallback
+  }
 }
 export const kinds = { text: '文本', image: '图片', code: '代码', file: '文件', link: '链接', color: '颜色' }
 export type Clip = {

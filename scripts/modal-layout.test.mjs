@@ -409,6 +409,29 @@ test('扩展只读取独立配置，忽略旧键且默认停用', {
     config: { days: 0, protect: false, boards: ['代码'], shortcut: 'Super+KeyM' }, enabled: { calendar: true, clipboard: true } })
 })
 
+test('剪贴板卡片默认 ⇧⌘V，保留自定义与手动清除，冲突时保留队列快捷键', { skip: !chrome }, async () => {
+  const result = await runEditorFixture(`
+    import { configureClipboard, readClipboardConfig } from './frontend/src/shared/extensions/clipboard/history'
+    const calls = []
+    window.__TAURI_INTERNALS__ = { invoke: async (_, { config, persist }) => {
+      calls.push([config.enabled, config.shortcut, config.nextShortcut, persist])
+      if (config.enabled && config.shortcut) throw 'shortcut'
+    }}
+    ;(async () => {
+      const prefs = readClipboardConfig({shortcut:'', nextShortcut:'Super+KeyJ'})
+      await configureClipboard(prefs, false)
+      const fallback = await configureClipboard(prefs, true, { activating:true, persist:true })
+      const cleared = readClipboardConfig(JSON.parse(JSON.stringify(fallback)))
+      window.finishFixture({initial:readClipboardConfig().shortcut, cleared:cleared.shortcut, calls})
+    })()
+  `)
+  assert.deepEqual(result, { initial:'Shift+Super+KeyV', cleared:null, calls:[
+    [false,'Shift+Super+KeyV','Super+KeyJ',false],
+    [true,'Shift+Super+KeyV','Super+KeyJ',true],
+    [true,null,'Super+KeyJ',true],
+  ] })
+})
+
 test('存储统计显示分类大小，切换目录和清理缓存均需确认，操作后重新统计', {
   skip: !chrome && '需要 Chromium 运行存储设置回归。',
 }, async () => {

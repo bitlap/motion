@@ -31,7 +31,8 @@ const extensions = [{
   description: '在本机保存复制的内容，方便搜索和再次使用。',
   available: isMacDesktop,
   Icon: ClipboardList,
-  configure: (next: ExtensionPreferences) => configureClipboard(next.clipboard, !!next.enabled.clipboard, true),
+  configure: (next: ExtensionPreferences, previous: ExtensionPreferences) =>
+    configureClipboard(next.clipboard, !!next.enabled.clipboard, { persist: true, activating: !previous.enabled.clipboard }),
   Content: ({ preferences, change, insert, sync }: ContentProps) =>
     <ClipboardManager sync={sync} config={preferences.clipboard} enabled={!!preferences.enabled.clipboard} insert={insert}
       save={(clipboard, enabled) => change({ ...preferences, clipboard, enabled: { ...preferences.enabled, clipboard: enabled } })} />,
@@ -63,8 +64,9 @@ export function ExtensionsPanel({ cloud, openSync, preferences, change, initial,
     if (!current || saving || preferences.errors[current.id]) return
     setSaving(true)
     try {
-      await current.configure(next)
-      change(next)
+      const fallback = await current.configure(next, preferences)
+      if (fallback) setFailure({ id: current.id, message: t('剪贴板历史已启用。⇧⌘V 不可用，请在设置中选择其他快捷键。') })
+      change(fallback ? { ...next, clipboard: fallback } : next)
     } catch (error) {
       setFailure({ id: current.id, message: error === 'shortcut' ? t('快捷键不可用，请换一个组合') : t('无法保存，请重试') })
       throw error
