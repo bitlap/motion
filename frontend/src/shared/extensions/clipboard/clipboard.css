@@ -84,10 +84,22 @@ span.clip-icon { background: var(--kind); color: white; display: grid; place-ite
 .clip-empty p { max-width: 360px; line-height: 1.7; margin: -4px auto 4px; }
 .clip-boards { overflow: auto; gap: 4px; margin-bottom: 12px; }
 .clip-boards button { padding: 7px 10px; border-radius: 7px; }
+.clip-board-bar { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 0 10px; }
+.clip-board-bar .clip-boards { margin: 0; min-width: 0; scrollbar-width: thin; }
+.clip-board-bar .clip-boards button { flex: none; gap: 6px; color: var(--muted); }
+.clip-board-bar .clip-boards button > * { pointer-events: none; }
+.clip-board-bar .clip-boards button[aria-pressed=true] { color: var(--accent); font-weight: 550; }
+.clip-board-bar .clip-boards button[data-drop=true] { color: var(--accent); background: var(--clip-selected); box-shadow: inset 0 0 0 1px currentColor; }
+.clip-board-bar .clip-boards button:nth-child(2) svg { color: #e8ac3b; fill: currentColor; }
+.clip-board-bar .icon-button { flex: none; color: var(--muted); }
+.clip-record[draggable] { cursor: grab; user-select: none; }
+.clip-row-star { display: grid; place-items: center; flex: none; width: 22px; height: 24px; color: var(--muted); border-radius: 5px; }
+.clip-record:not(:hover) .clip-row-star[aria-pressed=false]:not(:focus-visible) { opacity: 0; }
+.clip-row-star:hover { background: var(--accent-soft); color: #e8ac3b; }
 .clip-boards b { width: 9px; height: 9px; border-radius: 50%; background: #57bc9b; }
-.clip-boards :nth-child(2) b { background: #ff7668; }
-.clip-boards :nth-child(3) b { background: #77a6ff; }
-.clip-boards :nth-child(4) b { background: #ad84ff; }
+.clip-board-bar :nth-child(3) b, .clip-tools .clip-boards :nth-child(2) b { background: #ff7668; }
+.clip-board-bar :nth-child(4) b, .clip-tools .clip-boards :nth-child(3) b { background: #77a6ff; }
+.clip-board-bar :nth-child(5) b, .clip-tools .clip-boards :nth-child(4) b { background: #ad84ff; }
 .clip-tray { height: 100dvh; background: var(--canvas); overflow: hidden; }
 .clip-tools { height: 57px; padding: 0 18px; }
 .clip-tools .extensions-search { width: clamp(150px,17vw,230px); }
@@ -116,7 +128,7 @@ span.clip-icon { background: var(--kind); color: white; display: grid; place-ite
 @container (max-width: 680px) {
   .clip-record { padding: 6px; gap: 6px; }
   .clip-detail { padding-inline: 10px; }
-  .clip-record .clip-gold, .clip-filters label > svg { display:none; }
+  .clip-filters label > svg { display:none; }
   .clip-tabs { gap: 14px; }
   .clip-bottom { gap: 6px; }
   .clip-counts { flex-wrap: wrap; gap: 3px 7px; }

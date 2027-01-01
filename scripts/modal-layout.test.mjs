@@ -1324,7 +1324,7 @@ test('直接粘贴区分设置意愿和辅助功能授权，返回时静默刷�
     const {readClipboardConfig}=require('./frontend/src/shared/extensions/clipboard/history')
     const root=createRoot(document.body.appendChild(document.createElement('div')))
     flushSync(()=>root.render(h(ClipboardManager,{enabled:true,config:readClipboardConfig({direct:true}),save:async()=>{}})))
-    flushSync(()=>document.querySelectorAll('[role=tab]')[2].click())
+    flushSync(()=>Array.from(document.querySelectorAll('[role=tab]')).find(tab=>tab.textContent==='设置').click())
     const status=()=>document.querySelector('.clip-settings [role=status]').textContent
     const wait=async word=>{for(let i=0;i<50&&!status().includes(word);i++)await new Promise(r=>setTimeout(r,10));return status().includes(word)}
     ;(async()=>{
